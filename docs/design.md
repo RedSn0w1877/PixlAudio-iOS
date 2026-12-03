@@ -1452,7 +1452,8 @@ live in `DesignSystem/Components/RedesignKit.swift`, the port of `RedesignKit.kt
 
 Android's batch 3 (Home, the mix pages, Endless Listening's intro, station and host; Android `handoff/2026-11-25-redesign-2.md` ›
 Batch 3) on iOS. Values are Android's (1 dp = 1 pt); the pieces are `Features/Home/HomeRedesign.swift`, `Features/Mixes/MixPage.swift`,
-`Features/Brain/EndlessIntroView.swift`, `Features/Brain/EndlessStationView.swift` and the host views in `EndlessHostViews.swift`.
+`Features/Brain/EndlessIntroView.swift` and the host views in `EndlessHostViews.swift` (the station screen, `EndlessStationView.swift`, was
+removed on 2026-12-03: Endless Listening plays in the normal player; docs/handoff/2026-12-03-endless-player.md).
 
 - **Type:** Android's "wide" (Google Sans Flex wdth 125, w800) is SF Pro `.expanded` heavy and "narrow" (wdth 75) is `.compressed`
   heavy (`HomeFaces`). `TwoToneTitle` is one `AttributedString` (wide run + accent run), so it wraps and truncates as one text; the
