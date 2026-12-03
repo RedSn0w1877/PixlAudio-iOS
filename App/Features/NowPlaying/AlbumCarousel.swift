@@ -131,6 +131,9 @@ struct AlbumCarousel: View {
                 }
             }
         }
+        // Sideways motion blur while the covers are swiped or spring (library-motion, Android `PlayerHeroArtwork`):
+        // 900 → 5000 pt/s, up to 8 pt, zero at rest; the veil over the hero stays sharp.
+        .scrollMotionBlur(axis: .horizontal)
         .frame(height: max(carouselHeight, 1))
         // The hero's veil and top scrim: one static layer over every page, down to the hero's bottom.
         .overlay(alignment: .top) {

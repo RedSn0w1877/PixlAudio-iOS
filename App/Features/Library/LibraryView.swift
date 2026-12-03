@@ -1,6 +1,7 @@
 import PixlLibrary
 import PixlModel
 import SwiftUI
+import UIKit
 
 /// PixlAudio's Library (Android `LibraryScreen`, redesign 2 2026-11-25, mockup AndroidLibrary), ported with Liquid
 /// Glass:
@@ -36,6 +37,10 @@ struct LibraryView: View {
     @State private var locateRequests: [LibraryTab: Int] = [:]
     @State private var actions = LibraryActions()
     @State private var didApplyLaunchState = false
+    /// The pager's scroll position (pages by tab id, or an offset while the pill is dragged).
+    @State private var pagerScroll = ScrollPosition(idType: LibraryTab.self)
+    /// The pill ↔ pager shared state (library-motion).
+    @State private var pagerLink = LibraryPagerLink()
 
     private var prefs: LibraryPreferences { LibraryPreferences.shared(isUITest: env.launch.isUITest) }
     private var tab: LibraryTab { selectedTab ?? prefs.tabOrder.first ?? .songs }
@@ -58,6 +63,7 @@ struct LibraryView: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
             configureActions()
+            configurePager(prefs)
             applyLaunchState(prefs)
             actions.visibleTab = tab
         }
@@ -94,11 +100,11 @@ struct LibraryView: View {
         theme.surface
     }
 
-    /// Redesign 2 (Android `LibraryRedesignHeader` + `LibraryTabChips`, mockup AndroidLibrary): status bar + 12 pt,
+    /// Redesign 2 (Android `LibraryRedesignHeader` + `LibraryTabPill`, mockup AndroidLibrary): status bar + 12 pt,
     /// a 48 pt row in the 16 pt gutter — "Library" 36/44 bold, then the tab's main action (48 pt accent square: "+" New
-    /// playlist on Playlists, Shuffle elsewhere) and Settings (neutral), 8 pt apart — 16 pt, then one filter chip per
-    /// tab in the user's order plus an outlined Edit chip (the reorder sheet), 8 pt apart, then 8 pt. Settings ›
-    /// Library Navigation (`compact_pill`) keeps its pill and the pager dots in the chips' slot.
+    /// playlist on Playlists, Shuffle elsewhere) and Settings (neutral), 8 pt apart — 16 pt, then (library-motion) the
+    /// 48 pt segmented track with the springy pill, the user's tab order, and the 48 pt round Edit button (the reorder
+    /// sheet), then 8 pt. Settings › Library Navigation (`compact_pill`) keeps its pill and the pager dots there.
     private func header(_ prefs: LibraryPreferences) -> some View {
         let isCompact = settings.appearance.libraryNavigationMode == LibraryNavigationMode.compactPill
         return VStack(spacing: 0) {
@@ -119,7 +125,7 @@ struct LibraryView: View {
             Spacer().frame(height: 16)
             if isCompact {
                 LibraryNavigationPill(tab: tab, tabs: prefs.tabOrder,
-                                      onSelect: { newTab in withAnimation(PixlMotion.state) { selectedTab = newTab } },
+                                      onSelect: { newTab in selectTab(newTab, travel: false) },
                                       onReorder: { sheet = .reorderTabs })
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Redesign.gutter)
@@ -127,9 +133,8 @@ struct LibraryView: View {
                                              pageCount: prefs.tabOrder.count)
                     .padding(.top, 8)
             } else {
-                LibraryTabChips(tabs: prefs.tabOrder, selected: tab,
-                                onSelect: { newTab in withAnimation(PixlMotion.state) { selectedTab = newTab } },
-                                onEdit: { sheet = .reorderTabs })
+                LibraryTabPill(tabs: prefs.tabOrder, selected: tab, link: pagerLink,
+                               onEdit: { sheet = .reorderTabs })
             }
         }
         .padding(.top, 12)
@@ -195,29 +200,88 @@ struct LibraryView: View {
 
     // MARK: Pager
 
+    /// The swipeable pages. Their scroll position is shared with the tab pill (`LibraryPagerLink`): every scroll frame
+    /// moves the pill, the pill's drag scrolls the pages, and the selected tab follows the page under the middle of the
+    /// screen (Android `currentPage`). Flung or dragged fast, the pages blur sideways (`scrollMotionBlur`, zero at rest).
     private func pager(_ prefs: LibraryPreferences) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: 0) {
-                    ForEach(prefs.tabOrder, id: \.self) { pageTab in
-                        page(pageTab, prefs: prefs)
-                            .containerRelativeFrame(.horizontal)
-                            .id(pageTab)
-                    }
+        ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                ForEach(prefs.tabOrder, id: \.self) { pageTab in
+                    page(pageTab, prefs: prefs)
+                        .containerRelativeFrame(.horizontal)
+                        .id(pageTab)
                 }
-                .scrollTargetLayout()
             }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $selectedTab)
-            .scrollIndicators(.hidden)
-            .onAppear {
-                Task { @MainActor in proxy.scrollTo(tab) }
-            }
-            .onChange(of: didApplyLaunchState) { _, _ in
-                Task { @MainActor in proxy.scrollTo(tab) }
-            }
-            .onChange(of: prefs.tabOrder) { _, _ in proxy.scrollTo(tab) }
+            .scrollTargetLayout()
         }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition($pagerScroll)
+        .scrollIndicators(.hidden)
+        .onScrollGeometryChange(for: LibraryPagerSample.self) { geometry in
+            let width = geometry.containerSize.width
+            return LibraryPagerSample(fraction: width > 0 ? Double(geometry.contentOffset.x / width) : 0, width: width)
+        } action: { _, sample in
+            pagerMoved(sample, prefs: prefs)
+        }
+        .onScrollPhaseChange { _, phase in
+            switch phase {
+            case .interacting:
+                pagerLink.pendingIndex = nil
+            case .idle:
+                pagerLink.pendingIndex = nil
+                pagerMoved(LibraryPagerSample(fraction: pagerLink.fraction, width: pagerLink.pageWidth), prefs: prefs)
+            default:
+                break
+            }
+        }
+        .scrollMotionBlur(axis: .horizontal)
+        .onAppear { scrollPagerToTab(prefs) }
+        .onChange(of: didApplyLaunchState) { _, _ in scrollPagerToTab(prefs) }
+        .onChange(of: prefs.tabOrder) { _, order in
+            pagerLink.count = order.count
+            scrollPagerToTab(prefs)
+        }
+    }
+
+    /// The pager's position changed (every scroll frame): the pill follows, the pages on screen may start their row
+    /// entrance, and the selected tab follows the nearest page — unless a tap's travel is under way.
+    private func pagerMoved(_ sample: LibraryPagerSample, prefs: LibraryPreferences) {
+        pagerLink.pagerMoved(to: sample.fraction, pageWidth: sample.width)
+        let order = prefs.tabOrder
+        guard !order.isEmpty else { return }
+        let last = order.count - 1
+        let f = sample.fraction
+        LibraryStagger.clock(for: order[min(max(Int(f.rounded(.down)), 0), last)]).setVisible(true)
+        LibraryStagger.clock(for: order[min(max(Int(f.rounded(.up)), 0), last)]).setVisible(true)
+        guard pagerLink.pendingIndex == nil else { return }
+        let index = min(max(Int((f + 0.5).rounded(.down)), 0), last)
+        if selectedTab != order[index] { selectedTab = order[index] }
+    }
+
+    /// Selects a tab and travels the pages there (the pill's TRAVEL spring for a tap or release on the pill).
+    private func selectTab(_ newTab: LibraryTab, travel: Bool) {
+        pagerLink.pendingIndex = prefs.tabOrder.firstIndex(of: newTab)
+        selectedTab = newTab
+        withAnimation(travel ? LibraryPagerLink.travelAnimation : PixlMotion.state) { pagerScroll.scrollTo(id: newTab) }
+    }
+
+    /// Puts the pages on the selected tab without animation (appearing, the launch state, a reorder).
+    private func scrollPagerToTab(_ prefs: LibraryPreferences) {
+        let tab = self.tab
+        pagerLink.pendingIndex = prefs.tabOrder.firstIndex(of: tab)
+        LibraryStagger.clock(for: tab).setVisible(true)
+        Task { @MainActor in pagerScroll.scrollTo(id: tab) }
+    }
+
+    /// The pill's actions on the pager, set once.
+    private func configurePager(_ prefs: LibraryPreferences) {
+        pagerLink.count = prefs.tabOrder.count
+        pagerLink.travel = { index in
+            let order = prefs.tabOrder
+            guard order.indices.contains(index) else { return }
+            selectTab(order[index], travel: true)
+        }
+        pagerLink.scrollTo = { x in pagerScroll.scrollTo(x: x) }
     }
 
     /// One page. Its inputs are plain values plus stable references (`selection`, `actions`): a page whose lists
@@ -230,7 +294,8 @@ struct LibraryView: View {
         case .songs:
             LibrarySongsPage(songs: instrumentalizedOnly ? [] : model.lists.songs, context: context,
                              selection: songSelection, emptyFilter: .all, isLiked: false,
-                             isLoading: library.isLoading, actions: actions)
+                             isLoading: library.isLoading, actions: actions,
+                             stagger: LibraryStagger.clock(for: .songs))
         case .liked:
             LibrarySongsPage(songs: model.lists.liked, context: context, selection: songSelection,
                              emptyFilter: .all, isLiked: true, isLoading: library.isLoading,
@@ -238,10 +303,12 @@ struct LibraryView: View {
         case .albums:
             LibraryAlbumsPage(albums: model.lists.albums, isListView: settings.library.isAlbumsListView,
                               selection: albumSelection, emptyFilter: .all,
-                              showsScrollbarGap: settings.appearance.showScrollbar, actions: actions)
+                              showsScrollbarGap: settings.appearance.showScrollbar, actions: actions,
+                              stagger: LibraryStagger.clock(for: .albums))
         case .artists:
             LibraryArtistsPage(artists: model.lists.artists, emptyFilter: .all,
-                               showsScrollbarGap: settings.appearance.showScrollbar, actions: actions)
+                               showsScrollbarGap: settings.appearance.showScrollbar, actions: actions,
+                               stagger: LibraryStagger.clock(for: .artists))
         case .playlists:
             LibraryPlaylistsPage(playlists: model.lists.playlists, selection: playlistSelection,
                                  showsScrollbarGap: settings.appearance.showScrollbar, actions: actions)
@@ -499,5 +566,27 @@ private struct LibraryLocateState<Content: View>: View {
         case .liked: return model.lists.likedIds.contains(current)
         default: return false
         }
+    }
+}
+
+/// One sample of the pager's scroll geometry: its position in pages and the page width.
+nonisolated struct LibraryPagerSample: Equatable, Sendable {
+    var fraction: Double
+    var width: CGFloat
+}
+
+/// The row entrance clock of each Library tab (Android `rememberFirstAppearanceStagger`, saved across page disposal and
+/// navigation): Songs, Albums (list and grid) and Artists; Playlists (drag-reorder list), Liked and Folders are left
+/// alone. Once per tab per launch.
+enum LibraryStagger {
+    private static var clocks: [LibraryTab: StaggerClock] = [:]
+
+    static func clock(for tab: LibraryTab) -> StaggerClock {
+        if let clock = clocks[tab] { return clock }
+        // Tabs without an entrance get a clock that has already played.
+        let staggered: Set<LibraryTab> = [.songs, .albums, .artists]
+        let clock = StaggerClock(skip: !staggered.contains(tab) || UIAccessibility.isReduceMotionEnabled)
+        clocks[tab] = clock
+        return clock
     }
 }

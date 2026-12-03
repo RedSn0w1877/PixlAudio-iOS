@@ -61,7 +61,7 @@ struct RedesignScreenTitle: View {
 
 /// The header square button (New playlist, Shuffle, Settings, New chat): 48 pt, 16 pt corners, a 24 dp icon. Android
 /// fills it `primaryContainer` (the accent action) or `surfaceContainerHigh` (neutral); here it is interactive glass
-/// tinted with that role.
+/// tinted with that role. Pressed, it springs to 0.88 and back (Android `springyPress`, library-motion).
 struct RedesignHeaderButton: View {
     let systemImage: String
     let accessibilityLabel: LocalizedStringKey
@@ -74,20 +74,21 @@ struct RedesignHeaderButton: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Redesign.headerButtonCorner, style: .continuous)
+        // The glass is inside the label so the springy press (library-motion) scales the whole square.
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: iconSize, weight: .medium))
                 .foregroundStyle(accent ? theme.onPrimaryContainer : theme.onSurface)
                 .frame(width: Redesign.headerButtonSize, height: Redesign.headerButtonSize)
                 .contentShape(shape)
+                .pixlGlass(in: shape,
+                           tint: accent ? theme.primaryContainer.opacity(GlassTint.prominent)
+                               : theme.surfaceContainerHigh.opacity(GlassTint.surface),
+                           interactive: true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SpringyPressButtonStyle())
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.38)
-        .pixlGlass(in: shape,
-                   tint: accent ? theme.primaryContainer.opacity(GlassTint.prominent)
-                       : theme.surfaceContainerHigh.opacity(GlassTint.surface),
-                   interactive: true)
         .accessibilityLabel(accessibilityLabel)
     }
 }

@@ -1,3 +1,4 @@
+import PixlFoundation
 import PixlLibrary
 import PixlModel
 import SwiftUI
@@ -92,11 +93,20 @@ struct LibrarySongsPage: View {
     let isLiked: Bool
     let isLoading: Bool
     let actions: LibraryActions
+    /// The first rows' entrance (library-motion; Songs only, nil on Liked).
+    var stagger: StaggerClock?
 
     @Environment(LibraryStore.self) private var library
     @Environment(PlaybackStore.self) private var playback
 
     var body: some View {
+        let firstIds = stagger?.isActive == true ? songs.prefix(StaggerMotion.maxItems).map(\.id) : []
+        content(firstIds: firstIds)
+            .onChange(of: songs.isEmpty, initial: true) { _, empty in stagger?.setHasContent(!empty) }
+    }
+
+    @ViewBuilder
+    private func content(firstIds: [String]) -> some View {
         if songs.isEmpty && !isLoading {
             LibraryEmptyState(systemImage: isLiked ? "heart.fill" : "music.note",
                               title: LibraryEmptyCopy.title(isLiked ? .liked : .songs, emptyFilter),
@@ -109,6 +119,7 @@ struct LibrarySongsPage: View {
                         ForEach(songs) { song in
                             LibrarySongRow(song: song, songs: songs, page: context.page, reportsVisibility: true,
                                            selection: selection, actions: actions)
+                                .staggerIn(stagger, index: firstIds.firstIndex(of: song.id))
                                 .id(song.id)
                         }
                     }
@@ -138,10 +149,19 @@ struct LibraryAlbumsPage: View {
     let emptyFilter: StorageFilter
     let showsScrollbarGap: Bool
     let actions: LibraryActions
+    /// The first rows' entrance (library-motion), list and grid.
+    var stagger: StaggerClock?
 
     @Environment(LibraryStore.self) private var library
 
     var body: some View {
+        let firstIds = stagger?.isActive == true ? albums.prefix(StaggerMotion.maxItems).map(\.id) : []
+        content(firstIds: firstIds)
+            .onChange(of: albums.isEmpty, initial: true) { _, empty in stagger?.setHasContent(!empty) }
+    }
+
+    @ViewBuilder
+    private func content(firstIds: [Int64]) -> some View {
         if albums.isEmpty && !library.isLoading {
             LibraryEmptyState(systemImage: "opticaldisc", title: LibraryEmptyCopy.title(.albums, emptyFilter),
                               subtitle: LibraryEmptyCopy.subtitle(.albums, emptyFilter))
@@ -150,13 +170,17 @@ struct LibraryAlbumsPage: View {
                 Group {
                     if isListView {
                         LazyVStack(spacing: 8) {
-                            ForEach(albums) { album in item(album, list: true) }
+                            ForEach(albums) { album in
+                                item(album, list: true).staggerIn(stagger, index: firstIds.firstIndex(of: album.id))
+                            }
                         }
                     } else {
                         // Redesign 2 (AndroidLibrary grid): 2 columns, 12 pt across, 16 pt down, 16 pt gutter.
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
                                   spacing: 16) {
-                            ForEach(albums) { album in item(album, list: false) }
+                            ForEach(albums) { album in
+                                item(album, list: false).staggerIn(stagger, index: firstIds.firstIndex(of: album.id))
+                            }
                         }
                     }
                 }
@@ -338,10 +362,19 @@ struct LibraryArtistsPage: View {
     let emptyFilter: StorageFilter
     let showsScrollbarGap: Bool
     let actions: LibraryActions
+    /// The first rows' entrance (library-motion).
+    var stagger: StaggerClock?
 
     @Environment(LibraryStore.self) private var library
 
     var body: some View {
+        let firstIds = stagger?.isActive == true ? artists.prefix(StaggerMotion.maxItems).map(\.id) : []
+        content(firstIds: firstIds)
+            .onChange(of: artists.isEmpty, initial: true) { _, empty in stagger?.setHasContent(!empty) }
+    }
+
+    @ViewBuilder
+    private func content(firstIds: [Artist.ID]) -> some View {
         if artists.isEmpty && !library.isLoading {
             LibraryEmptyState(systemImage: "music.mic", title: LibraryEmptyCopy.title(.artists, emptyFilter),
                               subtitle: LibraryEmptyCopy.subtitle(.artists, emptyFilter))
@@ -350,6 +383,7 @@ struct LibraryArtistsPage: View {
                 LazyVStack(spacing: 8) {
                     ForEach(artists) { artist in
                         ArtistRow(artist: artist) { actions.openArtist(artist) }
+                            .staggerIn(stagger, index: firstIds.firstIndex(of: artist.id))
                     }
                 }
                 .padding(.leading, 12)

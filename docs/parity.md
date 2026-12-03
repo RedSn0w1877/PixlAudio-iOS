@@ -254,3 +254,21 @@ Glass. Notes: `docs/handoff/2026-11-25-redesign-3.md`.
 | Endless station | No screen of its own since 2026-12-03 (owner): the station plays in the normal player. While it is the queue the player shows the host's note card with Ask the host, the ⋯ menu has Ask the host (the host sheet) and Not for me (the station's "Less like this") | `EndlessStationScreen.kt` removed the same way |
 | Ask the host | Taizo sheet in host mode: host header (52 pt badge, "Your host", Back to station), now-playing strip (Sunny art, ON AIR, 3 pt line), host avatar and "Host" on answers, empty hint, outlined 40 pt chips, `tertiaryContainer` input with the infinity pill back to the player and "Ask the host anything" | `AskTaizoSheet.kt` (host mode) |
 | Not built (as Android) | the frame's "Station tuned" card | — |
+
+## Library motion (2026-12-03, branch `library-motion`; Android `handoff/2026-12-03-library-motion.md`)
+
+Owner items 2 (tactile, springy Library tabs) and 3 (motion blur, more animation), ported value for value; the pill
+and the track are Liquid Glass. Pure maths in PixlFoundation (`PillMotion`, `SpringFollower`, `MotionBlurMath`,
+`MotionBlurSampler`, `StaggerMotion`, `MiniArtLean`, `SpringyPress`). Notes: `docs/handoff/2026-12-03-library-motion.md`.
+
+| Part | iOS | Android |
+|---|---|---|
+| Tab pill | `SegmentedPillTabs`: 48 pt glass track (`surfaceContainerHigh`), 4 pt inset, slots = label + 16 pt each side (equal share / natural + leftover / overflow scrolling with a 24 pt margin), 40 pt interactive glass pill (`primary`) chasing its target (900 / 0.72), stretch from speed (2400 pt/s, +32 %, height −0.22 × stretch, lean 30 % forward), landing squash (700 / 0.42, kick 0.0028 × speed capped 4.2, ±0.12), press 0.94 (1400 / 0.6, release 600 / 0.45), label press 0.94 (700 / 0.5), labels blend colour by coverage and step through 5 faces, drag (8 pt reach, grab offset, fling 2.5 tabs/s), RTL, VoiceOver buttons with "Tab n of m", Reduce Motion = jump + 150 ms fade | `redesign/SegmentedPillTabs.kt`, `PillMotion.kt` |
+| Library tabs | `LibraryTabPill` (pill + 48 pt round glass Edit button, springy press) sharing state with the pager (`LibraryPagerLink`: pill follows the pager, dragging the pill scrolls the pages, tap / release travel 420 / 0.78); compact navigation unchanged | `LibraryRedesign.kt` `LibraryTabPill`, `PagerPillDriver` |
+| Search filters | `SearchFilterChips` = the same pill, 10 pt label padding, filter changes once on release (`SelectionPillDriver`) | `SearchScreen.kt` `SearchFilterGroup` |
+| Haptics | light impact on press (SegmentTick), selection tick per tab crossed while engaged (SegmentFrequentTick), medium impact on landing (Confirm); off with Haptic feedback | `HapticFeedbackType` |
+| Motion blur | `pixlMotionBlur` Metal `layerEffect` (13-tap one-axis Gaussian), buckets of 2 pt, disabled at rest and with Reduce Motion: Library pager and player covers (900 → 5000 pt/s, 8 pt), mini cover lean (same), player sheet fling (vertical, 1800 → 7000, 6 pt), the pill (1100 → 3600, 6 pt) | `motion/MotionBlur.kt`, `MotionBlurMath.kt` |
+| Mini cover lean | 28 pt × tanh(0.35 dx / 28) with the drag, spring back 500 / 0.6 | `UnifiedPlayerSheetShared.kt` `miniArtLean` |
+| Row entrance | first 12 rows of Songs, Albums (list and grid), Artists: 20 pt rise + fade, 32 ms apart, 280 ms cubic ease-out, once per tab per launch, only when the page is on screen; Playlists, Liked, Folders alone | `motion/FirstAppearanceStagger.kt` |
+| Springy press | `SpringyPressButtonStyle` (0.88, 800 / 0.45) on `RedesignHeaderButton` (Library, Search, Taizo, Endless) and the Edit button | `motion/SpringyPress.kt` |
+| Not ported | `motion_long_frame` / `motion_frames` metrics (iOS has no PerformanceMetrics report; `FrameCheck` is ported and tested); shared-element cover growth (not built on Android either) | `PerformanceMetrics.kt` |

@@ -1129,3 +1129,5 @@ Android has no tests for a RunPod/R2 pipeline; everything here is new.
 | `data/brain/AudioMeasurePolicyTest` (brain stage 5) | 2 | `BrainStage5StoreTests` (2 + the file round trip) | PixlLibrary | ported | |
 | `data/brain/MusicBrainMigrationsTest` 7 to 8 | 1 | n/a | — | n/a | iOS tables are keyed record files: a new file needs no migration (handoff S5-i1). |
 | `brain/BrainGoldenTest` (two lanes, Android `82237d9`: `lists`, `mixes`, `session`, `stage2a`, `eval` regenerated) | — | `BrainGoldenTests`, `BrainMixGoldenTests`, `BrainMilestone2GoldenTests` (the same tests, new files) | PixlLibrary | ported | The five files and `MANIFEST.sha256` copied unchanged from Android; no new test. |
+| `presentation/components/redesign/PillMotionTest` (library-motion) | 12 | `PillMotionTests` (12 + the slot-width rule) | PixlFoundation | ported | Same inputs and tolerances; positions in Double. |
+| `presentation/components/motion/MotionBlurMathTest` (library-motion) | 7 | `MotionBlurMathTests` (7 + the per-frame sampler + the mini cover lean) | PixlFoundation | ported | `FrameCheck` takes seconds instead of nanoseconds. |

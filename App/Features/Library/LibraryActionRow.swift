@@ -1,3 +1,4 @@
+import PixlFoundation
 import PixlModel
 import SwiftUI
 
@@ -167,36 +168,99 @@ struct LibrarySelectionActionRow: View {
     }
 }
 
-/// Redesign 2 (Android `LibraryTabChips`): one filter chip per library tab in the user's order, 8 pt apart, 16 pt
-/// content padding, then an outlined Edit chip (the reorder sheet). The selected chip scrolls into view.
-struct LibraryTabChips: View {
+/// Library branch library-motion (Android `LibraryTabPill`, owner item 2): the library tabs as one segmented track with
+/// the springy selection pill (`SegmentedPillTabs`), sharing its state with the pager through `LibraryPagerLink`; then,
+/// 8 pt on, a 48 pt round glass Edit button (`surfaceContainerHigh`, 22 dp pencil in `onSurfaceVariant`, springy press)
+/// that opens the reorder sheet. 16 pt gutter.
+struct LibraryTabPill: View {
     let tabs: [LibraryTab]
     let selected: LibraryTab
-    let onSelect: (LibraryTab) -> Void
+    let link: LibraryPagerLink
     let onEdit: () -> Void
 
+    @Environment(\.appTheme) private var theme
+
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                GlassEffectContainer(spacing: 4) {
-                    HStack(spacing: 8) {
-                        ForEach(tabs, id: \.self) { tab in
-                            RedesignFilterChip(label: tab.tabTitle, isSelected: tab == selected) { onSelect(tab) }
-                                .id(tab)
-                                .accessibilityIdentifier("library.tab.\(tab.tabTitle)")
-                        }
-                        RedesignFilterChip(label: "", isSelected: false, leadingSystemImage: "pencil", action: onEdit)
-                            .accessibilityLabel("Reorder tabs")
-                            .accessibilityIdentifier("library.tab.accessory")
-                    }
-                    .padding(.horizontal, Redesign.gutter)
-                }
+        HStack(spacing: 8) {
+            SegmentedPillTabs(titles: tabs.map(\.tabTitle), selectedIndex: tabs.firstIndex(of: selected) ?? 0,
+                              driver: link, identifiers: tabs.map { "library.tab.\($0.tabTitle)" })
+            Button(action: onEdit) {
+                Image(systemName: "pencil")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Circle())
+                    .pixlGlass(in: Circle(), tint: theme.surfaceContainerHigh.opacity(GlassTint.surface), interactive: true)
             }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
-            .onChange(of: selected) { _, tab in
-                withAnimation(PixlMotion.selection) { proxy.scrollTo(tab) }
-            }
+            .buttonStyle(SpringyPressButtonStyle())
+            .accessibilityLabel("Reorder tabs")
+            .accessibilityIdentifier("library.tab.accessory")
         }
+        .padding(.horizontal, Redesign.gutter)
+    }
+}
+
+/// The pill and the Library pager share one state (Android `PagerPillDriver`): the pill follows the pager's fractional
+/// position (so swiping the pages moves it live), dragging the pill scrolls the pager under the finger, and a tap or a
+/// release travels the pager there with the TRAVEL spring (420 / 0.78). LibraryView feeds `pagerMoved` from the pager's
+/// scroll geometry and supplies the two scroll actions.
+final class LibraryPagerLink: PillTabsDriver {
+    var count = 0
+    /// The pager's position in pages (0 = first tab), every scroll frame.
+    private(set) var fraction = 0.0
+    /// The page width (pt), for dragging the pager under the finger.
+    private(set) var pageWidth: CGFloat = 0
+    /// A tab chosen by a tap or a release that the pager is travelling to: the selection is already there, so the pages
+    /// crossed on the way don't select themselves. Cleared on arrival, on a user scroll and when the scroll goes idle.
+    var pendingIndex: Int?
+    private var dragging = false
+    private var dragPosition = 0.0
+
+    var onTargetChange: (() -> Void)?
+    /// Travels the pager to a page (animated with the TRAVEL spring).
+    var travel: (Int) -> Void = { _ in }
+    /// Puts the pager at an offset (pt), no animation.
+    var scrollTo: (CGFloat) -> Void = { _ in }
+
+    /// The TRAVEL spring as a SwiftUI animation.
+    static let travelAnimation = Animation.spring(response: ComposeSpring.response(stiffness: PillMotion.travelStiffness),
+                                                  dampingFraction: PillMotion.travelDamping)
+
+    func target() -> Double {
+        guard count > 1 else { return 0 }
+        // While dragged the pill follows the finger (the pager follows it too, a frame behind).
+        return min(max(dragging ? dragPosition : fraction, 0), Double(count - 1))
+    }
+
+    func pagerMoved(to fraction: Double, pageWidth: CGFloat) {
+        self.pageWidth = pageWidth
+        guard fraction != self.fraction else { return }
+        self.fraction = fraction
+        if let pendingIndex, abs(fraction - Double(pendingIndex)) < 0.01 { self.pendingIndex = nil }
+        onTargetChange?()
+    }
+
+    func tap(_ index: Int) {
+        dragging = false
+        travel(index)
+    }
+
+    func dragStarted() {
+        pendingIndex = nil
+        dragPosition = fraction
+        dragging = true
+        onTargetChange?()
+    }
+
+    func dragged(to position: Double) {
+        dragPosition = position
+        if pageWidth > 0 { scrollTo(CGFloat(position) * pageWidth) }
+        onTargetChange?()
+    }
+
+    func dragEnded(snap: Int) {
+        dragging = false
+        travel(snap)
+        onTargetChange?()
     }
 }

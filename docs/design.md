@@ -17,7 +17,7 @@ Beta 2: `pp_*.png`; current Library › Songs: `owner-library-songs-2026-09-30.p
 | PixlAudio (Material 3) | iOS port | Design system |
 |---|---|---|
 | Pill / chip / quick-action button, Beta chip, Shuffle pill | Glass capsule (`glassEffect` in `Capsule`, interactive); tinted when Android filled it | `GlassPillButton` |
-| Tabs / segmented buttons / filter chips (Library tabs) | Row of glass capsules; the selected one is tinted glass that glides (`glassEffectID` in a `GlassEffectContainer`) | `GlassPillRow` |
+| Tabs / segmented buttons / filter chips (Library tabs) | Row of glass capsules; the selected one is tinted glass that glides (`glassEffectID` in a `GlassEffectContainer`). **library-motion (2026-12-03):** the Library tabs and Search filters are one 48 pt glass track with a springy `primary` interactive glass pill that stretches, squashes and can be dragged (glass on glass, like the lens tab bar) | `GlassPillRow`, `SegmentedPillTabs` |
 | `FilledIconButton` / `FilledTonalIconButton` / icon buttons | Glass circle, interactive | `GlassCircleButton` |
 | FAB / big circular play button | `.glassProminent` / strongly tinted glass circle (the one primary action) | `GlassCircleButton(tint:)` |
 | `Card`, `Surface`, greeting card, mix cards, settings groups | Rounded glass panel, same radius; Android's fill colour becomes the glass tint | `GlassCard` |
@@ -117,7 +117,8 @@ Compose file they come from.
   dimming when the art is bright (`relativeLuminance > 0.6`).
 - No glass on glass inside one element: a control sitting on a glass card/bar is a fill with `PressScaleButtonStyle`
   (mini-player transport, the song card's ⋮), or joins the card with `glassEffectUnion`. (The lens tab bar's
-  accent glass pill was an owner-requested exception; the split-pill bar's selection is a fill.)
+  accent glass pill was an owner-requested exception, as is the springy tab pill on its track (`SegmentedPillTabs`);
+  the split-pill bar's selection is a fill.)
 - Clusters of separate glass shapes share a `GlassEffectContainer` whose `spacing` is **smaller than the gap**
   between them, so they render together but never blend at rest.
 - Sheets use the system presentation; never override `presentationBackground`.
