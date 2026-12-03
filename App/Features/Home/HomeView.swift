@@ -238,12 +238,11 @@ struct HomeView: View {
 
     // MARK: Endless Listening
 
-    /// First open shows the introduction; every other starts (or picks up) the station and opens its screen.
+    /// First open shows the introduction; every other starts (or picks up) the station and opens the normal player on it.
     private func openEndless() {
         env.homePlan.shelfActivated("made_for_you")
         if env.endless.isIntroSeen {
-            if !env.endless.isActive { env.brainActions.startEndless() }
-            router.present(AppCover.endlessStation)
+            EndlessLaunch.play(env: env, router: router)
         } else {
             router.present(AppCover.endlessIntro)
         }

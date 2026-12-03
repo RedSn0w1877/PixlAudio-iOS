@@ -131,32 +131,9 @@ nonisolated enum HomeRedesignStrings {
     static var artChip2: String { String(localized: "Sad songs out") }
     static var artChip3: String { String(localized: "Same vibe") }
 
-    // MARK: Endless Listening station
+    // MARK: Endless Listening, the host sheet's now-playing strip
 
-    static var stationMinimise: String { String(localized: "Minimise") }
-    static var stationOptions: String { String(localized: "Station options") }
     static var onAir: String { String(localized: "ON AIR") }
-    static func trackOf(_ n: Int) -> String { String(localized: "Track \(n) of ∞") }
-    static func like(_ title: String) -> String { String(localized: "Like \(title)") }
-    static func unlike(_ title: String) -> String { String(localized: "Unlike \(title)") }
-    static var lessLikeThis: String { String(localized: "Less like this") }
-    static var previous: String { String(localized: "Previous") }
-    static var next: String { String(localized: "Next") }
-    static var play: String { String(localized: "Play") }
-    static var pause: String { String(localized: "Pause") }
-    static var upNext: String { String(localized: "Up next") }
-    static var hostNotesA: String { String(localized: "Host") }
-    static var hostNotesB: String { String(localized: " notes") }
-    static var noteEyebrow: String { String(localized: "FROM YOUR HOST") }
-    static var noteDismiss: String { String(localized: "Swipe to dismiss the note") }
-    static var noNote: String { String(localized: "No note for this one. Ask the host anything.") }
-    static var openPlayer: String { String(localized: "Open the player") }
-    static var notesOn: String { String(localized: "Turn host notes off") }
-    static var notesOff: String { String(localized: "Turn host notes on") }
-    static var upNextEmpty: String { String(localized: "Picking the next songs…") }
-    static func notesCount(_ n: Int) -> String { n == 1 ? String(localized: "\(n) note") : String(localized: "\(n) notes") }
-    static func seek(_ position: String, _ duration: String) -> String { String(localized: "\(position) of \(duration)") }
-    static var voice: String { String(localized: "Speak to the host") }
 
     // MARK: Ask the host
 

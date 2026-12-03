@@ -121,8 +121,8 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
     case aiPlaylist, taisChat, taisChatConversation, aiPlaylistLab
     /// Song Tap (2026-11-20): the full-screen surface, switched off (the turn-on card).
     case songTap
-    /// Redesign batch 3: Endless Listening's introduction and station screen (covers).
-    case endlessIntro, endlessStation
+    /// Redesign batch 3: Endless Listening's introduction (a cover). The station itself plays in the normal player (2026-12-03).
+    case endlessIntro
     /// Ask Taizo with the scripted Claude (`DemoClaudeClient`, 2026-10-23): a streamed answer citing a page, then a
     /// 60-song playlist waiting for its Confirm tap.
     case taisChatCloud
@@ -283,7 +283,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
         case .settingsPlaybackSpatial: return .settingsCategory(.playback)
         case .howPicksWork, .whyThisSong: return nil
         case .songTap: return nil
-        case .endlessIntro, .endlessStation: return nil
+        case .endlessIntro: return nil
         }
     }
 
@@ -380,7 +380,6 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
         case .aiPlaylistLab: .aiPlaylistLab
         case .songTap: .songTap
         case .endlessIntro: .endlessIntro
-        case .endlessStation: .endlessStation
         case .backupRestorePlan, .backupImportReport: .backupImport
         default: nil
         }

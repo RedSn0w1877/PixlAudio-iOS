@@ -52,14 +52,17 @@ final class BrainActions {
     /// two islands), or picked up when it is already the queue's station. Nothing is read until this is called.
     ///
     /// Picked up only when the queue really holds the station's seed: after Stop or a cleared queue the saved station still looks live, and
-    /// resuming it would play nothing (the Home card would be dead). Then it starts fresh. Tapped while it already plays, it says so.
-    func startEndless() {
+    /// resuming it would play nothing (the Home card would be dead). Then it starts fresh. Tapped while it already plays, it says so, unless
+    /// `onPlaying` is given: that runs once the station is the queue (started, resumed or already playing), and the caller shows the player
+    /// (2026-12-03: Endless Listening plays in the normal player, there is no station screen). It does not run when there is nothing to play.
+    func startEndless(onPlaying: (@MainActor @Sendable () -> Void)? = nil) {
         if let live = brain.stations.current, live.isEndless, queueHoldsSeed(of: live) {
-            if playback.isPlaying {
-                playback.notices.show(EndlessStrings.alreadyPlaying)
-            } else {
+            if !playback.isPlaying {
                 playback.resume()
+            } else if onPlaying == nil {
+                playback.notices.show(EndlessStrings.alreadyPlaying)
             }
+            onPlaying?()
             return
         }
         guard let mixes = brain.mixes else {
@@ -76,6 +79,7 @@ final class BrainActions {
             }
             let station = Station.endless(seedMediaIds: seeds.map(\.song.id), title: EndlessStrings.title, nowMs: currentTimeMillis())
             self.start(station, seed: first.song)
+            onPlaying?()
         }
     }
 

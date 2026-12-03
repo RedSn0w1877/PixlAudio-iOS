@@ -20,8 +20,6 @@ final class HomeStatsScreenshotTests: XCTestCase {
 
     func testEndlessIntroLight() throws { try capture("endlessIntro", "light") }
     func testEndlessIntroDark() throws { try capture("endlessIntro", "dark") }
-    func testEndlessStationLight() throws { try capture("endlessStation", "light") }
-    func testEndlessStationDark() throws { try capture("endlessStation", "dark") }
 
     // MARK: Pushed screens
 

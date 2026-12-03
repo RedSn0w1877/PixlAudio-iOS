@@ -2,12 +2,12 @@ import PixlLibrary
 import SwiftUI
 
 /// The introduction of Endless Listening, redesign batch 3 (Android `EndlessIntroScreen`, mockups AndroidEndlessIntro1/2/3; 390 × 844,
-/// 1 dp = 1 pt). First open of the Home entry shows it; a long press on the entry, the station's options and Settings › Endless Listening ›
-/// How it works replay it. Android's layout; Material fills become Liquid Glass (the circle buttons, the Next / Start pill), the stage's
+/// 1 dp = 1 pt). First open of the Home entry shows it; a long press on the entry, the card's menu and Settings › Endless Listening ›
+/// How it works replay it. Start and Skip land in the normal player (2026-12-03: there is no station screen any more). Android's layout; Material fills become Liquid Glass (the circle buttons, the Next / Start pill), the stage's
 /// illustrations stay drawings (fills).
 ///
 ///   header   safe area + 20 pt, 16 pt gutter, 48 pt: Close (page 1) or Back (pages 2-3) as a neutral glass circle (22 dp icon);
-///            "Skip" (pages 1-2) 15 pt medium in primary, 18/14 pt padding: skips straight to the station.
+///            "Skip" (pages 1-2) 15 pt medium in primary, 18/14 pt padding: skips straight to the station, in the player.
 ///   stage    390 × 340 pt, 28 pt under the header, scaled to the width (0.7…1.2×). Page 1: the figure eight (34 pt round stroke,
 ///            primaryContainer) with four shapes riding it, a quarter lap apart, 14 s a lap, tilt ±12°. Page 2: the host's note cards
 ///            fanned (−7 / 4 / −3°), dealt in. Page 3: you ask, the host answers, the chips pop in.
@@ -173,23 +173,27 @@ struct EndlessIntroView: View {
         if reduceMotion { page = clamped } else { withAnimation(PixlMotion.state) { page = clamped } }
     }
 
-    /// "Skip" and "Start listening": the station starts (or is picked up) and its screen opens in place of the introduction.
+    /// "Skip" and "Start listening": the introduction closes, the station starts (or is picked up) and the normal player opens on it.
     private func start() {
         env.endless.markIntroSeen()
-        env.endless.introReturnsToStation = false
-        if !env.endless.isActive { env.brainActions.startEndless() }
-        router.present(AppCover.endlessStation)
+        router.dismissCover()
+        EndlessLaunch.play(env: env, router: router)
     }
 
-    /// Close: seen; back to the station when it was opened from there, else back to where it came from.
+    /// Close: seen, and back to where it came from.
     private func close() {
         env.endless.markIntroSeen()
-        if env.endless.introReturnsToStation {
-            env.endless.introReturnsToStation = false
-            router.present(AppCover.endlessStation)
-        } else {
-            router.dismissCover()
-        }
+        router.dismissCover()
+    }
+}
+
+/// Endless Listening opens in the normal player (owner, 2026-12-03; Android the same): the Home entry, the introduction's Start and Skip
+/// start the station, or pick it up, and expand the player sheet once the station is the queue. The host's notes, "Ask the host" (⋯ menu
+/// and the note card) and "Not for me" live in the player while the station plays. Nothing opens when there is nothing to play yet (the
+/// notice says so).
+enum EndlessLaunch {
+    static func play(env: AppEnvironment, router: Router) {
+        env.brainActions.startEndless(onPlaying: { router.present(AppCover.nowPlaying) })
     }
 }
 

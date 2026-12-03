@@ -31,8 +31,6 @@ struct TaisChatSheet: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var sheetVisible = false
-    /// Opened from the station screen's mic (redesign batch 3): speech input starts once, as soon as the sheet is up.
-    @State private var startVoice = false
     /// The visible height of the empty state's scroll view (between the bars), to centre the hero in it.
     @State private var emptyHeight: CGFloat = 0
 
@@ -79,8 +77,7 @@ struct TaisChatSheet: View {
         .safeAreaBar(edge: .bottom) {
             VStack(spacing: 0) {
                 if hostMode { HostChipsRow(enabled: !thinking, onChip: { model.hostChip($0) }) }
-                TaizoInputPills(model: model, onSend: { send($0) }, onClose: { dismiss() }, hostMode: hostMode,
-                                startVoice: startVoice)
+                TaizoInputPills(model: model, onSend: { send($0) }, onClose: { dismiss() }, hostMode: hostMode)
             }
         }
         // "Why this song" from the host's chips: the existing sheet, over the chat.
@@ -92,11 +89,6 @@ struct TaisChatSheet: View {
         .onAppear {
             sheetVisible = true
             model.hostMode = hostMode
-            // The station screen's quick asks and its mic (redesign batch 3): the chip is sent, or speech starts, once.
-            if hostMode {
-                if let chip = env.endless.takePendingChip() { model.hostChip(chip) }
-                if env.endless.takePendingVoice() { startVoice = true }
-            }
             model.restoreIfNeeded()
             // The on-device model loads while the user types (nothing in UI tests or with a cloud assistant).
             env.ai.prewarm(.chat)
@@ -264,11 +256,9 @@ struct TaizoInputPills: View {
     /// Sends the typed prompt (nil) or the spoken text.
     let onSend: (String?) -> Void
     let onClose: () -> Void
-    /// Ask the host (redesign batch 3): the station's colours (`tertiaryContainer`), the left pill (infinity) goes back to the station,
+    /// Ask the host (redesign batch 3): the station's colours (`tertiaryContainer`), the left pill (infinity) goes back to the player,
     /// and the hint is the host's.
     var hostMode = false
-    /// Start speech input as soon as the pills are up (the station's mic).
-    var startVoice = false
 
     @Environment(\.appTheme) private var theme
     @Environment(PlaybackStore.self) private var playback
@@ -349,9 +339,6 @@ struct TaizoInputPills: View {
         .padding(.bottom, 10)
         .task {
             voiceAvailable = TaizoVoiceInput.isAvailable && !LaunchConfiguration.current.isUITest
-        }
-        .onChange(of: startVoice, initial: true) { _, start in
-            if start && TaizoVoiceInput.isAvailable && !LaunchConfiguration.current.isUITest && !voice.isListening { beginVoice() }
         }
     }
 

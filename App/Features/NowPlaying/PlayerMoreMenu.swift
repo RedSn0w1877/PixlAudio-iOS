@@ -7,9 +7,10 @@ import SwiftUI
 /// - Listen: **Spatial audio** (opens the Spatial audio sheet over the player, as the button that sat beside the title
 ///   did; the subtitle names the profile) and **Sing** (vocals off / on through the song's instrumental, the same
 ///   request as the lyrics screen's Sing segment, with its state as the subtitle), then Ask Taizo (the sparkles circle
-///   that sat beside the title);
+///   that sat beside the title), and while Endless Listening is the queue **Ask the host** (the host sheet, with its mic and
+///   chips; 2026-12-03, it was the station screen's pill before that screen was removed);
 /// - the song: Start station and Not for me (the music brain, docs/brain-spec.md 8.3 and 8.5), Add to playlist, Go to
-///   album, Go to artist (the picker when there are several), Share;
+///   album, Go to artist (the picker when there are several), Share. Not for me is also the station's "Less like this";
 /// - Sleep timer and Song details.
 ///
 /// Its own view: the Spatial audio profile and the Sing job's progress redraw this button only, never the player.
@@ -47,6 +48,12 @@ struct PlayerMoreMenu<MenuShape: Shape>: View {
                 .disabled(!sing.enabled)
                 Button("Ask Taizo", systemImage: "sparkles") {
                     router.present(AppSheet.taisChat)
+                }
+                if env.brain.autoplay.isEndless {
+                    Button(EndlessStrings.askHost, systemImage: "infinity") {
+                        router.present(AppSheet.askHost)
+                    }
+                    .accessibilityIdentifier("player.more.askHost")
                 }
             }
             Section {
