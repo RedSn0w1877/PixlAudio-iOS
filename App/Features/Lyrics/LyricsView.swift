@@ -242,6 +242,8 @@ struct LyricsView: View {
                         resetImmersive()
                     },
                     onInteraction: { resetImmersive() })
+                    // Screenshot tests only (`-lyricsWidth`): a smaller phone's line width on the CI simulator.
+                    .frame(width: isUITest ? launch.width : nil)
                     .transition(.opacity)
             }
         case .some(false):
