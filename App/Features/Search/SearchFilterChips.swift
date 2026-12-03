@@ -1,14 +1,21 @@
+import PixlFoundation
 import PixlModel
 import SwiftUI
 
-/// Search's results filter (redesign 2, Android `SearchFilterGroup`, mockup AndroidSearchResults): one connected
-/// group, 44 pt tall, 2 pt gaps, equal widths, outer corners 22 / inner 8; the selected segment is `primary` glass and
-/// fully round, the others `surfaceContainerHigh` glass with an `onSurface` label (14/20 medium). Order: All, Songs,
-/// Artists, Albums, Playlists. The catalogue and YouTube Music are result sections, never segments (as on Android).
+/// Search's results filter (Android `SearchFilterGroup`, branch library-motion): the Library's segmented track with the
+/// springy pill (`SegmentedPillTabs`, 48 pt, `primary` glass pill), equal-width segments with 10 pt label padding so the
+/// five fit a phone, in the order All, Songs, Artists, Albums, Playlists. Dragging the pill changes the filter once, on
+/// release, so results never re-filter under the finger. The catalogue and YouTube Music are result sections, never
+/// segments (as on Android).
 struct SearchFilterChips: View {
     @Binding var selection: SearchFilterType
 
-    @Environment(\.appTheme) private var theme
+    @State private var driver: SelectionPillDriver
+
+    init(selection: Binding<SearchFilterType>) {
+        _selection = selection
+        _driver = State(initialValue: SelectionPillDriver(selected: Self.index(of: selection.wrappedValue)))
+    }
 
     /// Android `SearchFilterGroupOrder`.
     static let filters: [SearchFilterType] = [.all, .songs, .artists, .albums, .playlists]
@@ -24,25 +31,19 @@ struct SearchFilterChips: View {
         }
     }
 
+    static func index(of filter: SearchFilterType) -> Int { filters.firstIndex(of: filter) ?? 0 }
+
     var body: some View {
-        // Container spacing below the 2 pt gap: the segments render together but never blend at rest.
-        GlassEffectContainer(spacing: 1) {
-            HStack(spacing: Redesign.groupGap) {
-                ForEach(Array(Self.filters.enumerated()), id: \.element) { index, filter in
-                    RedesignGroupButton(position: .of(index, count: Self.filters.count), isSelected: filter == selection,
-                                        height: 44, inner: 8, horizontalPadding: 6,
-                                        action: { withAnimation(PixlMotion.selection) { selection = filter } }) { tint in
-                        Text(Self.title(filter))
-                            .pixlFont(.redesignLabel)
-                            .foregroundStyle(filter == selection ? tint : theme.onSurface)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .accessibilityIdentifier("search.filter.\(filter.rawValue.lowercased())")
+        let selected = Self.index(of: selection)
+        SegmentedPillTabs(titles: Self.filters.map(Self.title), selectedIndex: selected, driver: driver,
+                          slotPadding: CGFloat(PillMotion.searchSlotPadding),
+                          identifiers: Self.filters.map { "search.filter.\($0.rawValue.lowercased())" })
+            .onAppear {
+                driver.onSelect = { index in
+                    if Self.filters.indices.contains(index) { selection = Self.filters[index] }
                 }
             }
-        }
-        .pixlHaptic(.selection, trigger: selection)
+            .onChange(of: selection) { _, filter in driver.sync(selected: Self.index(of: filter)) }
     }
 }
 

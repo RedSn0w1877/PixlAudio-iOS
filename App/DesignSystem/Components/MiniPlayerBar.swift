@@ -26,6 +26,11 @@ struct MiniPlayerBar: View {
     var clock: PlaybackClock?
     /// Whether the line may tick (the bar is on screen: not under the expanded player).
     var showsProgress = true
+    /// The swipe-to-skip drag (pt): the cover leans with it, rubber-banded, and blurs sideways when fast
+    /// (library-motion, Android `miniArtLean`). Animate it back to 0 and the lean springs back frame by frame.
+    var artDrag: CGFloat = 0
+    /// Samples the drag for the cover's motion blur (nil: no blur).
+    var artBlur: MotionBlurProbe?
     let onOpen: () -> Void
     let onPrevious: () -> Void
     let onPlayPause: () -> Void
@@ -44,6 +49,7 @@ struct MiniPlayerBar: View {
             ArtworkView(song: song, size: m.artSize, cornerRadius: 0)
                 .clipShape(ExpressiveBadgeShape(.cookie9))
                 .environment(\.appTheme, theme)
+                .modifier(MiniArtLeanEffect(drag: artDrag, probe: artBlur))
             Spacer().frame(width: m.artSpacing)
             VStack(alignment: .leading, spacing: 0) {
                 Text(isPreparing ? "Preparing playback…" : song.title)
@@ -203,5 +209,34 @@ private struct MiniPlayerGlass: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The mini cover's lean during a swipe-to-skip (Android `miniArtLean`): 28 pt × tanh(0.35 dx / 28 pt), with the
+/// sideways motion blur of the drag's speed (900 → 5000 pt/s, up to 8 pt). Animatable, so the spring back runs through
+/// it every frame; at rest (0) there is no lean and no blur.
+private struct MiniArtLeanEffect: ViewModifier, Animatable {
+    nonisolated var animatableData: CGFloat
+    let probe: MotionBlurProbe?
+
+    init(drag: CGFloat, probe: MotionBlurProbe?) {
+        animatableData = drag
+        self.probe = probe
+    }
+
+    func body(content: Content) -> some View {
+        let drag = animatableData
+        content
+            .offset(x: CGFloat(MiniArtLean.lean(Double(drag))))
+            .motionBlur(bucket: sampleBlur(drag), axis: .horizontal)
+    }
+
+    private func sampleBlur(_ drag: CGFloat) -> Int {
+        guard let probe else { return 0 }
+        if drag == 0 {
+            probe.reset()
+            return 0
+        }
+        return probe.sample(drag)
     }
 }
