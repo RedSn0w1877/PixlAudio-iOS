@@ -70,6 +70,12 @@ protocol PlaybackEngine: AnyObject {
     func setPlaybackRate(_ rate: Float)
     /// Blocked artists: the songs the engine skips when it moves on (auto-advance, next / previous, crossfade).
     func setBlocklist(_ matcher: BlockedArtistMatcher)
+    /// Where the listener starts the next queue from (an album, a playlist, search): the tag `setQueue` puts on its
+    /// entries. Engines without a queue model ignore it.
+    func setQueueSource(_ tag: BrainItemTag?)
+    /// Tags for single songs of the next queue, by song id (a Home row's cards each carry their own pick); they
+    /// win over the queue's source. Engines without a queue model ignore them.
+    func setQueueTags(_ tags: [String: BrainItemTag])
 }
 
 extension PlaybackEngine {
@@ -80,4 +86,6 @@ extension PlaybackEngine {
     func skipToQueueItem(at index: Int) {}
     func setPlaybackRate(_ rate: Float) {}
     func setBlocklist(_ matcher: BlockedArtistMatcher) {}
+    func setQueueSource(_ tag: BrainItemTag?) {}
+    func setQueueTags(_ tags: [String: BrainItemTag]) {}
 }

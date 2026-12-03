@@ -257,56 +257,69 @@ struct TaisChatMessageRow: View {
     let onResolve: ([SearchResultItem], SearchSource, Bool) -> Void
     /// A confirmation card's Confirm (true) / Cancel (false).
     var onConfirm: (Int, Bool) -> Void = { _, _ in }
+    /// A mix card's Play and Save, and a chip under it; the "Less X" tap and its Undo (stage 4 milestone 2). The row's id goes with each.
+    var onMixPlay: (Int) -> Void = { _ in }
+    var onMixSave: (Int) -> Void = { _ in }
+    var onMixChip: (Int, MixCardChip) -> Void = { _, _ in }
+    var onLessTap: (Int) -> Void = { _ in }
+    var onLessUndo: (Int) -> Void = { _ in }
 
     @Environment(\.appTheme) private var theme
+    /// The host of Endless Listening answers here (redesign batch 3): its mark and "Host" instead of Taizo's.
+    @Environment(\.taizoHost) private var isHost
 
-    /// Taizo's bubbles: a 6 pt top-leading corner (pointing at the orb), 22 elsewhere; the user's: a 6 pt
-    /// bottom-trailing corner.
-    static let taizoShape = UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 22,
-                                                   bottomTrailingRadius: 22, topTrailingRadius: 22, style: .continuous)
-    static let userShape = UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 22,
-                                                  bottomTrailingRadius: 6, topTrailingRadius: 22, style: .continuous)
+    /// Redesign 2 (Android `AskTaizoSheet`, mockup AndroidAskTaizo): an error answer keeps a bubble (4 pt top-leading,
+    /// 20 elsewhere); the user's bubble has a 6 pt bottom-trailing corner, 24 elsewhere.
+    static let taizoShape = UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 20,
+                                                   bottomTrailingRadius: 20, topTrailingRadius: 20, style: .continuous)
+    static let userShape = UnevenRoundedRectangle(topLeadingRadius: 24, bottomLeadingRadius: 24,
+                                                  bottomTrailingRadius: 6, topTrailingRadius: 24, style: .continuous)
 
     var body: some View {
         switch message {
         case .user(_, let text):
+            // `primaryContainer` glass, 16 / 12 pt padding, 16/22, at most 290 pt wide, end-aligned.
             HStack {
-                Spacer(minLength: 48)
+                Spacer(minLength: 0)
                 Text(text)
-                    .pixlFont(.bodyLarge)
-                    .foregroundStyle(theme.onPrimary)
+                    .pixlFont(.custom(size: 16, lineHeight: 22))
+                    .foregroundStyle(theme.onPrimaryContainer)
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .pixlGlass(in: Self.userShape, tint: theme.primary.opacity(GlassTint.prominent))
+                    .padding(.vertical, 12)
+                    .pixlGlass(in: Self.userShape, tint: theme.primaryContainer.opacity(GlassTint.prominent))
+                    .frame(maxWidth: 290, alignment: .trailing)
             }
         case .thinking:
             taizoTurn {
                 ThinkingDots(color: theme.primary)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 15)
-                    .pixlGlass(in: Self.taizoShape, tint: theme.surfaceContainerHigh.opacity(GlassTint.surface))
+                    .padding(.vertical, 4)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Taizo is thinking")
         case .textReply(_, let text, let isError):
             taizoTurn {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if isError {
+                if isError {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(theme.onErrorContainer)
                             .accessibilityHidden(true)
+                        Text(text)
+                            .pixlFont(.custom(size: 16, lineHeight: 24))
+                            .foregroundStyle(theme.onErrorContainer)
+                            .textSelection(.enabled)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .pixlGlass(in: Self.taizoShape, tint: theme.errorContainer.opacity(GlassTint.container))
+                } else {
+                    // The answer as plain 16/24 text, no bubble.
                     Text(text)
-                        .pixlFont(.bodyLarge)
-                        .foregroundStyle(isError ? theme.onErrorContainer : theme.onSurface)
+                        .pixlFont(.custom(size: 16, lineHeight: 24))
+                        .foregroundStyle(theme.onSurface)
                         .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 11)
-                .pixlGlass(in: Self.taizoShape,
-                           tint: isError ? theme.errorContainer.opacity(GlassTint.container)
-                                         : theme.surfaceContainerHigh.opacity(GlassTint.surface))
             }
         case .djReply(_, let prompt, let result, let intro):
             taizoTurn {
@@ -330,17 +343,32 @@ struct TaisChatMessageRow: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 24)
                 .accessibilityIdentifier("ai.taizo.note")
+        case .mix(let id, let card, let state):
+            taizoTurn {
+                TaizoMixCard(card: card, state: state, onPlay: { onMixPlay(id) }, onSave: { onMixSave(id) }, onChip: { onMixChip(id, $0) })
+            }
+        case .less(let id, let offer):
+            taizoTurn {
+                TaizoLessRow(offer: offer, onTap: { onLessTap(id) }, onUndo: { onLessUndo(id) })
+            }
         }
     }
 
-    /// Taizo's side: a small still orb, then the content, leaving room on the trailing side.
+    /// Taizo's side (redesign 2): a 28 pt Sunny avatar and "Taizo" 14/20 medium `onSurfaceVariant` (8 pt apart), 8 pt,
+    /// then the content full width.
     private func taizoTurn<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            TaizoOrb(sparkleSize: 0.44)
-                .frame(width: 28, height: 28)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                TaizoShapeAvatar(size: 28)
+                Text(verbatim: isHost ? HomeRedesignStrings.hostName : "Taizo")
+                    .pixlFont(.redesignLabel)
+                    .foregroundStyle(theme.onSurfaceVariant)
+            }
+            .accessibilityHidden(true)
             content()
-            Spacer(minLength: 12)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 4)
     }
 }
 
@@ -365,7 +393,7 @@ struct TaizoAnswerBubble: View {
                     .accessibilityLabel("Taizo is thinking")
             } else if !text.isEmpty {
                 Text(text)
-                    .pixlFont(.bodyLarge)
+                    .pixlFont(.custom(size: 16, lineHeight: 24))
                     .foregroundStyle(theme.onSurface)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -391,9 +419,7 @@ struct TaizoAnswerBubble: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 11)
-        .pixlGlass(in: TaisChatMessageRow.taizoShape, tint: theme.surfaceContainerHigh.opacity(GlassTint.surface))
+        // Redesign 2: the answer is plain text on the sheet (no bubble).
         .animation(PixlMotion.state, value: activity)
     }
 }
@@ -873,5 +899,295 @@ nonisolated struct AIFlowLayout: Layout {
         }
         if !current.indices.isEmpty { rows.append(current) }
         return rows
+    }
+}
+
+// MARK: - Cards under an answer (docs/brain-spec.md, 9.3 "What the listener gets", stage 4 milestone 2)
+
+/// A mix `build_mix` made (redesign 2, Android `MixCardBubble`, mockup AndroidAskTaizo "Playlist from Taizo"):
+/// `surfaceContainer` glass, 28 pt corners, 16 pt padding, 16 pt between blocks. Head: an 80 pt `tertiaryContainer`
+/// tile (20 pt corners) with a 96 pt Flower (`tertiary` 55 %) at 30 / −26 pt and a 44 pt Cookie9
+/// (`onTertiaryContainer`) at 8 / −6 pt, 14 pt, "NEW PLAYLIST" 12/16 medium `primary` (0.5), the title 20/26 bold and
+/// the count 14/20. Preview rows 8 pt apart: a 40 pt shape badge (music note), 12 pt, title 14/20 medium over artist
+/// 13/18. Actions 48 pt, 2 pt apart: Play (1.3 share, `primary`, 24 / 8 corners) | Save (`secondaryContainer`, 8 / 24).
+/// Then the outlined refine chips. Every control works on the phone with no model call. The words are `BrainStrings`'.
+struct TaizoMixCard: View {
+    let card: MixCard
+    let state: MixCardState
+    let onPlay: () -> Void
+    let onSave: () -> Void
+    let onChip: (MixCardChip) -> Void
+
+    @Environment(\.appTheme) private var theme
+
+    private static let previewShapes: [BadgeShapeKind] = [.clover4, .softBurst, .cookie9]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                tile
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(BrainStrings.taizoMixNewLabel.uppercased())
+                        .pixlFont(.custom(size: 12, weight: .medium, lineHeight: 16, tracking: 0.5))
+                        .foregroundStyle(theme.primary)
+                    Text(card.title)
+                        .pixlFont(.custom(size: 20, weight: .bold, lineHeight: 26))
+                        .foregroundStyle(theme.onSurface)
+                        .lineLimit(1)
+                    Text(BrainStrings.taizoMixSongs(card.total))
+                        .pixlFont(.custom(size: 14, lineHeight: 20))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !card.preview.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(card.preview.enumerated()), id: \.offset) { index, track in
+                        let tone = badgeTone(index)
+                        HStack(spacing: 12) {
+                            ShapeBadge(systemImage: "music.note", shape: Self.previewShapes[index % Self.previewShapes.count],
+                                       container: tone.0, content: tone.1, size: 40, iconSize: 18)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(track.title)
+                                    .pixlFont(.redesignLabel)
+                                    .foregroundStyle(theme.onSurface)
+                                    .lineLimit(1)
+                                Text(track.artist)
+                                    .pixlFont(.redesignRowSubtitle)
+                                    .foregroundStyle(theme.onSurfaceVariant)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            WeightedRow(weights: [1.3, 1], spacing: 2) {
+                actionButton(systemImage: state.playing ? "checkmark" : "play.fill", title: BrainStrings.taizoMixPlay,
+                             fill: theme.primary, content: theme.onPrimary, leading: 24, trailing: 8,
+                             enabled: !state.busy, action: onPlay)
+                    .accessibilityIdentifier("ai.taizo.mix.play")
+                actionButton(systemImage: state.saved ? "checkmark" : "plus",
+                             title: state.saved ? BrainStrings.taizoMixSaved : BrainStrings.taizoMixSave,
+                             fill: theme.secondaryContainer, content: theme.onSecondaryContainer, leading: 8, trailing: 24,
+                             enabled: !state.busy && !state.saved, action: onSave)
+                    .accessibilityIdentifier("ai.taizo.mix.save")
+            }
+            .frame(height: 48)
+            if state.busy {
+                Text(BrainStrings.taizoMixUpdating)
+                    .pixlFont(.labelMedium)
+                    .foregroundStyle(theme.onSurfaceVariant)
+            }
+            if !card.chips.isEmpty {
+                AIFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                    ForEach(card.chips) { chip in
+                        TaizoOutlinedChip(text: chip.label, enabled: !state.busy) { onChip(chip) }
+                    }
+                }
+            }
+            if card.seedsNotUsed > 0 {
+                Text(BrainStrings.taizoMixSeedNotUsed)
+                    .pixlFont(.labelMedium)
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !card.notApplied.isEmpty {
+                Text(BrainStrings.taizoMixNotApplied)
+                    .pixlFont(.labelMedium)
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if state.failed {
+                Text(BrainStrings.taizoMixFailed)
+                    .pixlFont(.labelMedium)
+                    .foregroundStyle(theme.error)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .pixlGlass(in: RoundedRectangle(cornerRadius: 28, style: .continuous),
+                   tint: theme.surfaceContainer.opacity(GlassTint.surface))
+        .accessibilityIdentifier("ai.taizo.mix")
+    }
+
+    /// The 80 pt head tile with its two expressive shapes (fills on the card's glass).
+    private var tile: some View {
+        theme.tertiaryContainer
+            .frame(width: 80, height: 80)
+            .overlay(alignment: .topTrailing) {
+                ExpressiveBadgeShape(.flower).fill(theme.tertiary.opacity(0.55))
+                    .frame(width: 96, height: 96)
+                    .offset(x: 30, y: -26)
+            }
+            .overlay(alignment: .bottomLeading) {
+                ExpressiveBadgeShape(.cookie9).fill(theme.onTertiaryContainer)
+                    .frame(width: 44, height: 44)
+                    .offset(x: 8, y: -6)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .accessibilityHidden(true)
+    }
+
+    /// The tonal pairs the badges cycle through (primary, tertiary, secondary, neutral; Android `badgeTones`).
+    private func badgeTone(_ index: Int) -> (Color, Color) {
+        switch index % 4 {
+        case 0: (theme.primaryContainer, theme.onPrimaryContainer)
+        case 1: (theme.tertiaryContainer, theme.onTertiaryContainer)
+        case 2: (theme.secondaryContainer, theme.onSecondaryContainer)
+        default: (theme.surfaceContainerHighest, theme.onSurfaceVariant)
+        }
+    }
+
+    private func actionButton(systemImage: String, title: String, fill: Color, content: Color, leading: CGFloat,
+                              trailing: CGFloat, enabled: Bool, action: @escaping () -> Void) -> some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: leading, bottomLeadingRadius: leading,
+                                           bottomTrailingRadius: trailing, topTrailingRadius: trailing, style: .continuous)
+        return Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage).font(.system(size: 17, weight: .semibold))
+                Text(title).pixlFont(.custom(size: 15, weight: .medium, lineHeight: 20)).lineLimit(1)
+            }
+            .foregroundStyle(content)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(shape.fill(enabled ? fill : fill.opacity(0.38)))
+            .contentShape(shape)
+        }
+        .buttonStyle(PressScaleButtonStyle(pressedScale: 0.96))
+        .disabled(!enabled)
+    }
+}
+
+/// The one-tap "Less trap" that ends an explanation: a glass chip; after the tap, "Done. You will get less trap." with Undo.
+struct TaizoLessRow: View {
+    let offer: LessOffer
+    let onTap: () -> Void
+    let onUndo: () -> Void
+
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        switch offer.phase {
+        case .idle:
+            chip(text: offer.label, action: onTap)
+        case .failed:
+            VStack(alignment: .leading, spacing: 8) {
+                Text(BrainStrings.taizoLessFailed)
+                    .pixlFont(.bodySmall)
+                    .foregroundStyle(theme.onErrorContainer)
+                chip(text: offer.label, action: onTap)
+            }
+        case .done:
+            HStack(spacing: 10) {
+                Text(BrainStrings.taizoLessDone(offer.name))
+                    .pixlFont(.bodyMedium)
+                    .foregroundStyle(theme.onSurface)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: onUndo) {
+                    Text(BrainStrings.taizoLessUndo)
+                        .pixlFont(.labelLarge, weight: .semibold)
+                        .foregroundStyle(theme.primary)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 36)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(PressScaleButtonStyle(pressedScale: 0.95))
+                .accessibilityIdentifier("ai.taizo.less.undo")
+            }
+        }
+    }
+
+    private func chip(text: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .pixlFont(.labelLarge)
+                .foregroundStyle(theme.onSurface)
+                .lineLimit(1)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 40)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .pixlGlass(in: Capsule(), tint: theme.primary.opacity(theme.isDark ? 0.16 : 0.1), interactive: true)
+        .accessibilityLabel(text)
+        .accessibilityIdentifier("ai.taizo.less")
+    }
+}
+
+/// Taizo's mark (redesign 2, Android `TaizoShapeAvatar`): the sparkle on an expressive Sunny shape in
+/// `secondaryContainer` (52 pt in the header, 72 pt on the empty page, 28 pt by answers).
+struct TaizoShapeAvatar: View {
+    let size: CGFloat
+    @Environment(\.appTheme) private var theme
+    /// Inside the host sheet (Endless Listening) the avatar is the host's mark (redesign batch 3, Android `LocalTaizoHost`).
+    @Environment(\.taizoHost) private var isHost
+
+    var body: some View {
+        if isHost {
+            HostBadge(size: size)
+        } else {
+            ShapeBadge(systemImage: "sparkles", shape: .sunny, container: theme.secondaryContainer,
+                       content: theme.onSecondaryContainer, size: size, iconSize: size * 0.46)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// True inside Ask Taizo while it is the host of Endless Listening: avatars and names become the host's.
+    @Entry var taizoHost = false
+}
+
+/// The refine / suggestion chip (redesign 2, Android `TaizoOutlinedChip`): 44 pt min, 12 pt corners, a 1 pt `outline`
+/// border, 14 pt side padding, 14/20 medium `onSurface`. Clear glass under the outline (a chip, interactive).
+struct TaizoOutlinedChip: View {
+    let text: String
+    var enabled = true
+    let action: () -> Void
+
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        Button(action: action) {
+            Text(text)
+                .pixlFont(.redesignLabel)
+                .foregroundStyle(enabled ? theme.onSurface : theme.onSurface.opacity(0.38))
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .overlay { shape.strokeBorder(theme.outline, lineWidth: 1).allowsHitTesting(false) }
+        .pixlGlass(in: shape, interactive: enabled)
+        .accessibilityLabel(text)
+    }
+}
+
+/// Compose `Row` children with `Modifier.weight`: the width (less the gaps) shared by `weights`, each child as tall as
+/// the row.
+nonisolated struct WeightedRow: Layout {
+    var weights: [CGFloat]
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let height = proposal.height ?? subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+        return CGSize(width: proposal.width ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let total = weights.prefix(subviews.count).reduce(0, +)
+        guard total > 0 else { return }
+        let free = max(bounds.width - spacing * CGFloat(max(subviews.count - 1, 0)), 0)
+        var x = bounds.minX
+        for (index, subview) in subviews.enumerated() {
+            let weight = index < weights.count ? weights[index] : 0
+            let width = free * weight / total
+            subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + spacing
+        }
     }
 }

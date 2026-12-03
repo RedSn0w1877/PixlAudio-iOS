@@ -7,8 +7,25 @@ import Foundation
 import PixlFoundation
 
 public enum TaizoAssistant {
+    /// Stage 4 (docs/brain-spec.md, 9.4): appended after the existing tool guidance; the wording is Android's. The last bullet is what the
+    /// grounding check needs (deviation 208): code cannot tell a title from other words, so the model marks every name it says.
+    public static let musicRules = """
+        Music picks come from the listener's own engine, not from memory.
+        - Never name a track, album or artist as a recommendation unless a tool returned it in this conversation.
+          If you think of a song yourself, pass it to resolve_tracks first and drop anything not found.
+        - To recommend, call recommend or build_mix with structured filters. Do not rank or reorder what they return.
+        - Genre and mood filters are ids. Get them from lookup_genre; do not guess ids.
+        - To explain a pick or the listener's taste, call explain_track or explain_taste and report only what they return.
+          If a field is listed as unknown, say it is unknown.
+        - Numbers about the listener come only from tool results.
+        - Put [[double square brackets]] around every track, album and artist you name, spelled as a tool returned it. The app takes the brackets off.
+        """
+
     /// The stable instruction block (first system block).
-    public static let instructions = """
+    public static let instructions = baseInstructions + "\n\n" + musicRules
+
+    /// The instructions of the stages before 4.
+    static let baseInstructions = """
         Your name is Taizo and you are PixlAudio's built-in assistant. Never say which AI model, company or service is behind you; if asked, say you are Taizo, PixlAudio's assistant.
 
         You are Taizo, PixlAudio's music assistant, inside the PixlAudio music player on the user's phone. You help \
@@ -55,6 +72,20 @@ public enum TaizoAssistant {
         [ClaudeSystemBlock(instructions), ClaudeSystemBlock(context, cacheBreakpoint: true)]
     }
 
+    /// Endless Listening, "Ask the host": added after the cache breakpoint (the cached prefix is the same with or without it) while the chat
+    /// was opened from the host's button. It changes how short and how focused the reply is; the grounding rules above stay exactly as they
+    /// are. The wording is Android's (`TaizoContext.HOST_ADDENDUM`).
+    public static let hostAddendum = """
+        The listener opened this chat from Endless Listening, where you are the host. Answer in one or two short sentences about the music \
+        that is playing and coming up. To change what comes next call steer_session (scope session for this queue; always only if they ask for a \
+        lasting change). Look with a tool before you say why something is in the queue, and say only what the tool returned.
+        """
+
+    /// `blocks` with the host's addendum after them (never saved with the conversation: it is added to the request only).
+    public static func withHostAddendum(_ blocks: [ClaudeSystemBlock]) -> [ClaudeSystemBlock] {
+        blocks + [ClaudeSystemBlock(hostAddendum)]
+    }
+
     /// The server tools the assistant may use.
     public static let serverTools: [ClaudeServerTool] = [.webSearch, .webFetch]
 
@@ -71,9 +102,16 @@ public enum TaizoAssistant {
     /// The question to confirm before a tool call runs, or nil to run it at once: creating a playlist with more than
     /// 50 songs, replacing a queue that holds more than the song playing, and taste changes that block something,
     /// touch more than 5 targets, or clear them all (`adjustmentCount` = how many are in force).
+    ///
+    /// `mixCounts` is how many songs each `mix:<id>` this chat built holds (a mix is one id in the call but many songs in the queue), and
+    /// `nameOf` is what the listener calls a steer target (the artist of a ref, the name of a genre id): a raw ref or id is never shown.
     public static func confirmationQuestion(tool: String, input: JSONObject, currentQueueCount: Int,
-                                            adjustmentCount: Int = 0) -> String? {
-        let count = (input["song_ids"]?.arrayValue?.count ?? 0) + (input["queries"]?.arrayValue?.count ?? 0)
+                                            adjustmentCount: Int = 0, mixCounts: [String: Int] = [:],
+                                            nameOf: (String) -> String? = { _ in nil }) -> String? {
+        var count = input["queries"]?.arrayValue?.count ?? 0
+        for id in (input["song_ids"]?.arrayValue ?? []).compactMap(\.stringValue) {
+            if id.hasPrefix("mix:") { count += mixCounts[id] ?? mixCounts[String(id.dropFirst(4))] ?? 0 } else { count += 1 }
+        }
         switch tool {
         case TaizoTool.adjustTaste.rawValue:
             return tasteChangeQuestion(input)
@@ -84,8 +122,30 @@ public enum TaizoAssistant {
             return "Create “\(name)” with \(count) songs?"
         case TaizoTool.playSongs.rawValue where currentQueueCount > 1:
             return "Replace your queue (\(currentQueueCount) songs) with \(count == 1 ? "1 song" : "\(count) songs")?"
+        case TaizoTool.startStation.rawValue where currentQueueCount > 1:
+            return "Replace your queue (\(currentQueueCount) songs) with a station?"
+        case TaizoTool.steerSession.rawValue where input["scope"]?.stringValue == "always":
+            return "Keep this for good: \(describeSteer(change: input["change"]?.stringValue ?? "", target: input["target"]?.stringValue ?? "", nameOf: nameOf))? You can undo it in Settings."
         default:
             return nil
+        }
+    }
+
+    /// What a `steer_session` change says, for the question that asks before a lasting one (mirrors Android's wording).
+    public static func describeSteer(change: String, target: String, nameOf: (String) -> String? = { _ in nil }) -> String {
+        let t = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isRef = t.hasPrefix("yt:") || t.hasPrefix("sp:")
+        let name = t.isEmpty ? "this" : (nameOf(t) ?? (isRef ? "this artist" : t))
+        switch change {
+        case "more_artist": return "play more of \(name)"
+        case "less_artist": return "play less of \(name)"
+        case "more_genre": return "play more of \(name)"
+        case "less_genre": return "play less of \(name)"
+        case "energy_up": return "turn the energy up"
+        case "energy_down": return "turn the energy down"
+        case "more_familiar": return "play more of what you know"
+        case "more_new": return "play more new music"
+        default: return change
         }
     }
 
@@ -389,6 +449,17 @@ public enum TaizoTool: String, Sendable, Hashable, CaseIterable {
     case adjustTaste = "adjust_taste"
     case listTasteAdjustments = "list_taste_adjustments"
     case removeTasteAdjustment = "remove_taste_adjustment"
+    // Stage 4 (docs/brain-spec.md, 9.3): the music tools, appended after the 16 older ones in this order, never reordered.
+    case resolveTracks = "resolve_tracks"
+    case recommend = "recommend"
+    case buildMix = "build_mix"
+    case startStation = "start_station"
+    case steerSession = "steer_session"
+    case explainTrack = "explain_track"
+    case explainTaste = "explain_taste"
+    case lookupGenre = "lookup_genre"
+    case similarArtists = "similar_artists"
+    case newReleases = "new_releases"
 
     /// The tools the on-device model can use offline (no catalogue, no web). It can read the taste but not change it.
     public static let offline: [TaizoTool] = [.searchLibrary, .playSongs, .addToQueue, .playbackControl, .createPlaylist,
@@ -399,9 +470,11 @@ public enum TaizoTool: String, Sendable, Hashable, CaseIterable {
     public var isReadOnly: Bool {
         switch self {
         case .searchLibrary, .searchSpotifyCatalog, .getListeningInsights, .getLyrics, .getTasteProfile,
-             .getLibraryOverview, .listTasteAdjustments: true
+             .getLibraryOverview, .listTasteAdjustments,
+             .resolveTracks, .recommend, .buildMix, .explainTrack, .explainTaste, .lookupGenre, .similarArtists,
+             .newReleases: true
         case .playSongs, .addToQueue, .playbackControl, .createPlaylist, .addToPlaylist, .startSing, .likeSong,
-             .adjustTaste, .removeTasteAdjustment: false
+             .adjustTaste, .removeTasteAdjustment, .startStation, .steerSession: false
         }
     }
 
@@ -411,10 +484,16 @@ public enum TaizoTool: String, Sendable, Hashable, CaseIterable {
     public static let tastePeriods = ["month", "six_months", "year", "all_time"]
     public static let searchSorts = ["relevance", "most_played", "recently_played", "recently_added", "random", "title"]
 
+    /// The 16 tools of the stages before 4: a cached prompt prefix mirrored on Android. Their order is part of the contract.
+    public static var legacy: [TaizoTool] { allCases.filter { !$0.isMusicTool } }
+
     public static var definitions: [ClaudeToolDefinition] { allCases.map(\.definition) }
 
     public var definition: ClaudeToolDefinition {
         switch self {
+        case .resolveTracks, .recommend, .buildMix, .startStation, .steerSession, .explainTrack, .explainTaste, .lookupGenre,
+             .similarArtists, .newReleases:
+            return musicDefinition
         case .searchLibrary:
             return ClaudeToolDefinition(
                 name: rawValue,

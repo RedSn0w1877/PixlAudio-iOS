@@ -26,15 +26,23 @@ nonisolated enum Tokens {
 
     /// Shell geometry (MainActivity, PlayerInternalNavigationBar, UnifiedPlayerSheetShared, SheetVisualState).
     enum Shell {
-        /// The iOS-style tab bar (2026-10-01, replaces Android's compact bar): a floating glass capsule as tall as
-        /// the system tab bar with labels, shorter in compact mode (icons only).
-        static let navBarHeight: CGFloat = 62
+        /// The split-pill bar (new UI, 2026-11-16): a big glass capsule (Home + Library) and a glass circle (Search)
+        /// side by side, as tall as the approved mockup's 64 pt; shorter in compact mode (icons only).
+        static let navBarHeight: CGFloat = 64
         static let navBarCompactHeight: CGFloat = 54
-        /// The tab bar while a tab root scrolls down (2026-10-03): symbols only, the capsule narrowed to
+        /// The bar while a tab root scrolls down (2026-10-03): symbols only, the big capsule narrowed to
         /// `navBarMinimizedSegmentWidth` per tab and lowered to this height. Scrolling up or reaching the top restores it.
         static let navBarMinimizedHeight: CGFloat = 48
         static let navBarMinimizedSegmentWidth: CGFloat = 58
-        /// Padding between the tab bar's glass capsule and the segmented control holding the lens (as FabBar).
+        /// Gap between the big capsule and the small circle (mockup: 10).
+        static let navPillSpacing: CGFloat = 10
+        /// Inset of the segments (and their selection capsule) inside the big capsule (mockup: 5).
+        static let navPillPadding: CGFloat = 5
+        /// Gap between the segments inside the big capsule (mockup: 4).
+        static let navSegmentSpacing: CGFloat = 4
+        /// Room between the bar and the keyboard while the bar's search field types.
+        static let navKeyboardGap: CGFloat = 8
+        /// Padding between a liquid-lens picker's glass capsule and its segmented control (as FabBar).
         static let navGlassPadding: CGFloat = 2
         /// `nav_bar_corner_radius` default (`NAV_BAR_CORNER_RADIUS ?: 32`): the mini player's corners (a capsule at
         /// 64 pt) and PixlAudio's large glass cards.
@@ -43,22 +51,63 @@ nonisolated enum Tokens {
         static let horizontalInset: CGFloat = 16
         /// `MiniPlayerHeight`.
         static let miniPlayerHeight: CGFloat = 64
-        /// `MiniPlayerBottomSpacer`: the mini player floats this far above the tab bar.
-        static let miniPlayerSpacing: CGFloat = 8
+        /// The mini player floats this far above the split-pill bar as its own pill (new UI, 2026-11-16: the approved
+        /// mockups leave 12–14 pt; Android's `MiniPlayerBottomSpacer` was 8).
+        static let miniPlayerSpacing: CGFloat = 12
     }
 
-    /// Mini player content (`MiniPlayerContentInternal`).
+    /// Mini player content (`MiniPlayerContentInternal`, redesign 2 2026-11-25).
     enum MiniPlayer {
-        static let artSize: CGFloat = 44
-        static let leadingPadding: CGFloat = 10
-        static let trailingPadding: CGFloat = 12
+        /// The cover, in the Cookie9 shape.
+        static let artSize: CGFloat = 48
+        static let leadingPadding: CGFloat = 8
+        static let trailingPadding: CGFloat = 6
         static let artSpacing: CGFloat = 12
-        static let buttonSize: CGFloat = 36
-        static let buttonIconSize: CGFloat = 22
-        static let buttonSpacing: CGFloat = 8
-        /// The transport buttons' touch area (Compose extends small clickables to 48 dp; iOS asks for 44 pt): the
-        /// 36 pt circles sit centred in it, so the 8 pt gaps between them are now part of the buttons.
-        static let buttonHitSize: CGFloat = 44
+        /// Previous / next: bare glyphs (24 / 26 dp icons) in a 44 × 48 pt touch area.
+        static let buttonHitWidth: CGFloat = 44
+        static let buttonHitHeight: CGFloat = 48
+        static let previousIconSize: CGFloat = 20
+        static let nextIconSize: CGFloat = 22
+        /// Play / pause: 48 pt `primary`, 16 pt corners while playing, a circle while paused; 22 dp icon.
+        static let playButtonSize: CGFloat = 48
+        static let playCornerPlaying: CGFloat = 16
+        static let playIconSize: CGFloat = 19
+        /// The progress line: 3 pt thick, 24 pt in from each end (clear of the 32 pt corners), 5 pt up.
+        static let lineHeight: CGFloat = 3
+        static let lineInset: CGFloat = 24
+        static let lineBottom: CGFloat = 5
+    }
+
+    /// The full player's bottom split pills (new UI, 2026-11-16, mockup `iOSPlayer`): a big capsule (shuffle, repeat,
+    /// favourite) and a small circle (lyrics), like the bottom bar's pair.
+    enum PlayerPills {
+        static let height: CGFloat = 64
+        static let padding: CGFloat = 5
+        static let segmentSpacing: CGFloat = 4
+        static let iconSize: CGFloat = 21
+    }
+
+    /// Page heroes (new UI, 2026-11-16, mockups `iOSArtist` / `iOSPlaylist`): the art fills the top edge to edge
+    /// (`ProgressiveBlurHero`, `HeroHeader.height`), the title block sits on its blurred bottom.
+    enum PageHero {
+        /// Width ÷ height on a portrait phone (390 pt → 424 pt: the mockup's 360 pt plus the status bar).
+        static let aspect: CGFloat = 0.92
+        static let sidePadding: CGFloat = 16
+        /// The pinned top bar under the status bar (the 40 pt back circle and the ⋯ menu, centred).
+        static let barHeight: CGFloat = 56
+        /// Play capsule and Shuffle circle.
+        static let actionHeight: CGFloat = 52
+        static let actionSpacing: CGFloat = 8
+        /// Album tiles in the horizontal shelf.
+        static let albumTile: CGFloat = 132
+        static let albumCorner: CGFloat = 18
+        static let albumSpacing: CGFloat = 12
+        static let sectionSpacing: CGFloat = 24
+        /// The playlist page's song card: inset from the screen edges, its corner radius.
+        static let panelInset: CGFloat = 8
+        static let panelCorner: CGFloat = 28
+        /// The Find field pinned under the playlist page's bar (`ListFindField`: 8 + 48 + 4 pt).
+        static let findFieldHeight: CGFloat = 60
     }
 
     /// Song list item (`EnhancedSongListItem`).

@@ -1,4 +1,5 @@
 import PixlFoundation
+import PixlLyrics
 import PixlModel
 import SwiftUI
 
@@ -71,11 +72,18 @@ enum LyricsChromeMetrics {
     /// The bottom scrim extends this far above the controls, up to this darkness.
     static let scrimExtra: CGFloat = 72
     static let scrimAlpha: Double = 0.38
-    static let playPauseSize: CGFloat = 78
+    /// Play/pause and the seek pill share the toolbar's 64 pt height (owner, 2026-11-16: a 78 pt square beside a 50 pt
+    /// pill read as a sizing error), so the controls are two even bands.
+    static let playPauseSize: CGFloat = Tokens.PlayerPills.height
     static let playingCorner: CGFloat = 18
-    static let pausedCorner: CGFloat = 39
-    static let seekBarHeight: CGFloat = 50
-    static let toggleHeight: CGFloat = 50
+    static let pausedCorner: CGFloat = Tokens.PlayerPills.height / 2
+    static let seekBarHeight: CGFloat = Tokens.PlayerPills.height
+    /// Between the timing row and the seek row: Android's `LyricsPillGap` (10 pt, the nav pills' gap too). It was 8 pt
+    /// from the old 52 pt row; with two 64 pt bands it takes the Android gap, and stays under the 16 pt between the
+    /// seek row and the toolbar so the open cluster grows by 10 pt, not 16.
+    static let syncRowGap: CGFloat = Tokens.Shell.navPillSpacing
+    /// A toolbar segment inside the big capsule (`Tokens.PlayerPills`: 64 pt capsule, 5 pt inset).
+    static let toggleHeight: CGFloat = Tokens.PlayerPills.height - 2 * Tokens.PlayerPills.padding
 }
 
 // MARK: - Header
@@ -187,10 +195,11 @@ struct PlayingBarsIcon: View {
 
 /// The control cluster (Android `LyricsControlCluster`, Material mode): play/pause, the seek bar, then the toolbar
 /// (back · Translate · Sing · more), optionally the sync-offset row above — each a glass shape over the soft scrim.
-/// All of them share ONE `GlassEffectContainer` (spacing 3 pt, below the smallest gap: 6 pt between the sync buttons),
-/// so they sample the artwork together and the sync row materialises instead of popping (WWDC25-323: "glass can not
-/// sample other glass"; one container per cluster).
+/// All of them share ONE `GlassEffectContainer` (spacing 3 pt, below the smallest gap: the 10 pt between the sync row
+/// and the seek row), so they sample the artwork together (WWDC25-323: "glass can not sample other glass"; one
+/// container per cluster).
 struct LyricsControlCluster: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let chrome: LyricsChromeColors
     let brightArt: Bool
     let isPlaying: Bool
@@ -218,8 +227,7 @@ struct LyricsControlCluster: View {
             VStack(spacing: 0) {
                 if showSyncControls {
                     LyricsSyncControls(offsetMs: offsetMs, chrome: chrome, brightArt: brightArt, onChange: onOffsetChange)
-                        .padding(.bottom, 8)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .padding(.bottom, LyricsChromeMetrics.syncRowGap)
                 }
                 HStack(spacing: 12) {
                     LyricsPlayPauseButton(isPlaying: isPlaying, chrome: chrome, action: onPlayPause)
@@ -234,7 +242,7 @@ struct LyricsControlCluster: View {
                               onBack: onBack, onMore: onMore)
             }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.9), value: showSyncControls)
+        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: showSyncControls)
     }
 }
 
@@ -403,8 +411,13 @@ private struct WavyTrack: View {
     }
 }
 
-/// Back · Translate · Sing · more (Android `LyricsFloatingToolbar`; the owner swapped Synced · Static for Translate ·
-/// Sing on 2026-10-07: synced vs plain is now automatic).
+/// Translate · Sing · more and Back (Android `LyricsFloatingToolbar`; the owner swapped Synced · Static for Translate ·
+/// Sing on 2026-10-07: synced vs plain is now automatic). New UI (owner, 2026-11-16): the player's split pills carry
+/// over to this toolbar, the lyrics above it unchanged — one big clear-glass capsule holding Translate, Sing and the
+/// options (the active segment in a tonal capsule, `PlayerActionPills`' metrics), and one small circle beside it, Back,
+/// where the player's Lyrics circle sits (the same spot goes to the lyrics and back). Both shapes render in the
+/// cluster's `GlassEffectContainer` (spacing 3, below their 10 pt gap). Without lyrics the capsule gives way to the
+/// options circle.
 private struct LyricsToolbar: View {
     let hasLyrics: Bool
     let song: Song?
@@ -417,30 +430,50 @@ private struct LyricsToolbar: View {
     let onMore: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            toolbarCircle(systemImage: "arrow.left", label: "Back", action: onBack)
+        let p = Tokens.PlayerPills.self
+        HStack(spacing: Tokens.Shell.navPillSpacing) {
             if hasLyrics {
-                HStack(spacing: 8) {
+                HStack(spacing: p.segmentSpacing) {
                     LyricsTranslateSegment(canTranslate: canTranslate, chrome: chrome, brightArt: brightArt,
                                            onTranslateViaAI: onTranslateViaAI, onTap: onSegmentTap)
                     LyricsSingSegment(song: song, chrome: chrome, brightArt: brightArt, onTap: onSegmentTap)
+                    moreSegment
                 }
+                .padding(p.padding)
                 .frame(maxWidth: .infinity)
+                .frame(height: p.height)
+                .glassEffect(chrome.panelGlass(brightArt: brightArt, interactive: true), in: Capsule())
             } else {
-                Spacer().frame(maxWidth: .infinity).frame(height: LyricsChromeMetrics.toggleHeight)
+                Spacer(minLength: 0)
+                toolbarCircle(systemImage: "ellipsis", label: "Lyrics options", rotated: true, action: onMore)
             }
-            toolbarCircle(systemImage: "ellipsis", label: "Lyrics options", rotated: true, action: onMore)
+            toolbarCircle(systemImage: "chevron.down", label: "Back", action: onBack)
         }
+        .frame(height: p.height)
+    }
+
+    /// The options inside the big capsule: an icon segment, no fill of its own.
+    private var moreSegment: some View {
+        Button(action: onMore) {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 20, weight: .semibold))
+                .rotationEffect(.degrees(90))
+                .foregroundStyle(chrome.content)
+                .frame(width: LyricsChromeMetrics.toggleHeight, height: LyricsChromeMetrics.toggleHeight)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(PressScaleButtonStyle(pressedScale: 0.94))
+        .accessibilityLabel("Lyrics options")
     }
 
     private func toolbarCircle(systemImage: String, label: LocalizedStringKey, rotated: Bool = false,
                                action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: Tokens.PlayerPills.iconSize, weight: .semibold))
                 .rotationEffect(.degrees(rotated ? 90 : 0))
                 .foregroundStyle(chrome.content)
-                .frame(width: 40, height: 40)
+                .frame(width: Tokens.PlayerPills.height, height: Tokens.PlayerPills.height)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -548,8 +581,8 @@ private struct LyricsSingSegment: View {
     }
 }
 
-/// Android `ToggleSegmentButton`: active = accent capsule, inactive = 8 pt rounded rectangle, both clear glass in the
-/// cluster's container (Sing; Translate is a menu on the same label and glass).
+/// Android `ToggleSegmentButton`: a segment of the toolbar's big capsule, the accent capsule when active (Sing;
+/// Translate is a menu on the same label and look).
 private struct LyricsToggleSegment: View {
     let title: LocalizedStringKey
     var systemImage: String?
@@ -590,22 +623,19 @@ private struct LyricsSegmentLabel: View {
     let chrome: LyricsChromeColors
 
     var body: some View {
-        let shape = LyricsSegmentGlass.shape(active: active)
+        let shape = LyricsSegmentGlass.shape
         let foreground = active ? chrome.onSelected : chrome.content
-        HStack(spacing: 6) {
-            if busy {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(foreground)
-            } else if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.system(size: 15, weight: .semibold))
+        // Never wraps (owner, 2026-11-16: "Transla / te"): the widest face that fits one line — symbol and word, then
+        // the word alone, then the symbol alone (VoiceOver keeps the full label from `LyricsSegmentGlass`).
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                leading(foreground)
+                word
             }
-            Text(title)
-                .pixlFont(.bodyMedium, weight: .bold)
-                .lineLimit(2)
-                .minimumScaleFactor(0.85)
-                .multilineTextAlignment(.center)
+            word
+            if busy || systemImage != nil {
+                leading(foreground)
+            }
         }
         .foregroundStyle(foreground)
         .padding(.horizontal, 8)
@@ -624,11 +654,32 @@ private struct LyricsSegmentLabel: View {
         .opacity(faded ? 0.5 : 1)
         .contentShape(shape)
     }
+
+    /// The symbol, or the busy spinner in its place.
+    @ViewBuilder
+    private func leading(_ foreground: Color) -> some View {
+        if busy {
+            ProgressView()
+                .controlSize(.small)
+                .tint(foreground)
+        } else if let systemImage {
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .semibold))
+        }
+    }
+
+    private var word: some View {
+        Text(title)
+            .pixlFont(.bodyMedium, weight: .bold)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+    }
 }
 
-/// A toolbar segment's glass, applied after everything that changes its look (Apple: "Apply the glassEffect(_:in:)
-/// modifier after other modifiers"): the accent capsule when active, the panel tint otherwise; interactive. The label
-/// is fixed for VoiceOver (and for UI tests: identifiers don't survive the glass container); the state is its value.
+/// A toolbar segment's look inside the big capsule (new UI, 2026-11-16, like `PlayerActionPills`): active, a tonal
+/// capsule of the accent — a fill on the capsule's glass, not glass on glass, always mounted so turning on fades and
+/// swells it in; inactive, nothing of its own. The label is fixed for VoiceOver (and for UI tests: identifiers don't
+/// survive the glass container); the state is its value.
 private struct LyricsSegmentGlass: ViewModifier {
     let active: Bool
     let enabled: Bool
@@ -637,16 +688,17 @@ private struct LyricsSegmentGlass: ViewModifier {
     let chrome: LyricsChromeColors
     let brightArt: Bool
 
-    static func shape(active: Bool) -> RoundedRectangle {
-        RoundedRectangle(cornerRadius: active ? LyricsChromeMetrics.toggleHeight / 2 : 8, style: .continuous)
-    }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let shape = Capsule()
 
     func body(content: Content) -> some View {
         content
-            .glassEffect(active
-                         ? Glass.clear.tint(chrome.selected.opacity(enabled ? GlassTint.prominent : GlassTint.prominent / 2)).interactive()
-                         : chrome.panelGlass(brightArt: brightArt, interactive: true),
-                         in: Self.shape(active: active))
+            .background {
+                Self.shape
+                    .fill(chrome.selected.opacity(active ? (enabled ? GlassTint.prominent : GlassTint.prominent / 2) : 0))
+                    .scaleEffect(active || reduceMotion ? 1 : 0.86)
+            }
             .animation(.spring(response: 0.5, dampingFraction: 0.8), value: active)
             .accessibilityLabel(Text(accessibilityLabel))
             .accessibilityValue(Text(accessibilityValue))
@@ -654,48 +706,69 @@ private struct LyricsSegmentGlass: ViewModifier {
     }
 }
 
-/// The sync-offset row (Android `LyricsSyncControls`): −.5 −.1 [offset / reset] +.1 +.5. Android puts filled pills in
-/// one capsule; iOS can't stack glass on glass, so each is its own clear interactive capsule in the cluster's
-/// container (owner, 2026-10-07: "0 liquid glass"), materialising when the row shows. The offset chip turns the sync
-/// accent while an offset is set.
+/// The five timing controls, built like the toolbar below them (new UI, 2026-11-16, `PlayerActionPills`' metrics): one
+/// big clear-glass capsule (`Tokens.PlayerPills`: 64 pt, 5 pt inset, 4 pt between segments) with a segment per control,
+/// each an equal column and the toolbar segments' 54 pt tall tap target, set in the segments' type (SF Pro bold, 14 pt).
+/// Inactive segments have nothing of their own; the centre one is a tonal capsule of the sync accent while an offset is
+/// set. It renders in the cluster's `GlassEffectContainer` with the pills.
 private struct LyricsSyncControls: View {
     let offsetMs: Int
     let chrome: LyricsChromeColors
     let brightArt: Bool
     let onChange: (Int) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let minus = LyricsOffsetFormat.minus
+
     var body: some View {
-        HStack(spacing: 6) {
-            button("−.5", weight: 1) { onChange(offsetMs - 500) }
-            button("−.1", weight: 1) { onChange(offsetMs - 100) }
-            button(offsetMs == 0 ? "0s" : String(format: "%+.1fs", Double(offsetMs) / 1000), weight: 1.3,
-                   filled: offsetMs != 0, size: 12) { onChange(0) }
+        let p = Tokens.PlayerPills.self
+        HStack(spacing: p.segmentSpacing) {
+            step("\(minus)0.5", by: -500, label: "Decrease offset by half a second")
+            step("\(minus)0.1", by: -100, label: "Decrease offset by a tenth of a second")
+            let value = LyricsOffsetFormat.text(offsetMs: offsetMs)
+            button(value, highlighted: offsetMs != 0) { onChange(0) }
+                .accessibilityLabel("Reset lyric timing")
+                .accessibilityValue(Text(verbatim: value))
+                .accessibilityIdentifier("lyrics.offset.reset")
                 .disabled(offsetMs == 0)
-            button("+.1", weight: 1) { onChange(offsetMs + 100) }
-            button("+.5", weight: 1) { onChange(offsetMs + 500) }
+            step("+0.1", by: 100, label: "Increase offset by a tenth of a second")
+            step("+0.5", by: 500, label: "Increase offset by half a second")
         }
-        .padding(4)
-        .frame(height: 52)
+        .padding(p.padding)
+        .frame(maxWidth: .infinity)
+        .frame(height: p.height)
+        .glassEffect(chrome.panelGlass(brightArt: brightArt, interactive: true), in: Capsule())
+        .glassEffectTransition(reduceMotion ? .identity : .materialize)
     }
 
-    private func button(_ title: String, weight: CGFloat, filled: Bool = false, size: CGFloat = 11,
+    private func step(_ title: String, by delta: Int, label: LocalizedStringKey) -> some View {
+        button(title) { onChange(offsetMs + delta) }
+            .accessibilityLabel(Text(label))
+            .accessibilityIdentifier("lyrics.offset.\(delta)")
+    }
+
+    private func button(_ title: String, highlighted: Bool = false,
                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(verbatim: title)
-                .pixlFont(.custom(size: size, weight: .bold))
+                .pixlFont(.bodyMedium, weight: .bold)
+                .monospacedDigit()
                 .lineLimit(1)
-                .foregroundStyle(filled ? chrome.onSyncAccent : chrome.content)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .minimumScaleFactor(0.75)
+                .foregroundStyle(highlighted ? chrome.onSyncAccent : chrome.content)
+                .frame(maxWidth: .infinity)
+                .frame(height: LyricsChromeMetrics.toggleHeight)
+                .background {
+                    // Always mounted, like the toolbar segments' capsule: setting an offset fades and swells it in.
+                    Capsule()
+                        .fill(chrome.syncAccent.opacity(highlighted ? GlassTint.prominent : 0))
+                        .scaleEffect(highlighted || reduceMotion ? 1 : 0.86)
+                }
+                .animation(.spring(response: 0.5, dampingFraction: 0.8), value: highlighted)
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .glassEffect(Glass.clear
-                        .tint(filled ? chrome.syncAccent.opacity(GlassTint.prominent) : chrome.panelColor(brightArt: brightArt))
-                        .interactive(),
-                     in: Capsule())
-        .glassEffectTransition(.materialize)
-        .frame(maxWidth: .infinity)
-        .layoutPriority(weight)
+        .buttonStyle(PressScaleButtonStyle(pressedScale: 0.94))
     }
 }
 

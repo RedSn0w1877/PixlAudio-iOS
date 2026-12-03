@@ -211,7 +211,7 @@ Proven on the `xcode-27` lane by the stage-4 build (fallback lane: its next week
 | API | Min iOS | Docs | Used in | Notes |
 |---|---|---|---|---|
 | `VersionedSchema` (`versionIdentifier`, `models`), `Schema.Version`, `Schema(versionedSchema:)` | 17 | /documentation/swiftdata/versionedschema | `SchemaV1` | Store-only models, string ids. |
-| `SchemaMigrationPlan` (`schemas`, `stages`), `MigrationStage` | 17 | /documentation/swiftdata/schemamigrationplan | `PixlMigrationPlan` | Empty until v2. |
+| `SchemaMigrationPlan` (`schemas`, `stages`), `MigrationStage` | 17 | /documentation/swiftdata/schemamigrationplan | `PixlMigrationPlan` | v1 to v2 (search history grew). |
 | `@Model`, `@Attribute(.unique)` | 17 | /documentation/swiftdata/model() | `SchemaV1` | Models are `nonisolated` (SE-0449) so the model actor can use them under default MainActor isolation. |
 | `#Index<T>(_:)` | 18 | /documentation/swiftdata/index(_:)-74ia2 | hot fields (title, albumId, playlistId, …) | |
 | `ModelContainer(for:migrationPlan:configurations:)` | 17 | /documentation/swiftdata/modelcontainer | `PersistenceActor.makeContainer` | |
@@ -252,6 +252,7 @@ Signatures checked against developer.apple.com (the JSON behind each page) befor
 | `AVQueuePlayer` `insert(_:after:)`, `canInsert(_:after:)`, `remove(_:)`, `removeAllItems()`, `advanceToNextItem()` | 4.1 | /documentation/avfoundation/avqueueplayer/insert(_:after:) | `Deck` | Each deck holds its current item (and `advanceToNextItem` for skips). **Not used for gapless joins**: with a processing tap on the items, AVQueuePlayer leaves ~0.45–0.5 s of silence between them (measured, `GaplessDiagnosticsTests`); see the hand-over row. |
 | `AVPlayer` `playImmediately(atRate:)`, `defaultRate` (16), `rate`, `pause()`, `timeControlStatus`, `actionAtItemEnd`, `allowsExternalPlayback`, `automaticallyWaitsToMinimizeStalling`, `seek(to:toleranceBefore:toleranceAfter:)` | 6–16 | /documentation/avfoundation/avplayer/defaultrate | `Deck` | `allowsExternalPlayback = false` keeps the taps running on AirPlay. KVO on `currentItem` / `timeControlStatus` with `@Sendable` handlers hopping to the main queue. |
 | `AVPlayerItem(asset:)`, `audioMix`, `audioTimePitchAlgorithm` + `.spectral`, `status`, `error`, `timebase`, `currentTime()`, `didPlayToEndTimeNotification`, `failedToPlayToEndTimeNotification` | 4–7 | /documentation/avfoundation/avplayeritem/audiotimepitchalgorithm | `DeckItemFactory`, `Deck` | Spectral = pitch-preserving rate for the sync editor (0.75 / 0.5). Seeks before `readyToPlay` are deferred. |
+| `AVPlayerItem.forwardPlaybackEndTime` | 4.0 | [AVPlayerItem.forwardPlaybackEndTime](https://developer.apple.com/documentation/avfoundation/avplayeritem/forwardplaybackendtime) | `DeckItem` | Ends an overlong catalog rendition at the duration used by the scrubber, Now Playing and the queue. |
 | `AVPlayer.preroll(atRate:) async -> Bool`, `setRate(_:time:atHostTime:)` (needs `automaticallyWaitsToMinimizeStalling = false`, else it raises), `CMClockGetHostTimeClock()`, `CMClockGetTime(_:)`, `CMTimeAdd(_:_:)` | 6 / 15 (async) | /documentation/avfoundation/avplayer/setrate(_:time:athosttime:) | `Deck.preroll` / `Deck.start`, `DualDeckEngine.fireHandOver` | **Gapless hand-over**: the next item is prerolled on the idle deck and started at the host time of the current item's last frame (`now + remaining / rate`); measured within 30 ms on the player clock. Stall waiting is restored when the deck is next loaded or the start is cancelled. preroll raises unless player and item are `readyToPlay` (checked first). |
 | `CMTimebaseGetTime(_:)` | 6 | /documentation/coremedia/cmtimebasegettime(_:) | `DeckItem.positionSeconds` | Position read on demand, never observed. |
 | `AVURLAsset(url:)`, `loadTracks(withMediaType:)` (async, 15), `load(.duration)` (15), `resourceLoader`, `AVAssetResourceLoader.setDelegate(_:queue:)` | 6–15 | /documentation/avfoundation/avasset/loadtracks(withmediatype:completionhandler:) | `DeckItemFactory`, `StreamingResourceLoaderRegistry` | The registry is stage 11's hook (custom schemes); no YouTube code here. |
@@ -262,6 +263,8 @@ Signatures checked against developer.apple.com (the JSON behind each page) befor
 | `kMTAudioProcessingTapFlag_EndOfStream` (`MTAudioProcessingTapFlags`) | 6 | /documentation/mediatoolbox/kmtaudioprocessingtapflag_endofstream | `ProcessingTap` process callback | The player keeps pulling silent buffers after an item's last frame; the meters count only frames inside the item's duration (or, without one, not flagged end-of-stream). |
 | `AVPlayer.seek(to:toleranceBefore:toleranceAfter:completionHandler:)` (`@Sendable (Bool) -> Void`) | 5 | /documentation/avfoundation/avplayer/seek(to:tolerancebefore:toleranceafter:completionhandler:) | `Deck.seek` | Position reports the seek target until the completion (generation-checked, hopped to the main queue): a paused item's timebase only moves once the seek lands. |
 | `Synchronization.Atomic` (`load(ordering:)`, `store(_:ordering:)`, `wrappingAdd(_:ordering:)`), `Mutex` | 18 | /documentation/synchronization/atomic | `TapParameters` | Render-thread reads are atomics or slots of preallocated rings published with release/acquire. |
+| `Atomic.exchange(_:ordering:)` with `.acquiringAndReleasing` | 18 (Swift 6 standard library) | https://developer.apple.com/documentation/synchronization/atomic/exchange(_:ordering:)-ycta | `TapEqualizerCoefficients` | Transfers a preallocated coefficient block between the settings writer and each tap at a render buffer boundary. |
+| `AVAudioBuffer.mutableAudioBufferList`, `AVAudioFormat(standardFormatWithSampleRate:channels:)` | 8 | https://developer.apple.com/documentation/avfaudio/avaudiobuffer/mutableaudiobufferlist and https://developer.apple.com/documentation/avfaudio/avaudioformat/init(standardformatwithsamplerate:channels:) | `ProcessingTapTests` | Exercises live EQ edits against prepared 44.1 and 48 kHz buffers. |
 | `mach_absolute_time()`, `mach_timebase_info(_:)` | 2 | /documentation/kernel/1462446-mach_absolute_time | tap meter log, gapless test | |
 | `AVAssetReader(asset:)`, `AVAssetReaderAudioMixOutput(audioTracks:audioSettings:)`, `audioMix`, `copyNextSampleBuffer()`, `CMSampleBufferGetDataBuffer`, `CMBlockBufferCopyDataBytes` | 4.1 | /documentation/avfoundation/avassetreaderaudiomixoutput/audiomix | AppTests (`TapOfflineRenderer`) | The tap also runs offline on the reader's audio mix: the tests measure the DSP chain without an audio device. |
 
@@ -1022,3 +1025,85 @@ Launch, library, artwork, player and Spotify-matcher speed-ups (docs/performance
 | `vDSP_vsma`, `vDSP_vadd`, `vDSP_vsmul` | 4 | /documentation/accelerate/1450025-vdsp_vsma | `SpatialStage` | The sparse room's taps (in place, `C == D`), the FIR sums and the gain. No allocation: every buffer is made in `init`. |
 | `UnsafeMutableRawPointer.copyMemory(from:byteCount:)` | Swift stdlib | /documentation/swift/unsafemutablerawpointer/copymemory(from:bytecount:) | `SpatialStage.shiftHistory` | A memmove: the history's source and destination overlap. |
 | `AVAudioSession.Port` `.headphones`, `.usbAudio`, `.bluetoothA2DP`, `.bluetoothLE`, `.bluetoothHFP`, `.builtInSpeaker`, `.builtInReceiver`, `.airPlay`, `.carAudio`, `.lineOut`, `.HDMI` | 6 / 7 (`bluetoothLE`) | /documentation/avfaudio/avaudiosession/port | `SpatialOutputRoute` | The route rule's reading of `currentRoute.outputs.first?.portType` (spec 6.1); re-read on every `routeChangeNotification`. |
+
+## Expressive SF Pro type toolkit (2026-11-16, branch `new-ui`)
+| API | Min OS | Doc | Used in | Notes |
+|---|---|---|---|---|
+| `ContentTransition.interpolate` via `View.contentTransition(_:)` | 16 | /documentation/swiftui/contenttransition/interpolate | `expressiveEmphasis`, `FitWidthTitle` (collapsing) | Same string, new weight / width: SwiftUI interpolates the variable font during the animation instead of cross-fading. |
+| `Font.system(size:weight:)` + `Font.width(_:)`, `Font.monospacedDigit()` | 16 / 15 | /documentation/swiftui/font/width(_:) | `ExpressiveFace.font(scale:)` | Only the four named `Font.Width` stops are used (no custom width values). |
+| `UIFont.systemFont(ofSize:weight:width:)`, `NSString.size(withAttributes:)` with `.kern` | 16 / 7 | /documentation/uikit/uifont/systemfont(ofsize:weight:width:) | `ExpressiveFace.measure` | Measuring only, as `GenreTitleTypography`; once per text × width × Dynamic Type size. |
+| `View.onScrollGeometryChange(for:of:action:)` | 18 | /documentation/swiftui/view/onscrollgeometrychange(for:of:action:) | `trackingTitleCollapse` | The transform returns a fraction quantized to 0.01; the state publishes only when the collapse stop changes. |
+| `View.onGeometryChange(for:of:action:)`, `View.onChange(of:initial:_:)` | 16 / 17 | /documentation/swiftui/view/ongeometrychange(for:of:action:) | `FitWidthTitle` | Available width and inputs → one re-fit; nothing per frame. |
+
+## Split-pill navigation bar (2026-11-16, branch `new-ui`, stage 2)
+| API | Min OS | Doc | Used in | Notes |
+|---|---|---|---|---|
+| `@GestureState`, `Gesture.updating(_:body:)` | 13 | /documentation/swiftui/gesturestate | `NavTabsPill` | `isTouching` resets by itself when the system cancels the touch (no `onEnded` then), which clears the lifted selection. The body only sets the state; it touches nothing else. |
+| `DragGesture(minimumDistance: 0, coordinateSpace: .local)` with `onChanged` / `onEnded` | 13 | /documentation/swiftui/draggesture | `NavTabsPill` | One gesture for taps and press-and-drag across the segments (the old SwiftUI bar's pattern, ledger above); segments are plain views with `accessibilityAction` + `.isButton`. |
+| `FocusState<Bool>.Binding` passed down, `View.focused(_:)` | 15 | /documentation/swiftui/focusstate/binding | `RootView` → `GlassNavBar` → `NavSearchField` | The shell owns the field's focus and drops it when Search is left. |
+| `Layout` with `LayoutSubviews.dropFirst()`, `LayoutSubview.place(at:anchor:proposal:)` | 16 | /documentation/swiftui/layout | `NavSegmentsLayout` | First subview = the selection capsule, placed on the emphasized span; a change of `emphasized` inside `withAnimation` animates every placement. `nonisolated`, as `SyncWeightedColumn`. |
+| `glassEffect(_:in:)` + `glassEffectID(_:in:)` on two shapes that resize and swap content in a `GlassEffectContainer` | 26.0 | /documentation/swiftui/view/glasseffectid(_:in:) | `GlassNavBar` | The flip keeps each shape's view and id; only frames (fixed ↔ flexible width) and contents change, so the morph doesn't depend on matching an inserted to a removed effect. |
+
+## Now playing and mini player (2026-11-16, branch `new-ui`, stage 3)
+| API | Min OS | Doc | Used in | Notes |
+|---|---|---|---|---|
+| `Menu` item labels with a second `Text` (`Button { … } label: { Label(…); Text(…) }`) | 15 | /documentation/swiftui/menu | `PlayerMoreMenu` | The second text is the item's subtitle (the Spatial audio profile, Sing's state). Builds either way; to check on the phone how it renders. |
+| `View.mask(alignment:_:)` with a `LinearGradient` of a static `Gradient` | 15 | /documentation/swiftui/view/mask(alignment:_:) | `ProgressiveBlurHero` | Two masks per hero (the blurred copy's ramp, the whole hero's melt); the gradients are built once per profile (`HeroGradients`). |
+| `LinearGradient(stops:startPoint:endPoint:)`, `Gradient.Stop(color:location:)` | 13 | /documentation/swiftui/lineargradient | `ProgressiveBlurHero` (veil) | Stops from PixlFoundation `ProgressiveHero.veilMask`, coloured with the page's role. |
+| `InsettableShape.inset(by:)` + `Shape.trim(from:to:)` + `stroke(_:style:)` | 13 | /documentation/swiftui/shape/trim(from:to:) | `MiniPlayerProgressRing` | The ring sits inside the 44 pt touch area; `rotationEffect(-90°)` starts it at 12 o'clock. |
+| `TimelineView(.animation(minimumInterval:paused:))` | 15 | /documentation/swiftui/timelineview | `MiniPlayerProgressRing` | Already in the ledger (seek bar); here the interval follows the song's length (`ProgressRing.tickInterval`). |
+| `View.accessibilitySortPriority(_:)` | 14 | /documentation/swiftui/view/accessibilitysortpriority(_:) | `NowPlayingView` | The top bar reads first although the hero comes first in the stack. |
+
+## Artist page (2026-11-16, branch `new-ui`, stage 4)
+| API | Min OS | Doc | Used in | Notes |
+|---|---|---|---|---|
+| `View.visualEffect(_:)` + `VisualEffect.scaleEffect(_:anchor:)` / `.offset(y:)` | 17 | /documentation/swiftui/view/visualeffect(_:) | `ArtistDetailView` (hero) | `visualEffect` + `offset` were already used (Mix headers); `scaleEffect(_:anchor: .bottom)` is new here: the overscroll stretch (PixlFoundation `HeroHeader.scrollEffect`), evaluated in the render phase, no state. |
+| `View.onGeometryChange(for:of:action:)` reading `size.height` | 16 | /documentation/swiftui/view/ongeometrychange(for:of:action:) | `ArtistDetailView` | Measures the hero title block and the name once per text / size (sizes don't change while scrolling) to place the collapse window (`HeroHeader.titleCollapse`). |
+| `View.background(alignment:content:)` drawn past the view with `offset` | 15 | /documentation/swiftui/view/background(alignment:content:) | `ArtistTopBar` (now the shared `HeroTopBar`) | The page-coloured fade behind the pinned bar extends under the status bar (`offset(y: -safeTop)`); backgrounds aren't clipped. |
+| `View.contextMenu(menuItems:)` | 13 | /documentation/swiftui/view/contextmenu(menuitems:) | `ArtistAlbumTile` | Already used (Cloud queue); Play / Go to album on an album cover. |
+
+## Playlist page (2026-11-16, branch `new-ui`, stage 5)
+| API | Min OS | Doc | Used in | Notes |
+|---|---|---|---|---|
+| `View.onScrollGeometryChange(for:of:action:)` with an `Equatable` enum | 18 | /documentation/swiftui/view/onscrollgeometrychange(for:of:action:) | `PlaylistDetailView` | Already in the ledger with `CGFloat`; here the transform returns PixlFoundation `PullToFind.Zone`, so the action (open / put away Find in playlist) runs only when the page crosses a threshold, never per frame. |
+| `ForEach` inside the branches of a `LazyVStack` | 13 | /documentation/swiftui/lazyvstack | `PlaylistDetailView` | The hero, the card's top, each song row and the card's bottom are separate items of the page's one lazy stack, so a long playlist still lays out only the rows near the screen; the card is plain `surfaceContainerHigh` fills behind each row that tile into one shape. |
+| `View.padding(_:_:)` with a negative length inside `background(alignment:content:)` | 13 | /documentation/swiftui/view/padding(_:_:) | `PlaylistDetailView` (Find field) | Extends the page-coloured fade 16 pt below the pinned Find field so rows pass under it softly. |
+
+## Search history (2026-11-20, branch `brain-search-history`)
+| API | Min OS | Doc | Used in | Notes |
+|---|---|---|---|---|
+| `MigrationStage.lightweight(fromVersion:toVersion:)` | 17 | /documentation/swiftdata/migrationstage/lightweight(fromversion:toversion:) | `PixlMigrationPlan` | v1 to v2: new properties all have defaults, so nothing runs at launch; the keys are filled on the first history read. |
+| `ModelConfiguration(_:schema:url:allowsSave:cloudKitDatabase:)` | 17 | /documentation/swiftdata/modelconfiguration/init(_:schema:url:allowsave:cloudkitdatabase:) | `PersistenceActor.makeContainer(storeURL:)`, `SearchHistoryTests` | An on-disk store at a given file, so a test can create a version-1 store and open it with the plan. |
+| `#Index<Model>([\.a], [\.b])` with two single-key indexes | 18 | /documentation/swiftdata/index | `SchemaV2.SearchHistoryRecord` | Already used on `ArtworkThemeRecord`. |
+| `GlassEffectContainer`-free single `glassEffect` shape under a `LazyVStack` of plain rows | 26 | /documentation/swiftui/view/glasseffect(_:in:) | `HistoryRowsContainer` | One glass layer for a whole list of rows; only the small X is its own glass circle. |
+| `View.scrollDismissesKeyboard(_:)` with `.never` | 16 | /documentation/swiftui/view/scrolldismisseskeyboard(_:) | `SearchRecentList` | Scrolling the recent list keeps the keyboard (the list is shown while the field is focused). |
+
+## Song Tap (2026-11-20, branch `song-tap`, milestone 1)
+| API | Min OS | Doc | Used in | Notes |
+|---|---|---|---|---|
+| `CIFilter.qrCodeGenerator()` (`CIQRCodeGenerator.message`, `.correctionLevel`) | 13 | /documentation/coreimage/cifilter/qrcodegenerator() | `SongTapQrImage` | The code is drawn black on white at error correction `L`, scaled by whole pixels and drawn with `.interpolation(.none)`. |
+| `CIContext.createCGImage(_:from:)` | 5 | /documentation/coreimage/cicontext/createcgimage(_:from:) | `SongTapQrImage` | One context per code (a code is made once per text, not per frame). |
+| `AVCaptureSession`, `AVCaptureDeviceInput`, `AVCaptureMetadataOutput` (`.metadataObjectTypes = [.qr]`, `setMetadataObjectsDelegate(_:queue:)`) | 10 | /documentation/avfoundation/avcapturemetadataoutput | `SongTapCamera` | The QR detector of AVFoundation; the session is configured, started and stopped on one serial queue; the delegate is `nonisolated` and reads at most six times a second. |
+| `AVCaptureVideoPreviewLayer` as a `UIView`'s `layerClass` | 4 | /documentation/avfoundation/avcapturevideopreviewlayer | `SongTapCameraPreview` | The preview behind the Receive card. |
+| `AVCaptureDevice.authorizationStatus(for:)`, `requestAccess(for:)` (async) | 7 / 13 | /documentation/avfoundation/avcapturedevice/requestaccess(for:) | `SongTapCameraAccess` | Asked for lazily, when the listener taps Allow camera. Needs `NSCameraUsageDescription` (project.yml). |
+| `P256.Signing.PrivateKey`, `.publicKey.x963Representation`, `signature(for:)`, `ECDSASignature.rawRepresentation`, `PublicKey.isValidSignature(_:for:)` | 13 | /documentation/cryptokit/p256/signing | `SongTapSigner`, `SongTapVerifier` | Ephemeral key per session; the key is 65 bytes (x9.63), the signature 64 (r then s), the forms Android's java.security signer writes and reads. |
+| `View.sensoryFeedback(trigger:_:)` with an optional feedback | 17 | /documentation/swiftui/view/sensoryfeedback(trigger:_:) | `SongTapView` | The cue (tick, confirm, success, warn) picks the feedback; nil while Haptic feedback is off. |
+| `SensoryFeedback.selection`, `.impact(weight:)`, `.success`, `.warning` | 17 | /documentation/swiftui/sensoryfeedback | `SongTapView` | tick = selection, confirm = light impact, success = success, warn = warning. |
+| `UIApplication.openSettingsURLString` | 8 | /documentation/uikit/uiapplication/opensettingsurlstring | `SongTapView` | "Open Settings" when the camera is off for the app. |
+
+## Music brain stage 5: audio measurer (2026-11-25, branch `brain-stage5`)
+| API | Min iOS | Docs | Used in | Notes |
+|---|---|---|---|---|
+| `AVAssetReaderTrackOutput(track:outputSettings:)` with 16-bit interleaved LPCM (`AVLinearPCMBitDepthKey` 16, not float, little-endian), `alwaysCopiesSampleData`, `AVAssetReader.timeRange` | 4.1 | /documentation/avfoundation/avassetreadertrackoutput | `AudioMeasurer` | 42 s from 20% into the song at its native rate and channel count; on a `pixlstream://` asset the registered resource loader serves the bytes. |
+| `CMSampleBufferGetFormatDescription`, `CMAudioFormatDescriptionGetStreamBasicDescription`, `CMBlockBufferGetDataLength`, `CMBlockBufferCopyDataBytes` | 4 | /documentation/coremedia/cmblockbuffercopydatabytes(_:atoffset:datalength:destination:) | `AudioMeasurer` | Sample rate and channels from the first buffer; samples copied into one reused array. |
+
+## Library motion (2026-12-03, branch `library-motion`)
+| API | Min iOS | Docs | Used in | Notes |
+|---|---|---|---|---|
+| `View.layerEffect(_:maxSampleOffset:isEnabled:)`, `SwiftUI::Layer.sample` in a `[[ stitchable ]]` function | 17 | /documentation/swiftui/view/layereffect(_:maxsampleoffset:isenabled:) | `motionBlur(bucket:axis:)`, `MotionBlur.metal` | Disabled (no offscreen pass) whenever the bucket is 0. Glass inside a blurred layer is rasterised for those few fast frames. |
+| `ScrollPosition(idType:)`, `ScrollPosition(edge:)`, `scrollTo(id:)`, `scrollTo(x:)`, `View.scrollPosition(_:)` | 18 | /documentation/swiftui/scrollposition | Library pager, the pill's overflowing row | The pill drag puts the pager at an offset; taps travel by id inside `withAnimation` (TRAVEL spring). |
+| `View.onScrollPhaseChange(_:)` (`.interacting`, `.idle`) | 18 | /documentation/swiftui/view/onscrollphasechange(_:) | `scrollMotionBlur`, Library pager | Idle drops the blur to 0 and ends a tap's travel. |
+| `Font.Width.init(_:)` (custom width value) | 16 | /documentation/swiftui/font/width | `PillLabelFaces` | Widths 0 … 0.1 for Android's wdth 100 … 112 (SF expanded ≈ 0.2). `Font.Weight` has no custom value, so weights step bold → heavy. |
+| `UIFont.systemFont(ofSize:weight:width:)` with `UIFont.Width(rawValue:)` | 16 | /documentation/uikit/uifont/systemfont(ofsize:weight:width:) | `PillLabelFaces.width` | Measures labels at the widest face once per title and size. |
+| `UISelectionFeedbackGenerator.selectionChanged()`, `UIImpactFeedbackGenerator.impactOccurred(intensity:)` | 10 / 13 | /documentation/uikit/uiselectionfeedbackgenerator | `PillHaptics` | Android SegmentTick / SegmentFrequentTick / Confirm. |
+| `CADisplayLink.preferredFrameRateRange` | 15 | /documentation/quartzcore/cadisplaylink/preferredframeraterange | `DisplayLinkTicker` (pill, row entrance) | 80-120 Hz, running only while something moves. |

@@ -84,6 +84,10 @@ nonisolated enum PreferenceKeys {
     static let lastDailyMixUpdate = "last_daily_mix_update"
     static let homeGreetingText = "home_greeting_text"
     static let homeGreetingDate = "home_greeting_date"
+    /// The local day (epoch day) on which the listener refined Daily Mix with AI: the brain keeps its hands off that day's Daily Mix.
+    static let aiDailyMixEpochDay = "home_ai_daily_mix_epoch_day"
+    /// The setup page's "Import your listening history" was tapped: Home opens the import once (docs/brain-spec.md, 8.10).
+    static let pendingHistoryImport = "home_pending_history_import"
     // Lyrics
     static let automaticLyrics = "automatic_lyrics"
     static let lyricsSourcePreference = "lyrics_source_preference"
@@ -181,6 +185,32 @@ nonisolated enum PreferenceKeys {
     static let musicLearningEnabled = "learning_enabled"
     static let musicDiscoveryEnabled = "discovery_enabled"
     static let musicExplorationFraction = "exploration_fraction"
+    /// The music brain (docs/brain-spec.md, 7.1, 12.3): whether YouTube Music may be asked for related music. Off,
+    /// Autoplay continues from the library alone. No Settings row yet (Android `brain_youtube_source_enabled`).
+    static let brainYouTubeSourceEnabled = "brain_youtube_source_enabled"
+    /// The music brain, stage 2a (Developer mode): which engine ranks Daily Mix and Your Mix (`BrainEngineChoice`: 0
+    /// the old one, 1 the new one, the default), and whether the once-a-day background search for new music runs
+    /// (default on; the remote config can switch it off too). Android `brain_engine` / `brain_refresh_enabled`.
+    static let brainEngine = "brain_engine"
+    static let brainRefreshEnabled = "brain_refresh_enabled"
+    /// "Let Taizo help the engine" (docs/brain-spec.md, 9.4, stage 4): the optional weekly batch jobs, OFF by default. Android
+    /// `brain_assist_help_enabled`.
+    static let brainAssistHelpEnabled = "brain_assist_help_enabled"
+    /// "Use my Spotify music to shape picks" (docs/brain-spec.md, 13.1), default on. Android `brain_spotify_shapes_picks`.
+    static let brainSpotifyShapesPicks = "brain_spotify_shapes_picks"
+    /// The off switch of one open-data source the brain reads (docs/brain-spec.md, 3.7; Settings › Developer mode › Brain
+    /// data), by the host's key (`deezer`, `musicbrainz`, ...). Default on. Android `brain_source_<key>_enabled`.
+    static func brainSourceEnabled(_ key: String) -> String { "brain_source_\(key)_enabled" }
+    /// The music brain (docs/brain-spec.md, 8.3): the station the queue is (one line of text, `Station.encode`) and
+    /// the Familiar / Blend / Discover switch (0, 1, 2). Android `brain_station` / `brain_novelty`.
+    static let brainStation = "brain_station"
+    static let brainNovelty = "brain_novelty"
+    /// Endless Listening: its introduction was shown once, and the host's notes between songs (default on). Android
+    /// `endless_intro_seen` / `endless_host_notes`.
+    static let endlessIntroSeen = "endless_intro_seen"
+    static let endlessHostNotes = "endless_host_notes"
+    /// The host says its notes aloud (default off). Android `endless_spoken_notes`.
+    static let endlessSpokenNotes = "endless_spoken_notes"
     /// iOS only (2026-10-26): the one-time switch of learning and discovery to on, run when their Settings screen
     /// (Music intelligence) was removed, so a switch an older build left off cannot stay off with nowhere to undo it.
     static let smartFeaturesOnMigrated = "smart_features_on_v1"
@@ -642,6 +672,31 @@ final class EqualizerPreferences {
     var viewMode: String { didSet { defaults.set(viewMode, forKey: PreferenceKeys.equalizerViewMode) } }
     /// Android `custom_presets_json` (a JSON list of `EqualizerPreset`), kept raw; the equalizer screen decodes it.
     var customPresetsJSON: String? { didSet { defaults.set(customPresetsJSON, forKey: PreferenceKeys.customPresets) } }
+    @ObservationIgnored private var decodedPresetsJSON: String?
+    @ObservationIgnored private var decodedPresets: [EqualizerPreset] = []
+
+    /// Decode only after a restore or a save. Dragging a band reads the same array on the UI and engine paths.
+    var savedPresets: [EqualizerPreset] {
+        guard let json = customPresetsJSON else { return [] }
+        if decodedPresetsJSON != json {
+            let presets = (try? JSONDecoder().decode([EqualizerPreset].self, from: Data(json.utf8))) ?? []
+            var names = Set(EqualizerPreset.allPresets.map(\.name) + ["custom"])
+            decodedPresets = presets.map { preset in
+                var saved = preset
+                // Older builds allowed repeated names and names shared with built-ins. Preserve each curve.
+                while !names.insert(saved.name).inserted {
+                    saved.name += " (saved)"
+                    saved.displayName = saved.name
+                }
+                saved.isCustom = true
+                saved.bandLevels = Self.normalizedBands(saved.bandLevels)
+                return saved
+            }
+            decodedPresetsJSON = json
+        }
+        return decodedPresets
+    }
+
     /// Android `pinned_presets_json` (a JSON list of preset names); nil = every built-in preset.
     var pinnedPresetsJSON: String? { didSet { defaults.set(pinnedPresetsJSON, forKey: PreferenceKeys.pinnedPresets) } }
 
@@ -659,20 +714,9 @@ final class EqualizerPreferences {
         isEnabled = defaults.bool(PreferenceKeys.equalizerEnabled, default: false)
         presetName = defaults.string(PreferenceKeys.equalizerPreset, default: "flat")
         bassBoostEnabled = defaults.bool(PreferenceKeys.bassBoostEnabled, default: false)
-        bassBoostStrength = defaults.int(PreferenceKeys.bassBoostStrength, default: 0)
+        bassBoostStrength = min(max(defaults.int(PreferenceKeys.bassBoostStrength, default: 0), 0), 1000)
         virtualizerEnabled = defaults.bool(PreferenceKeys.virtualizerEnabled, default: false)
-        virtualizerStrength = defaults.int(PreferenceKeys.virtualizerStrength, default: 0)
-        lockOffWhileBroken()
-    }
-
-    /// Locked while the equalizer is marked broken (owner, 2026-10-26): every effect is stored off, whatever an old
-    /// build or a restored backup left behind (the strengths and presets are kept for the fix).
-    private func lockOffWhileBroken() {
-        guard BrokenFeature.equalizer.isLocked else { return }
-        if isEnabled { isEnabled = false }
-        if bassBoostEnabled { bassBoostEnabled = false }
-        if virtualizerEnabled { virtualizerEnabled = false }
-        if loudnessEnhancerEnabled { loudnessEnhancerEnabled = false }
+        virtualizerStrength = min(max(defaults.int(PreferenceKeys.virtualizerStrength, default: 0), 0), 1000)
     }
 }
 
@@ -680,17 +724,19 @@ final class EqualizerPreferences {
 
 extension EqualizerPreferences {
     /// Android `setEqualizerCustomBands` normalises to 10 levels clamped to −15…15.
+    nonisolated static func normalizedBands(_ bands: [Int]) -> [Int] {
+        EqualizerPreset.bandFrequencies.indices.map { i in
+            i < bands.count ? min(max(bands[i], EqualizerPreset.minLevel), EqualizerPreset.maxLevel) : 0
+        }
+    }
+
     nonisolated static func encodeInts(_ bands: [Int]) -> String {
-        let normalized = (0..<10).map { i in i < bands.count ? min(max(bands[i], -15), 15) : 0 }
-        return "[" + normalized.map(String.init).joined(separator: ",") + "]"
+        "[" + normalizedBands(bands).map(String.init).joined(separator: ",") + "]"
     }
 
     nonisolated static func decodeInts(_ json: String?) -> [Int] {
-        guard let json, let data = json.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode([Int].self, from: data), decoded.count == 10 else {
-            return Array(repeating: 0, count: 10)
-        }
-        return decoded
+        let bands = json.flatMap { try? JSONDecoder().decode([Int].self, from: Data($0.utf8)) }
+        return normalizedBands(bands ?? [])
     }
 }
 
@@ -733,9 +779,38 @@ final class AISettings {
     var musicLearningEnabled: Bool {
         didSet { defaults.set(musicLearningEnabled, forKey: PreferenceKeys.musicLearningEnabled) }
     }
+    /// The Autoplay switch of the queue (docs/brain-spec.md, 7.1): when the queue runs out, related music follows.
     var musicDiscoveryEnabled: Bool {
         didSet { defaults.set(musicDiscoveryEnabled, forKey: PreferenceKeys.musicDiscoveryEnabled) }
     }
+    /// Whether Autoplay may ask YouTube Music for related music (on by default; off = from the library alone).
+    var brainYouTubeSourceEnabled: Bool {
+        didSet { defaults.set(brainYouTubeSourceEnabled, forKey: PreferenceKeys.brainYouTubeSourceEnabled) }
+    }
+    /// Which engine ranks Daily Mix and Your Mix: `BrainEngineChoice.brain` (the default) or `.legacy`. A Developer mode
+    /// switch; the listener never sees the choice.
+    var brainEngine: Int {
+        didSet { defaults.set(BrainEngineChoice.clamp(brainEngine), forKey: PreferenceKeys.brainEngine) }
+    }
+    /// Whether the once-a-day background search for new music runs (Developer mode).
+    var brainRefreshEnabled: Bool {
+        didSet { defaults.set(brainRefreshEnabled, forKey: PreferenceKeys.brainRefreshEnabled) }
+    }
+    /// "Let Taizo help the engine": the optional weekly jobs (island names, genres for songs no source knows, artists to try) run inside the
+    /// refresh, behind the assistant's monthly budget. Off by default (Settings › AI features).
+    var brainAssistHelp: Bool {
+        didSet { defaults.set(brainAssistHelp, forKey: PreferenceKeys.brainAssistHelpEnabled) }
+    }
+    /// Whether the listener's Spotify likes, top lists and history count towards the picks (Developer mode, default on).
+    /// Off, the next rebuild leaves them out and what the sync kept is cleared.
+    var brainSpotifyShapesPicks: Bool {
+        didSet {
+            defaults.set(brainSpotifyShapesPicks, forKey: PreferenceKeys.brainSpotifyShapesPicks)
+            if !brainSpotifyShapesPicks { onBrainSpotifyShapesOff?() }
+        }
+    }
+    /// Set by `AppEnvironment`: clears what the Spotify sync kept for the brain.
+    @ObservationIgnored var onBrainSpotifyShapesOff: (() -> Void)?
     /// 0…0.6 (Android `exploration_fraction`).
     var musicExploration: Double {
         didSet { defaults.set(musicExploration, forKey: PreferenceKeys.musicExplorationFraction) }
@@ -772,6 +847,12 @@ final class AISettings {
         includeExtendedFields = defaults.bool(PreferenceKeys.aiIncludeExtendedFields, default: false)
         musicLearningEnabled = defaults.bool(PreferenceKeys.musicLearningEnabled, default: true)
         musicDiscoveryEnabled = defaults.bool(PreferenceKeys.musicDiscoveryEnabled, default: true)
+        brainYouTubeSourceEnabled = defaults.bool(PreferenceKeys.brainYouTubeSourceEnabled, default: true)
+        brainEngine = defaults.object(forKey: PreferenceKeys.brainEngine) == nil
+            ? BrainEngineChoice.brain : BrainEngineChoice.clamp(defaults.integer(forKey: PreferenceKeys.brainEngine))
+        brainRefreshEnabled = defaults.bool(PreferenceKeys.brainRefreshEnabled, default: true)
+        brainAssistHelp = defaults.bool(PreferenceKeys.brainAssistHelpEnabled, default: false)
+        brainSpotifyShapesPicks = defaults.bool(PreferenceKeys.brainSpotifyShapesPicks, default: true)
         musicExploration = defaults.double(PreferenceKeys.musicExplorationFraction, default: 0.25)
         claudeMonthlyCap = ClaudeBudget.clampCap(defaults.double(PreferenceKeys.aiClaudeMonthlyCap,
                                                                  default: ClaudeBudget.defaultCapDollars))

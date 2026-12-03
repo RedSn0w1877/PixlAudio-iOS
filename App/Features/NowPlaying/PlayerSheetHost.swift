@@ -1,3 +1,4 @@
+import PixlFoundation
 import PixlModel
 import SwiftUI
 
@@ -7,10 +8,11 @@ import SwiftUI
 /// Android's springs.
 ///
 /// The shell puts a `MiniPlayerSlot` where the mini player sits and this host as a sibling above everything; the
-/// card interpolates from the slot's frame (16 pt side insets, 64 pt tall, 32 pt top / 10 pt bottom corners) to the
-/// whole screen (no corners) with the expansion fraction (`PlayerSheetMorph`). Collapsed, the card is the
-/// album-tinted glass mini player; while it expands the glass fades out over the first quarter and the album's
-/// `primaryContainer` fades in — the full player's background, as in Android's glass mode.
+/// card interpolates from the slot's frame (16 pt side insets, 64 pt tall, a 32 pt-cornered pill floating above the
+/// split-pill bar) to the whole screen (no corners) with the expansion fraction (`PlayerSheetMorph`). Collapsed, the
+/// card is the see-through, lightly album-tinted glass mini player (`GlassTint.miniPlayer`); while it expands the glass
+/// fades out over the first quarter and the album's `primaryContainer` fades in — the full player's background, as in
+/// Android's glass mode.
 struct PlayerSheetHost: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(PlaybackStore.self) private var playback
@@ -21,6 +23,8 @@ struct PlayerSheetHost: View {
     /// Locks a drag to one axis on its first movement (vertical moves the sheet).
     @State private var dragAxis: Axis?
     @State private var edgeDragActive = false
+    /// The card's vertical motion blur when flung open / closed (library-motion).
+    @State private var sheetBlur = MotionBlurProbe(profile: .sheet)
 
     var body: some View {
         let sheet = env.playerSheet
@@ -38,9 +42,9 @@ struct PlayerSheetHost: View {
                 card(song: song, screen: screen, safeArea: insets, collapsedMinX: collapsed.minX)
                     .modifier(PlayerSheetMorph(progress: sheet.expansion, collapsed: collapsed, screen: screen,
                                                collapsedBottomRadius: sheet.collapsedBottomRadius,
-                                               glassTint: theme.primaryContainer.opacity(GlassTint.container),
+                                               glassTint: theme.primaryContainer.opacity(GlassTint.miniPlayer),
                                                fill: theme.primaryContainer,
-                                               overshootScaleY: sheet.overshootScaleY))
+                                               overshootScaleY: sheet.overshootScaleY, blurProbe: sheetBlur))
                     .simultaneousGesture(sheetDrag(distance: max(collapsed.minY, 1)))
                     .overlay(alignment: .leading) {
                         if sheet.isExpanded { edgeBackStrip(width: screen.width) }
@@ -166,9 +170,12 @@ struct PlayerSheetMorph: ViewModifier, Animatable {
     let glassTint: Color
     let fill: Color
     let overshootScaleY: CGFloat
+    /// Samples the card's top edge for the vertical motion blur of a fling (Android: only past 1800 pt/s, at most
+    /// 6 pt, zero once it slows; a slow drag never blurs). Nil: no blur.
+    let blurProbe: MotionBlurProbe?
 
     init(progress: CGFloat, collapsed: CGRect, screen: CGRect, collapsedBottomRadius: CGFloat, glassTint: Color,
-         fill: Color, overshootScaleY: CGFloat) {
+         fill: Color, overshootScaleY: CGFloat, blurProbe: MotionBlurProbe? = nil) {
         animatableData = progress
         self.collapsed = collapsed
         self.screen = screen
@@ -176,6 +183,7 @@ struct PlayerSheetMorph: ViewModifier, Animatable {
         self.glassTint = glassTint
         self.fill = fill
         self.overshootScaleY = overshootScaleY
+        self.blurProbe = blurProbe
     }
 
     func body(content: Content) -> some View {
@@ -189,7 +197,9 @@ struct PlayerSheetMorph: ViewModifier, Animatable {
         let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
                                            bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
         let glassAlpha = min(max(1 - f * 4, 0), 1)
+        let blurBucket = sampleBlur(y: y, progress: f)
         content
+            .motionBlur(bucket: blurBucket, axis: .vertical)
             .frame(width: width, height: height, alignment: .topLeading)
             .clipShape(shape)
             .background {
@@ -210,6 +220,16 @@ struct PlayerSheetMorph: ViewModifier, Animatable {
     }
 
     private func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+
+    /// The blur bucket for the card's top at `y`; at rest (collapsed or open) never a blur, and the probe restarts.
+    private func sampleBlur(y: CGFloat, progress: CGFloat) -> Int {
+        guard let blurProbe else { return 0 }
+        if progress <= 0 || progress >= 1 {
+            blurProbe.reset()
+            return 0
+        }
+        return blurProbe.sample(y)
+    }
 }
 
 /// While the keyboard is up the collapsed card steps aside with the tab bar: what the shell's slot declares for a
@@ -237,10 +257,20 @@ private struct MiniPlayerLayer: View {
     /// Swipe to skip: the bar follows the finger a little and springs back.
     @State private var dragX: CGFloat = 0
     @State private var skipCount = 0
+    /// The cover's lean (library-motion): the raw drag, sprung back to 0 on release (damping 0.6, stiffness 500).
+    @State private var artDrag: CGFloat = 0
+    @State private var artBlur = MotionBlurProbe()
+
+    private static let artSpring = Animation.spring(response: ComposeSpring.response(stiffness: MiniArtLean.springStiffness),
+                                                    dampingFraction: MiniArtLean.springDamping)
 
     var body: some View {
+        // The ring ticks only while the bar shows: not under the expanded player, not stepped aside for the keyboard.
+        let sheet = env.playerSheet
         MiniPlayerBar(song: song, isPlaying: playback.isPlaying, isPreparing: playback.isPreparing,
                       drawsGlass: false, remoteDeviceName: playback.remoteOutputName,
+                      clock: playback.clock, showsProgress: !sheet.isExpanded && !sheet.hiddenForKeyboard,
+                      artDrag: artDrag, artBlur: artBlur,
                       onOpen: { env.playerSheet.expand() },
                       onPrevious: { playback.skipToPrevious() },
                       onPlayPause: { playback.togglePlayPause() },
@@ -248,8 +278,11 @@ private struct MiniPlayerLayer: View {
             .offset(x: dragX)
             .horizontalSwipe(isEnabled: settings.behavior.gestureMiniSwipeSkip && !voiceOver, onChange: { dx in
                 dragX = CGFloat(GesturePolicy.rubberBand(Double(dx), limit: 36))
+                artDrag = CGFloat(dx)
             }, onEnd: { direction in
                 withAnimation(PixlMotion.state) { dragX = 0 }
+                // The cover springs back, so the next song's cover arrives from the swipe side.
+                withAnimation(Self.artSpring) { artDrag = 0 }
                 guard let direction else { return }
                 skipCount += 1
                 if direction == .left { playback.skipToNext() } else { playback.skipToPrevious() }

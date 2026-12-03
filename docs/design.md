@@ -17,19 +17,19 @@ Beta 2: `pp_*.png`; current Library › Songs: `owner-library-songs-2026-09-30.p
 | PixlAudio (Material 3) | iOS port | Design system |
 |---|---|---|
 | Pill / chip / quick-action button, Beta chip, Shuffle pill | Glass capsule (`glassEffect` in `Capsule`, interactive); tinted when Android filled it | `GlassPillButton` |
-| Tabs / segmented buttons / filter chips (Library tabs) | Row of glass capsules; the selected one is tinted glass that glides (`glassEffectID` in a `GlassEffectContainer`) | `GlassPillRow` |
+| Tabs / segmented buttons / filter chips (Library tabs) | Row of glass capsules; the selected one is tinted glass that glides (`glassEffectID` in a `GlassEffectContainer`). **library-motion (2026-12-03):** the Library tabs and Search filters are one 48 pt glass track with a springy `primary` interactive glass pill that stretches, squashes and can be dragged (glass on glass, like the lens tab bar) | `GlassPillRow`, `SegmentedPillTabs` |
 | `FilledIconButton` / `FilledTonalIconButton` / icon buttons | Glass circle, interactive | `GlassCircleButton` |
 | FAB / big circular play button | `.glassProminent` / strongly tinted glass circle (the one primary action) | `GlassCircleButton(tint:)` |
 | `Card`, `Surface`, greeting card, mix cards, settings groups | Rounded glass panel, same radius; Android's fill colour becomes the glass tint | `GlassCard` |
 | Song list item (`EnhancedSongListItem`) | Glass rounded card, same geometry; playing = capsule + brighter `primaryContainer` glass | `SongCard` |
 | `TopAppBar` with large title + actions | Same title in SF Pro + glass action circles | `LargeHeader` |
 | Section title + subtitle (+ refresh button) | Same text styles, optional glass circle | `SectionHeader` |
-| Bottom `NavigationBar` (custom compact bar, 3 icons) | **Owner change 2026-10-01/02:** the iOS tab bar — floating interactive-glass capsule (symbol + label, icons only in compact mode) whose selection is the system liquid lens (accent-tinted pill at rest; clear, swelling, magnifying lens under the finger) | `GlassNavBar` + `LiquidTabBar` |
-| Mini player (player sheet, collapsed) | Glass bar tinted with the album's `primaryContainer`, same layout | `MiniPlayerBar` |
+| Bottom `NavigationBar` (custom compact bar, 3 icons) | **New UI 2026-11-16:** the split pill — a big see-through glass capsule (Home + Library, gliding tonal selection) and a glass circle (Search); on Search they flip into a Home circle and the search field (see Shell › Split-pill bar). Earlier: the liquid-lens capsule (2026-10-02) | `GlassNavBar` |
+| Mini player (player sheet, collapsed) | **New UI 2026-11-16:** a see-through glass pill floating 12 pt above the split-pill bar, lightly tinted with the album's `primaryContainer` (`GlassTint.miniPlayer`); **redesign 2 (2026-11-25):** the progress is a 3 pt line near the pill's bottom (the ring round play / pause is gone; see Redesign batch 2). Earlier: glass bar tinted at `container` | `MiniPlayerBar` |
 | `ModalBottomSheet` | System sheet (glass by itself) + PixlAudio's sheet layout inside | `SheetScaffold` + `.pixlSheet()` |
 | Ripple, state layers | Glass `.interactive()` highlight; `PressScaleButtonStyle` for fills sitting on glass | `GlassStyle.swift` |
 | Tonal elevation, shadows | None (glass depth) | — |
-| Material shapes (cookie / squircle morphs), Material motion | Rounded/continuous shapes, interruptible springs | `PixlMotion` |
+| Material shapes (cookie / squircle morphs), Material motion | Rounded/continuous shapes, interruptible springs; **redesign 2:** the `MaterialShapes` badges behind icons and covers (Cookie9, Sunny, Flower, Clover4, SoftBurst, Cookie6) are drawn as the same outlines (`ExpressiveBadgeShape`, fills, never glass) | `PixlMotion`, `RedesignKit` |
 | Material You dynamic colour (wallpaper) | PixlAudio's brand scheme (`ArtworkTheme.brandPair`, from `0xFF6C4FF5`) — iOS has no wallpaper colours | `ThemeColors.brand` |
 | Album-art colour scheme (`ColorSchemeProcessor`) | Same algorithm, ported bit-exact (`PixlLibrary/ArtworkTheme`) | `ThemeStore`, `ColorExtractor` |
 
@@ -79,6 +79,28 @@ Text scales with Dynamic Type (like sp), capped at 1.6× to keep fixed bars inta
 
 Icons: a Material 24 dp icon ≈ an SF Symbol at 20 pt.
 
+### Expressive type (weight × width)
+
+Android plays Google Sans Flex's axes; iOS plays SF Pro's: nine weights and a width axis (compressed, condensed,
+standard, expanded), optical sizes built in. `DesignSystem/ExpressiveType.swift` is the toolkit (pure decisions in
+PixlFoundation `ExpressiveType.swift`, unit-tested):
+
+- **Fit by width** — `FitWidthTitle(text:face:narrowest:lines:)` keeps a hero title's size and takes the widest
+  width at which it fits without breaking a word (`.artistHero` 46 pt black, `.playlistHero` 34 pt heavy,
+  `.playerTitle` 26 pt heavy, all from expanded down). Measured with UIKit once per text × width × Dynamic Type size.
+- **Emphasis** — `.expressiveEmphasis(isSelected, .navLabel)` on a `Text` moves weight and width together
+  (`.navLabel`, `.chip`, `.tab`); `.contentTransition(.interpolate)` morphs the variable font instead of
+  cross-fading. Toggle selection inside `withAnimation` so the container moves with the label.
+- **Collapsing title** — a `CollapsingTitleState` fed by `.trackingTitleCollapse(state, distance:)` on the page's
+  scroll view; `FitWidthTitle(…, collapse: state)` morphs narrower and lighter per stop (`CollapseRamp`) while its
+  resting face holds the layout, and `CollapsedBarTitle(text:state:)` (17 pt bold condensed) fades into the top bar
+  on the last stop. Only those two views observe the state, a few times per collapse; the page never re-renders
+  while scrolling.
+- **Times** — `.pixlTimeFont(style)` or `ExpressiveFace.time` (tabular digits).
+
+Hero faces are drawn at the weight given (already heavy); `ExpressiveFace(style:width:)` applies `PixlWeightBoost`
+to build a face from a Type.kt role. Reduce Motion drops the morph animations.
+
 ## Spacing, radii, geometry
 
 `Tokens` (`DesignSystem/Tokens.swift`) holds the values used across screens, each naming its Compose source:
@@ -94,8 +116,9 @@ Compose file they come from.
 - One variant per context: `.regular` everywhere; `.clear` only over media (player/lyrics backgrounds) with ~35 %
   dimming when the art is bright (`relativeLuminance > 0.6`).
 - No glass on glass inside one element: a control sitting on a glass card/bar is a fill with `PressScaleButtonStyle`
-  (mini-player transport, the song card's ⋮), or joins the card with `glassEffectUnion`. Exception by owner
-  request: the tab bar's accent glass selection pill.
+  (mini-player transport, the song card's ⋮), or joins the card with `glassEffectUnion`. (The lens tab bar's
+  accent glass pill was an owner-requested exception, as is the springy tab pill on its track (`SegmentedPillTabs`);
+  the split-pill bar's selection is a fill.)
 - Clusters of separate glass shapes share a `GlassEffectContainer` whose `spacing` is **smaller than the gap**
   between them, so they render together but never blend at rest.
 - Sheets use the system presentation; never override `presentationBackground`.
@@ -150,6 +173,7 @@ PixlAudio's layout (Android `MainActivity.MainUI`, default nav style, compact ba
   up, coming within 24 pt of the top, switching tabs, pushing or popping restores it. The minimized bar
   stays fully interactive (lens and all). Reduce Motion: the shape changes without the spring.
   (`MinimizesTabBarOnScroll`, `Router.isTabBarMinimized`, `LiquidLensBarView.setShape`.)
+- **Split-pill bar (new UI stage 2, 2026-11-16; supersedes the single lens capsule above):** see Shell › Split-pill bar below.
 - **Song picker LOCAL / CLOUD (2026-10-03, owner: "the same liquid magnifying mechanism as the main home screen"):**
   `LiquidSegmentedPicker` puts the same lens in a 56 pt glass capsule, with inline glyphs (16 pt symbol beside a 14 pt
   bold label) in `onSurface`, and the accent pill with `onPrimary` glyphs.
@@ -164,7 +188,7 @@ PixlAudio's layout (Android `MainActivity.MainUI`, default nav style, compact ba
     `GlassEffectContainer`: off is lightly tinted with an 18 pt corner radius; on is filled with its fixed role and becomes a pill.
 - The bars float over the tabs as an overlay (no layout space, docs/performance.md); content scrolls under the
   see-through glass, and every tab root and route reserves the bars' room inside its own stack
-  (`BottomBarsClearance`: tab bar + mini player + 8 pt on a root, the mini player + 8 pt on a pushed screen, as
+  (`BottomBarsClearance`: tab bar + mini player + 12 pt on a root, the mini player + 12 pt on a pushed screen, as
   Android pads by `bottomBarHeight + MiniPlayerHeight`), so the last rows scroll up above the bars. Android's bottom
   gradients behind its bar (Home, Search) are gone.
 - The bar shows only at a tab's root — every pushed screen hides it (Android `routesWithHiddenNavigationBar`); the
@@ -172,6 +196,180 @@ PixlAudio's layout (Android `MainActivity.MainUI`, default nav style, compact ba
 - The mini player is the collapsed player sheet (stage 8): tap or drag it up to expand (see Stage 8 notes).
 - Root screens draw their own PixlAudio headers (system navigation bar hidden); pushed placeholders use the
   system bar for now — stages replacing them with PixlAudio's top bars must keep the back swipe working.
+
+### Split-pill bar (new UI stage 2, 2026-11-16)
+
+Owner decision on the approved mockups (`iOSHome`, `iOSLibrary`, `iOSSearch`): one big pill and one small pill side
+by side, floating at the bottom, see-through glass (no heavy frosting). `GlassNavBar` (SwiftUI; the lens bar's
+UIKit `LiquidTabBar` is gone, `LiquidSegmentedPicker` / `LiquidTabCapsule` keep the lens for sheet tabs). Pure
+rules in PixlFoundation `SplitPillNav` (tested).
+
+- **Geometry:** 64 pt tall (54 compact, 48 minimized), 16 pt from the screen sides, 10 pt between the shapes; the
+  circle is as wide as it is tall. Both are `Glass.regular.interactive()` in one `GlassEffectContainer` (spacing
+  4 pt, below the gap), untinted.
+- **Home / Library:** the big capsule holds the two segments 5 pt in, 4 pt apart: symbol beside a 15 pt label
+  (`EmphasisFaces.navInline`: medium standard → heavy expanded on the selected one, morphing the variable font). The
+  selected segment takes a 1.3 : 1 share (`SplitPillNav.emphasisWeight`, mockup flex) and sits in a tonal capsule
+  (`primaryContainer` at `GlassTint.container` with a hairline; glyph `onPrimaryContainer`, filled symbol). A custom
+  `Layout` (`NavSegmentsLayout`) places the segments and the capsule from the same spans, so a change glides the
+  capsule and resizes the segments in one animated layout pass (`PixlMotion.selection`). The circle is Search.
+- **Touch (the lens' behaviour, kept):** a finger down lifts the selection — the capsule swells 1.06×, clears to
+  30 % and the label under it turns `primary` — and it follows the finger from segment to segment (the wide
+  segment under the finger gives the drag hysteresis at a boundary). The tab changes on release; releasing on the
+  selected tab pops it to its root and restores a minimized bar (`Router.select`). A cancelled touch drops the lift
+  (`@GestureState`). Selection haptic on every change.
+- **Search (the flip):** the shapes keep their glass and ids and swap sizes: the big capsule shrinks into the Home
+  circle, the circle grows into the search field. Contents cross-fade (`PixlMotion.selection`), so it reads as one
+  liquid morph. The field is the one that used to sit at the top of the Search page: bound to `Router.searchText`,
+  `primary` search symbol and placeholder, clear button once there is text, search key → `Router.submitSearch()` →
+  the page records the query (`searchSubmission`). The Search page now shows a large "Search" title with the
+  settings circle. No voice button: the app has no speech search.
+- **Keyboard:** the bars step aside for the keyboard as before, except on Search, where the bar is the field and
+  rides 8 pt above the keyboard (the mini player still steps aside; the page keeps room for the bar). Keyed to the
+  tab, not to focus: focus drops a moment before the keyboard's hide notification on submit.
+- **Minimized on scroll:** labels go; the big capsule narrows to 58 pt per segment (`SplitPillNav.minimizedWidth`)
+  and both shapes lower to 48 pt, the pair centred; on Search the field just lowers. Compact mode: symbols only,
+  54 pt, full width.
+- **Accessibility:** each segment is a button (`navBar.home`, `navBar.library`; selected trait); the circles are
+  `navBar.search` / `navBar.home`; the field is `search.field`, its clear button `search.clear`. Under the expanded
+  player the bar leaves the accessibility tree and takes no touches. Reduce Motion: no swell, short eases, no font
+  morph.
+- **Performance:** only `NavTabsPill` re-renders while a finger moves, and only when the segment under it changes;
+  the hit test is arithmetic on a width measured once per size. The field's keystrokes re-render the bar alone (the
+  shell passes a binding and never reads the text).
+
+### Now playing and mini player (new UI stage 3, 2026-11-16)
+
+Owner decisions on the approved mockups (`iOSPlayer`, `iOSPlayerMenu`, `iOSHome`'s mini player); they override the
+mockups where they differ (the mockup's square cover became full bleed). Pure rules in PixlFoundation
+`ProgressiveHero` / `ProgressRing` (tested).
+
+- **Hero (`ProgressiveBlurHero`'s layers round the carousel; the artist and playlist pages use the view itself with
+  `HeroGradients.header`):** the queue's covers fill the top edge to edge, sized to the screen rather than the cover
+  (`ProgressiveHero.playerLayout`: the blurred copy is fully in where the title starts, at 70 % of the hero, and the
+  hero runs on about 200 pt below it, to the transport — about 85 % of the screen; the sharp part is `blurEnd` of it
+  and the square cover is scaled to fill it, cutting a little of its sides). `AlbumCarousel(fullBleed: CarouselHero)`:
+  no corners, no gaps, no shrink while paused; swipe, tap for the album, double-tap to like and the long-press quick
+  actions all stay. Sharp at the top; from 54 % of the hero (near the screen's middle) one pre-blurred copy of the
+  cover (`BlurredArtworkCache`, the blended-cover background's 128 px Core Image blur, deduplicated in flight) fades in
+  along a smootherstep mask and covers it from 70 % (where the sharp art is cut by a plain clip, never masked); the
+  copy is mirrored below the square to reach the hero's bottom. Every carousel page — and so the scroll view — is as
+  tall as the whole hero: the sharp cover at its top (the only part that takes the page's taps) and, on the focused
+  page and its two neighbours, its own copy (`HeroBlurredCopy`, flattened with `drawingGroup`) down to the hero's
+  bottom, so a swipe moves one melting picture; while the player is collapsed only the focused page has one (no blur
+  jobs or flattened layers for prefetched pages or a hidden screen). Nothing of the hero is drawn outside its frame
+  (2026-11-16 fix: the copies used to overflow pages only as tall as the sharp part and were cut at their bottom edge,
+  a hard line right above the title). One static veil of the album's `primaryContainer` (`HeroVeil`) rises with the
+  blur to 45 % so the title reads, and from 75 % everything — copy, fallback and veil — melts along smootherstep to
+  exactly nothing at the hero's bottom edge (about 175 pt, under the title, the seek bar and the transport), so the hero
+  dissolves into the card's fill and whatever ambient background is on, with no line. A 32 % black scrim behind the
+  status bar and the top bar, eased to nothing, keeps the clear-glass chrome legible over bright art. Without a copy
+  (no art, not blurred yet, the blur failed) the page colour takes its place under the same mask, as a plain masked
+  fill outside the flattened layer (the album colour animates on every song change, and it must not redraw the big
+  texture); pages further from the focused one carry that fallback too, so a jump across several songs never scrolls a
+  bare cut past. A swap (new copy, copy ↔ fallback) fades the incoming layer in over 0.3 s while the outgoing one stays
+  opaque, then fades that out (`ProgressiveHero.swapOpacities`): a plain cross-fade left the opaque band 75 % covered
+  half way and showed the cut for 0.3 s. No live blur and no per-frame work: the gradients are static (`HeroGradients.player`, 16 stops per eased
+  band). The seams are tested in PixlFoundation (`ProgressiveHeroSeamTests`: every layer 0 at the bottom edge, the cut
+  only where the copy is opaque, no step in the composite). The carousel style setting (peeks) can't apply to a
+  full-bleed hero, so its Settings › Appearance row is gone (the value stays stored for backups).
+- **Top bar:** collapse circle; output pill joined to the ⋯ menu (`PlayerMoreMenu`, the queue pill's place and shape).
+- **⋯ menu (system liquid menu):** Listen — Spatial audio (opens the Spatial audio sheet; subtitle: the profile, or
+  "… Not playing right now."), Sing (the lyrics screen's request: vocals off / on through the instrumental, subtitle
+  its state; off while switching or on Spotify Connect), Ask Taizo; the song — Add to playlist, Go to album, Go to
+  artist (picker for several), Share; Sleep timer, Song details. Spatial audio and Sing are gone from the player's
+  visible controls (the lyrics screen keeps its own Sing segment).
+- **Title row:** `FitWidthTitle(.playerTitle)` — 26 pt heavy SF Pro at the widest width that fits one line (expanded
+  → compressed, then truncation), re-measured only when the song, width or text size changes; the artist at 18 pt
+  medium (tap: artist / picker; long press: the primary artist); a 48 pt clear-glass Queue circle (`player.queue`)
+  where the like button was; while a song is prepared its icon gives way to a spinner (the title's width never
+  changes for it).
+- **Seek bar, quality label and transport:** unchanged (`PlayerSeekBar`, `AnimatedPlaybackControls`).
+- **Bottom split pills (`PlayerActionPills`):** the bar's pair at the player's bottom, 16 pt from the sides, 10 pt
+  apart, 64 pt tall: a big clear-glass capsule with Shuffle · Repeat · Like (equal segments 5 pt in, 4 pt apart; an
+  "on" segment sits in a tonal capsule — `primaryFixed` / `secondaryFixed` / `tertiaryFixed` at `prominent` — that
+  fades and swells in; ids `player.shuffle` / `player.repeat` / `player.favorite`, selected trait) and a Lyrics circle
+  (`player.lyrics`, opens the lyrics screen). The lyrics More sheet keeps `PlayerToggleRow`.
+- **Lyrics toolbar:** the lyrics themselves are unchanged; only the bottom toolbar takes the split pills — a big
+  clear-glass capsule with Translate · Sing · options (`Tokens.PlayerPills` metrics, the active segment in a tonal
+  accent capsule) and a Back circle where the player's Lyrics circle sits.
+- **Mini player:** floats as its own pill 12 pt above the bar (`Tokens.Shell.miniPlayerSpacing`, was 8), see-through
+  (`GlassTint.miniPlayer` 0.34, was `container` 0.62). Play / pause shrinks to a 34 pt glyph button on the pill's glass
+  (`onPrimaryContainer` glyph on an 8 % wash of it, not a `primary` disc: the mockup's bare glyph) inside a 44 pt,
+  2.5 pt ring (`MiniPlayerProgressRing`: `onPrimaryContainer` 18 % track, `primary` arc from 12 o'clock, round cap), so
+  the ring is the one `primary` mark there. Previous and next keep their fills. The ring
+  samples the clock on a `TimelineView` only while playing and on screen, as often as the arc's end moves about a point
+  (`ProgressRing.tickInterval`, 0.25–2 s: ~1.3 s for a 3-minute song); paused it draws once (and again after a seek).
+
+### Artist page (new UI stage 4, 2026-11-16)
+
+Owner decisions on the approved `iOSArtist` mockup (they override it where they differ). Pure rules in PixlFoundation
+`HeroHeader` (tested): hero height, the title's collapse window, the overscroll / parallax response, the header and
+play-count texts.
+
+- **Hero (`ProgressiveBlurHero`, `HeroGradients.header`):** the artist image (else the first song's cover, else a
+  placeholder glyph) fills the top edge to edge, `HeroHeader.height`: width ÷ 0.92 on a portrait phone (390 → 424 pt,
+  the mockup's 360 pt plus the status bar), at most 60 % of the screen, at least 300 pt. Sharp at the top, blurred from
+  36 % down (one pre-blurred copy, `BlurredArtworkCache`), veiled with the page's `surface` to 45 % and melted into the
+  page from 78 % to nothing at its bottom edge (smootherstep). A 32 % scrim sits behind the status bar and the bar.
+  Pulled down, it stretches from its bottom edge by exactly the pull; scrolled, it trails the page by 30 % (`visualEffect`, render phase, no state).
+- **Title block on the blurred part, 16 pt in:** the name in `FitWidthTitle(.artistHero)` — 46 pt black SF Pro at the
+  widest width that fits two lines (expanded → compressed), with a soft `surface` shadow; as it scrolls under the bar
+  it morphs narrower and lighter on three stops (`CollapsingTitleState`, fed by `trackingTitleCollapse`; the window
+  runs from 48 pt before the name reaches the bar until it is under it), and on the last stop the bar shows the
+  condensed name (`CollapsedBarTitle`) over a page-coloured fade. Then "N Songs · M Albums" (15 pt, 80 %) — the app has
+  no monthly listeners, so that line carries the counts — ending in "· Following" when the last listening-history
+  sync's Spotify follows include the artist (`ImportedPlayIdentity.isFollowed`, whole normalised name). Then Play (a
+  52 pt prominent glass capsule tinted `primary`; plays every song in order and turns shuffle off when playback starts,
+  like the playlist's Play — a blocked artist's page asks "Play anyway?" first and leaves shuffle alone) and Shuffle (a
+  52 pt clear glass circle, `detail.shuffle`), one `GlassEffectContainer`. **No Follow toggle yet (needs the owner):**
+  the follows are read-only (`user-follow-read`); following or unfollowing needs the `user-follow-modify` scope (every
+  linked account reconnects once) and a Spotify artist id, which library artists don't keep.
+- **Bar (pinned):** back circle (`detail.back`), the collapsed name, the ⋯ menu (`artist.more`): Choose artist image /
+  Choose a new image (`artist.editImage`, the photo picker — Android's pencil), Remove custom image (when one is set),
+  Block / Unblock artist. The pencil circle and the image confirmation dialog are gone; their actions are in the menu.
+- **Most played** (the old section, the mockup's "Popular"): the artist's five most played songs as grouped
+  `SongCard`s with art; the second line is the play count ("12 plays", `HeroHeader.plays`) instead of the artist
+  (`SongCard.subtitle`). The play circle plays them. Hidden when nothing has been played.
+- **Albums:** a horizontal shelf of 132 pt covers (18 pt corners), title and year (else the song count); tap opens the
+  album (or plays it when the library has no album page for it), the context menu has Play and Go to album.
+- **All songs:** the page's original list, unchanged — one collapsible glass section per album, newest year first,
+  rows without art in the 50 % `surfaceContainerLow` group.
+- **Performance:** the page body re-renders only when the library, play counts or a measured height change; scrolling
+  re-renders only the name's morphing layer and the bar title, a few times per collapse; the hero's stretch and
+  parallax run in `visualEffect`.
+
+### Playlist page (new UI stage 5, 2026-11-16)
+
+Owner decisions on the approved `iOSPlaylist` mockup (they override it where they differ). Pure rules in PixlFoundation
+`PlaylistHero` and `PullToFind` (tested); the hero geometry is the artist page's (`HeroHeader`, `Tokens.PageHero`).
+
+- **Hero (`ProgressiveBlurHero`, `HeroGradients.header`), same treatment as the artist page:** the playlist's own
+  image, else its colour cover (the colour edge to edge with its icon large in the sharp part), else the first song's
+  cover in the playlist's own order (`PlaylistHero.art`; re-sorting the list never swaps it), else a placeholder glyph.
+  The page is themed from that art (`ArtworkThemed`). Overscroll stretch and 30 % parallax in `visualEffect`.
+- **Title block on the blurred part, 16 pt in:** the name in `FitWidthTitle(.playlistHero)` (34 pt heavy SF Pro at the
+  widest width that fits two lines, collapsing narrower and lighter under the bar, where `CollapsedBarTitle` takes
+  over). Then the meta line (15 pt medium, 80 %): "Made by Taizo · N Songs · 1 h 52 min" — the owner only for generated
+  playlists (`isAiGenerated`, with the sparkles badge) or imported ones ("From Spotify", the disc badge); the user's own
+  playlists show just the count and duration. Then Play (prominent glass capsule tinted `primary`, `playlist.play`;
+  turns shuffle off, as before) and Shuffle (clear glass capsule, `playlist.shuffle`), equal widths, one container.
+  **No "Edit with Taizo":** Ask Taizo (`AppSheet.taisChat`) opens without context, so there is no way yet to hand it a
+  playlist. **No description line:** playlists have none.
+- **Bar (pinned, the shared `HeroTopBar`):** back (`detail.back`), the collapsed name, Sort Songs (`playlist.sort`) and
+  ⋯ (`playlist.more`) — system menus, left out of a glass container like the old bar. The ⋯ menu is unchanged (Find,
+  Edit, Set default transition, Export, Download all, Process all on-device / in cloud, Delete). The mockup's download
+  circle stays in the menu.
+- **Songs:** a `surfaceContainerHigh` card (8 pt in, 28 pt corners) under the hero: the edit row first (Add, Remove,
+  Reorder — unchanged, the inactive modes now `surfaceContainerHighest` so they read on the card), then the
+  `PlaylistSongRow`s as before (glass rows, drag handles and drop-to-reorder, remove buttons, swipe to queue, ⋯ → song
+  info, blocked-artist dimming). Each row is its own item of the page's lazy stack.
+- **Find in playlist:** pulling the page down past its top (72 pt) opens it (not while reordering / removing); the
+  field pins under the bar on the page colour and the hero gives way to the matching songs (the keyboard would cover
+  them below the hero). Scrolling 60 pt with nothing typed puts it away; Cancel brings the page back. The scroll
+  observer works on zones (`PullToFind.zone`), so it acts only when a threshold is crossed.
+- **Performance:** the page body re-renders on library / sort / mode / Find changes, not on scroll; scrolling re-renders
+  only the name's morphing layer and the bar title (a few times per collapse); one pre-blurred layer for the hero.
 
 ## Screen map (Android → iOS)
 
@@ -496,9 +694,15 @@ purpose and is listed in `docs/parity.md` row 25.
   instead of the album container at about 34 %, which read as dark plastic; Increase Contrast keeps the container,
   and bright art keeps the 35 % black. Play/pause, the active segment and the discs stay at `GlassTint.prominent`,
   as strong as the full player's transport and active toggles. Play/pause, the seek bar, the toolbar and the sync
-  row share **one** `GlassEffectContainer(spacing: 3)` (below the smallest gap, 6 pt), so they sample the artwork
-  together. The sync-offset row is five clear interactive capsules (Android: filled pills in one capsule, which
-  would be glass on glass) that materialise (`glassEffectTransition(.materialize)`, toggled in `withAnimation`).
+  row share **one** `GlassEffectContainer(spacing: 3)` so they sample the artwork together.
+  The sync-offset row is built like the toolbar under it (new UI): one clear interactive glass capsule of
+  `Tokens.PlayerPills` metrics (64 pt, 5 pt inset, 4 pt between segments), five equal columns that are the
+  toolbar segments' 54 pt tap targets, labels in the segments' type (`bodyMedium` bold, SF Pro widths, tabular
+  digits). Inactive segments have no fill of their own; the centre one is a sync-accent capsule while an
+  offset is set (always mounted, fading and swelling in at `GlassTint.prominent` on the toolbar's spring), and
+  displays and resets the per-song offset, one real minus (U+2212) in every value and label. 10 pt above the
+  play/pause row (Android's `LyricsPillGap`; the seek row to toolbar gap stays 16 pt), in the cluster's
+  one container; it materialises unless Reduce Motion is on. Controls stay visible while adjusting.
   "Add lyrics and sync them" got its own clear glass capsule. The fetch dialog's card is tinted 45 % (was 62 %) over
   a 35 % dim (was 45 %).
 - **"0 liquid glass", the More sheet:** it opens at half height (`[.medium, .tallGlass]`), where iOS draws a sheet as
@@ -1223,3 +1427,47 @@ Material, glass where Android would fill a surface).
   reaches the rows at whole percents (`CloudTransfers.onProgress`); worker progress only from `/status` every ≥ 15 s
   while jobs are at RunPod; no timer runs while nothing is in flight; hashing, decoding and file checks are detached
   or `@concurrent`.
+
+## Redesign batch 2 (2026-11-25, branch `redesign-2`)
+
+Android's redesign batch 2 (`handoff/2026-11-25-redesign-2.md` in the Android repo, mockups `project/Android*.dc.html`)
+ported to Library, Search, Queue, Ask Taizo, Settings and the mini player. The values are Android's; the shared pieces
+live in `DesignSystem/Components/RedesignKit.swift`, the port of `RedesignKit.kt`.
+
+- **Glass mapping of the kit:** a filled header square, chip, connected-group segment, grouped row, card or pill is one
+  glass shape tinted with Android's fill role (`prominent` for `primary*` / `secondaryContainer` accents, `container` for
+  `tertiaryContainer` cards, `surface` for `surfaceContainer*`); an unselected outlined chip is clear glass with a 1 pt
+  `outline` border. Controls sitting on those shapes (toolbar buttons on the queue pill, the queue card's play square,
+  the mini player's transport, Taizo's send circle, shape badges) are fills. Groups and chip rows share a
+  `GlassEffectContainer` whose spacing is below their gap.
+- **Expressive shapes:** `ExpressiveBadgeShape` draws `MaterialShapes`' badges as polar outlines (lobes × valley depth ×
+  sharpness), sampled once per kind into a unit path and scaled per rect; no trigonometry per frame.
+- **Type:** SF Pro at Android's sizes (`PixlTextStyle.redesignScreenTitle` 36/44 bold −0.5, `redesignCompactTitle`
+  28/34 bold −0.3, row 16/22 medium, subtitle 13/18, label 14/20 medium, section 18/22 bold).
+- **Mini player:** Android's layout (48 pt Cookie9 cover, bare previous / next, 48 pt `primary` play / pause whose
+  corners spring 16 pt ↔ round) and the owner's thin progress line (3 pt, 24 pt in, 5 pt up, track `onPrimaryContainer`
+  16 %). `MiniPlayerProgressLine` samples the clock on a `TimelineView` only while playing and on screen, about once per
+  point the line's end moves; only it redraws.
+
+## Redesign batch 3 (2026-11-25, branch `redesign-3`)
+
+Android's batch 3 (Home, the mix pages, Endless Listening's intro, station and host; Android `handoff/2026-11-25-redesign-2.md` ›
+Batch 3) on iOS. Values are Android's (1 dp = 1 pt); the pieces are `Features/Home/HomeRedesign.swift`, `Features/Mixes/MixPage.swift`,
+`Features/Brain/EndlessIntroView.swift` and the host views in `EndlessHostViews.swift` (the station screen, `EndlessStationView.swift`, was
+removed on 2026-12-03: Endless Listening plays in the normal player; docs/handoff/2026-12-03-endless-player.md).
+
+- **Type:** Android's "wide" (Google Sans Flex wdth 125, w800) is SF Pro `.expanded` heavy and "narrow" (wdth 75) is `.compressed`
+  heavy (`HomeFaces`). `TwoToneTitle` is one `AttributedString` (wide run + accent run), so it wraps and truncates as one text; the
+  greeting's two lines are `FitWidthTitle`s (narrowed to fit, two lines at most).
+- **Glass mapping:** every filled card, pill, chip and circle Android draws is one glass shape tinted with that role — `prominent`
+  for `primary*`, `secondaryContainer`, `tertiaryContainer` accents (Endless pill, Ask Taizo card, Next pill, station play button, host
+  note, Ask the host pill), `container` for the decorated cards (Your mix hero, mix squares), `surface` for `surfaceContainer*` (time
+  chip, Rewind tiles, Why these?, circle buttons, now-playing strip). Outlined chips (footer links, quick asks, host chips) are clear
+  glass with a 1 pt `outline` border. What sits on a glass card is a fill: the hero's play square, the tag pills, the Endless pill's
+  circle and the mic circle, the decoration shapes (`ExpressiveBadgeShape`, clipped to the card).
+- **Drawings stay drawings:** the mix page's 400 pt cover and the intro's stage (loop, riders, note cards, bubbles, chips) are fills —
+  they stand in for artwork, not for Material components.
+- **Collapsed header:** Android draws `surface` at 94 % with no blur; iOS does the same (no fake glass), with the glass buttons on it.
+- **Motion:** the intro's loop is one `TimelineView` moving four shapes by transform, only on page 1, on screen, app active, no Reduce
+  Motion; cards are dealt in with one spring each (0.12 s stagger). The collapsed header springs in (fade + 24 pt). The station's
+  progress row samples the clock at most 4 Hz while playing; the host strip's line at 2 Hz.

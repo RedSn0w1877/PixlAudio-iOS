@@ -14,6 +14,8 @@ struct RouteDestination: View {
         case .playlistEditor(let playlistId): PlaylistEditorView(playlistId: playlistId)
         case .dailyMix: DailyMixView()
         case .yourMix: YourMixView()
+        case .mixDetail(let mixId): MixDetailView(mixId: mixId)
+        case .artistPicker: ArtistPickerView()
         case .recentlyPlayed: RecentlyPlayedView()
         case .stats: StatsView()
         case .settings: SettingsView()
@@ -34,8 +36,13 @@ struct RouteDestination: View {
         case .easterEgg: EasterEggView()
         case .quickFill: QuickFillView()
         case .diagnostics: DiagnosticsView()
+        case .brainData: BrainDataView()
+        case .yourSound: YourSoundView()
+        case .genrePage(let atlasId): GenrePageView(atlasId: atlasId)
         case .cloudProcessing: CloudProcessingSettingsView()
         case .cloudQueue: CloudQueueView()
+        case .songTapDiagnostics: SongTapDiagnosticsView()
+        case .ringCodeDiagnostics: RingCodeDiagnosticsView()
         case .accounts: AccountsView()
         case .spotifyDashboard: SpotifyDashboardView()
         case .spotifyBrowse(let query): SpotifyBrowseView(query: query)
@@ -63,6 +70,10 @@ struct SheetDestination: View {
             case .aiPlaylist: AiPlaylistSheet().pixlSheet(detents: [.tallGlass])
             case .taisChat: TaisChatSheet().pixlSheet(detents: [.tallGlass])
             case .spatialAudio(let fromPlayer): SpatialAudioSheet(fromPlayer: fromPlayer) // sizes its own detent
+            case .askHost: TaisChatSheet(hostMode: true).pixlSheet(detents: [.tallGlass])
+            case .howPicksWork: HowPicksWorkSheet().pixlSheet()
+            case .whyThisSong(let songId, let whyKey, let whyArg):
+                WhyThisSongRoute(songId: songId, whyKey: whyKey, whyArg: whyArg).pixlSheet()
             }
         }
         // The Connect volume pop-up: the shell's copy doesn't reach into a sheet.
@@ -89,6 +100,8 @@ struct CoverDestination: View {
             case .aiPlaylistLab: AiPlaylistLabView()
             case .backupImport: BackupImportCover()
             case .backupExport: BackupExportCover()
+            case .endlessIntro: EndlessIntroView()
+            case .songTap: SongTapView()
             }
         }
         // The Connect volume pop-up over the lyrics screen and the other covers.

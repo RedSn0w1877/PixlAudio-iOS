@@ -7,6 +7,12 @@ import PixlModel
 nonisolated struct QueueEntry: Hashable, Sendable, Identifiable {
     let id: Int
     let song: Song
+    /// Where the entry came from (docs/brain-spec.md, 4.2). An entry with an arm was put here by Autoplay: it sits
+    /// under the Autoplay line. Nil for everything the listener queued.
+    var brain: BrainItemTag? = nil
+
+    /// The engine put this entry in the queue.
+    var isEngineOwned: Bool { brain?.isEngineOwned ?? false }
 }
 
 /// The play queue with Android's semantics (Media3 playlist + `QueueStateHolder`): an order that may be shuffled
@@ -39,10 +45,10 @@ nonisolated struct PlaybackQueue: Sendable {
 
     func entry(at index: Int) -> QueueEntry? { entries.indices.contains(index) ? entries[index] : nil }
 
-    private mutating func makeEntries(_ songs: [Song]) -> [QueueEntry] {
-        songs.map { song in
+    private mutating func makeEntries(_ songs: [Song], tags: [BrainItemTag?] = []) -> [QueueEntry] {
+        songs.indices.map { index in
             defer { nextId += 1 }
-            return QueueEntry(id: nextId, song: song)
+            return QueueEntry(id: nextId, song: songs[index], brain: index < tags.count ? tags[index] : nil)
         }
     }
 
@@ -50,8 +56,18 @@ nonisolated struct PlaybackQueue: Sendable {
 
     /// Replaces the queue (Android `playSongs`). With `shuffle`, the start song keeps its position and the rest is
     /// shuffled around it (`prepareShuffledQueueWithStart` → `buildAnchoredShuffleQueue`).
-    mutating func replace<R: ShuffleRandom>(with songs: [Song], startIndex: Int, shuffle: Bool, random: inout R) {
-        let fresh = makeEntries(songs)
+    /// `source` says where the listener started the queue from (an album, a playlist, search); every entry carries
+    /// it, so the event log knows the surface of each play (docs/brain-spec.md, 4.2). `tagsBySongId` wins over it
+    /// for the songs it names: a Home row's cards each carry their own pick (8.1).
+    mutating func replace<R: ShuffleRandom>(with songs: [Song], startIndex: Int, shuffle: Bool, random: inout R,
+                                            source: BrainItemTag? = nil, tagsBySongId: [String: BrainItemTag] = [:]) {
+        let tags: [BrainItemTag?]
+        if tagsBySongId.isEmpty {
+            tags = source.map { [BrainItemTag?](repeating: $0, count: songs.count) } ?? []
+        } else {
+            tags = songs.map { tagsBySongId[$0.id] ?? source }
+        }
+        let fresh = makeEntries(songs, tags: tags)
         guard !fresh.isEmpty else {
             entries = []
             originalOrder = nil
@@ -69,15 +85,18 @@ nonisolated struct PlaybackQueue: Sendable {
         currentIndex = start
     }
 
-    mutating func replace(with songs: [Song], startIndex: Int, shuffle: Bool) {
+    mutating func replace(with songs: [Song], startIndex: Int, shuffle: Bool, source: BrainItemTag? = nil,
+                          tagsBySongId: [String: BrainItemTag] = [:]) {
         var random = SystemShuffleRandom()
-        replace(with: songs, startIndex: startIndex, shuffle: shuffle, random: &random)
+        replace(with: songs, startIndex: startIndex, shuffle: shuffle, random: &random, source: source,
+                tagsBySongId: tagsBySongId)
     }
 
     /// Restores a saved queue as it was (no reshuffle). `originalSongs` is the unshuffled order when shuffled.
-    mutating func restore(songs: [Song], currentIndex index: Int, originalSongs: [Song]?) {
-        entries = makeEntries(songs)
-        originalOrder = originalSongs.map { makeEntries($0) }
+    /// `tags` are the saved brain tags of `songs`, by position (engine entries come back as engine entries).
+    mutating func restore(songs: [Song], currentIndex index: Int, originalSongs: [Song]?, tags: [BrainItemTag?] = []) {
+        entries = makeEntries(songs, tags: tags)
+        originalOrder = originalSongs.map { makeEntries($0, tags: tags) }
         currentIndex = entries.isEmpty ? nil : min(max(index, 0), entries.count - 1)
     }
 
@@ -160,7 +179,7 @@ nonisolated struct PlaybackQueue: Sendable {
 
     /// Inserts songs right after the current entry ("Play next").
     mutating func playNext(_ songs: [Song]) {
-        let fresh = makeEntries(songs)
+        let fresh = makeEntries(songs, tags: [BrainItemTag?](repeating: BrainSurfaces.manualQueue, count: songs.count))
         guard !fresh.isEmpty else { return }
         guard let currentIndex else {
             entries = fresh
@@ -171,13 +190,79 @@ nonisolated struct PlaybackQueue: Sendable {
         originalOrder?.append(contentsOf: fresh)
     }
 
-    /// Appends songs at the end ("Add to queue").
+    /// Appends songs ("Add to queue"). What the listener queues goes above the Autoplay line: the engine's picks
+    /// stay last (docs/brain-spec.md, 7.1 "Ownership").
     mutating func append(_ songs: [Song]) {
-        let fresh = makeEntries(songs)
+        let fresh = makeEntries(songs, tags: [BrainItemTag?](repeating: BrainSurfaces.manualQueue, count: songs.count))
+        guard !fresh.isEmpty else { return }
+        if let line = firstUpcomingEngineIndex {
+            entries.insert(contentsOf: fresh, at: line)
+        } else {
+            entries.append(contentsOf: fresh)
+        }
+        originalOrder?.append(contentsOf: fresh)
+        if currentIndex == nil { currentIndex = 0 }
+    }
+
+    /// Appends Autoplay's picks at the very end, each with its tag (same count as `songs`).
+    mutating func appendEngine(_ songs: [Song], tags: [BrainItemTag]) {
+        let fresh = makeEntries(songs, tags: tags)
         guard !fresh.isEmpty else { return }
         entries.append(contentsOf: fresh)
         originalOrder?.append(contentsOf: fresh)
         if currentIndex == nil { currentIndex = 0 }
+    }
+
+    /// Replaces everything from `index` to the end with Autoplay's re-scored picks, in one edit (docs/brain-spec.md,
+    /// 7.3). Only an unbroken run of engine entries after the current one may be replaced: tracks the listener
+    /// queued are never touched. False (and nothing changes) otherwise.
+    @discardableResult
+    mutating func replaceTail(from index: Int, songs: [Song], tags: [BrainItemTag]) -> Bool {
+        guard let currentIndex, index > currentIndex, index < entries.count, songs.count == tags.count else { return false }
+        for position in index..<entries.count where !entries[position].isEngineOwned { return false }
+        let dropped = Set(entries[index...].map(\.id))
+        let fresh = makeEntries(songs, tags: tags)
+        entries.removeSubrange(index...)
+        entries.append(contentsOf: fresh)
+        if originalOrder != nil {
+            originalOrder?.removeAll { dropped.contains($0.id) }
+            originalOrder?.append(contentsOf: fresh)
+        }
+        return true
+    }
+
+    /// Gives the current entry another tag. A station started from the track that is playing makes that track its
+    /// seed (docs/brain-spec.md, 8.3): the entry stays where it is and keeps playing. False without a current entry.
+    @discardableResult
+    mutating func retagCurrent(_ tag: BrainItemTag?) -> Bool {
+        guard let currentIndex, entries.indices.contains(currentIndex) else { return false }
+        entries[currentIndex].brain = tag
+        let id = entries[currentIndex].id
+        if let position = originalOrder?.firstIndex(where: { $0.id == id }) { originalOrder?[position].brain = tag }
+        return true
+    }
+
+    /// Removes the engine's picks after the current entry whose song id is in `ids`, in one edit: what a taste
+    /// change excludes leaves the queue at once (docs/brain-spec.md, 8.5). The current entry and everything the
+    /// listener queued stay. False when nothing was removed.
+    @discardableResult
+    mutating func removeUpcomingEngine(ids: Set<String>) -> Bool {
+        guard let currentIndex, !ids.isEmpty, currentIndex + 1 < entries.count else { return false }
+        var dropped = Set<Int>()
+        for position in (currentIndex + 1)..<entries.count
+        where entries[position].isEngineOwned && ids.contains(entries[position].song.id) {
+            dropped.insert(entries[position].id)
+        }
+        guard !dropped.isEmpty else { return false }
+        entries.removeAll { dropped.contains($0.id) }
+        originalOrder?.removeAll { dropped.contains($0.id) }
+        return true
+    }
+
+    /// The first engine-owned entry after the current one (where the Autoplay line is drawn), or nil.
+    var firstUpcomingEngineIndex: Int? {
+        guard let currentIndex, currentIndex + 1 < entries.count else { return nil }
+        return entries[(currentIndex + 1)...].firstIndex { $0.isEngineOwned }
     }
 
     /// Moves the entry at `from` to `to` (both positions in the current order), keeping the current entry current.

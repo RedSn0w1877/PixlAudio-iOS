@@ -59,8 +59,12 @@ nonisolated enum SettingsCategory: String, Hashable, Sendable, CaseIterable, Ide
     /// Lyrics and Sing (2026-10-22 settings reorganisation): categories of their own, on Android too.
     case lyrics = "lyrics"
     case sing = "sing"
+    /// Song Tap (2026-11-20): send the song that is playing to a phone nearby; its own category, after Sing, on Android too.
+    case songTap = "song_tap"
     case behavior = "behavior"
     case ai = "ai"
+    /// Endless Listening's own small category (host notes, how it works): shown without developer mode.
+    case endless = "endless"
     case backupRestore = "backup_restore"
     case developer = "developer"
     case deviceCapabilities = "device_capabilities"
@@ -78,8 +82,10 @@ nonisolated enum SettingsCategory: String, Hashable, Sendable, CaseIterable, Ide
         case .equalizer: "Equalizer"
         case .lyrics: "Lyrics"
         case .sing: "Sing"
+        case .songTap: "Song Tap"
         case .behavior: "Gestures & haptics"
         case .ai: "AI features"
+        case .endless: "Endless Listening"
         case .backupRestore: "Backup & Restore"
         case .developer: "Developer"
         case .deviceCapabilities: "Device capabilities"
@@ -96,8 +102,10 @@ nonisolated enum SettingsCategory: String, Hashable, Sendable, CaseIterable, Ide
         case .equalizer: "waveform"
         case .lyrics: "quote.bubble"
         case .sing: "music.mic"
+        case .songTap: "iphone.radiowaves.left.and.right"
         case .behavior: "hand.tap"
         case .ai: "sparkles"
+        case .endless: "infinity"
         case .backupRestore: "externaldrive"
         case .developer: "hammer"
         case .deviceCapabilities: "iphone.gen3"
@@ -119,6 +127,10 @@ nonisolated enum AppRoute: Hashable, Sendable {
     // Home
     case dailyMix
     case yourMix
+    /// A made-for-you list other than Daily Mix 1 and Your Mix (docs/brain-spec.md, 8.2): the id is `MixSpec.surfaceId`.
+    case mixDetail(mixId: String)
+    /// "Pick three artists you love" (8.10): the way in for a thin or empty library.
+    case artistPicker
     case recentlyPlayed
     case stats
 
@@ -146,9 +158,20 @@ nonisolated enum AppRoute: Hashable, Sendable {
     case easterEgg
     case quickFill
     case diagnostics
+    /// Settings › Developer mode › Brain data (docs/brain-spec.md, 3.7, stage 2b): the genre atlas, what is known about the
+    /// listener's tracks and each open-data source with its switch.
+    case brainData
+    /// Your sound (docs/brain-spec.md, 8.6, stage 3): Settings › Library & storage › Listening history, and the page of a genre
+    /// reached from it (8.7).
+    case yourSound
+    case genrePage(atlasId: Int)
     /// Cloud Studio (iOS-first, design §7.2): Settings › Sing › Cloud processing, and its queue.
     case cloudProcessing
     case cloudQueue
+    /// Song Tap diagnostics (Developer mode, Settings › Song Tap): the live numbers behind the tap detector.
+    case songTapDiagnostics
+    /// Ring code diagnostics (Developer mode, Settings › Song Tap): the scanner's picture and numbers, and the code at this phone's colour.
+    case ringCodeDiagnostics
 
     // Accounts
     case accounts
@@ -172,6 +195,8 @@ nonisolated enum AppRoute: Hashable, Sendable {
         case .playlistEditor: "playlistEditor"
         case .dailyMix: "dailyMix"
         case .yourMix: "yourMix"
+        case .mixDetail: "mixDetail"
+        case .artistPicker: "artistPicker"
         case .recentlyPlayed: "recentlyPlayed"
         case .stats: "stats"
         case .settings: "settings"
@@ -192,8 +217,13 @@ nonisolated enum AppRoute: Hashable, Sendable {
         case .easterEgg: "easterEgg"
         case .quickFill: "quickFill"
         case .diagnostics: "diagnostics"
+        case .brainData: "brainData"
+        case .yourSound: "yourSound"
+        case .genrePage: "genrePage"
         case .cloudProcessing: "cloudProcessing"
         case .cloudQueue: "cloudQueue"
+        case .songTapDiagnostics: "songTapDiagnostics"
+        case .ringCodeDiagnostics: "ringCodeDiagnostics"
         case .accounts: "accounts"
         case .spotifyDashboard: "spotifyDashboard"
         case .spotifyBrowse: "spotifyBrowse"
@@ -225,6 +255,13 @@ nonisolated enum AppSheet: Hashable, Sendable, Identifiable {
     /// Spatial audio (2026-11-11, cloud audio spec 6.5): the profiles and the playing song's status line, from the full
     /// player's button (album colours) or from Settings › Playback › Sound (the app's).
     case spatialAudio(fromPlayer: Bool)
+    /// The music brain (docs/brain-spec.md, 8.9): the promises the picks keep, the Autoplay switch, Taste changes.
+    /// The queue and "Why this song" present it themselves, over their own sheet.
+    case howPicksWork
+    /// The music brain (docs/brain-spec.md, 8.8): the sheet behind a pick's reason line. The queue presents it itself.
+    case whyThisSong(songId: String, whyKey: String, whyArg: String)
+    /// Endless Listening, "Ask the host" (Ask Taizo in host mode), from the player. The queue presents it itself, over its own sheet.
+    case askHost
 
     var id: String {
         switch self {
@@ -240,6 +277,9 @@ nonisolated enum AppSheet: Hashable, Sendable, Identifiable {
         case .aiPlaylist: "aiPlaylist"
         case .taisChat: "taisChat"
         case .spatialAudio(let fromPlayer): fromPlayer ? "spatialAudio.player" : "spatialAudio.settings"
+        case .howPicksWork: "howPicksWork"
+        case .whyThisSong(let id, _, _): "whyThisSong.\(id)"
+        case .askHost: "askHost"
         }
     }
 }
@@ -262,6 +302,10 @@ nonisolated enum AppCover: Hashable, Sendable, Identifiable {
     /// Stage 15: the restore and export flows of Settings › Backup & Restore, presented from the root.
     case backupImport
     case backupExport
+    /// Endless Listening's three-page introduction (first open of its card, the card's menu, Settings).
+    case endlessIntro
+    /// Song Tap (2026-11-20, Android `Screen.SongTap`): send the song that is playing to a phone nearby, or take one.
+    case songTap
 
     var id: String {
         switch self {
@@ -273,6 +317,8 @@ nonisolated enum AppCover: Hashable, Sendable, Identifiable {
         case .aiPlaylistLab: "aiPlaylistLab"
         case .backupImport: "backupImport"
         case .backupExport: "backupExport"
+        case .endlessIntro: "endlessIntro"
+        case .songTap: "songTap"
         }
     }
 }

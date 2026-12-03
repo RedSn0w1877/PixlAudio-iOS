@@ -39,6 +39,43 @@ nonisolated struct HomeContent: Sendable, Equatable {
     var usesFallbackYourMix: Bool { curatedYourMix.isEmpty && dailyMix.isEmpty }
 }
 
+/// Where Home gets the music brain's "Because you listened to" rows from (docs/brain-spec.md, 8.1). Closures set by
+/// `AppEnvironment`; nil in UI tests and previews.
+struct HomeBrainRowsSource {
+    /// The existing discovery switch (the queue's Autoplay switch): off, the rows are hidden too.
+    var isEnabled: @MainActor () -> Bool
+    /// The saved rows: one small file, never the brain's own state.
+    var cached: @MainActor () async -> [BrainHomeRow]
+    /// "New from artists you play" (6.3), from its saved file; nil under six cards. Never the network.
+    var releaseRow: @MainActor () async -> BrainReleaseRow?
+    /// Rebuilds the rows when they are due; nil when nothing was rebuilt (always, until music played in this run).
+    var refreshIfDue: @MainActor () async -> [BrainHomeRow]?
+}
+
+/// What the brain says about the rows of the mixes it built (docs/brain-spec.md, 8.2, stage 2a): the reason under a row,
+/// which rows are music the listener does not have yet, and what a play of each mix carries into the queue and the
+/// event log. Empty while the legacy mixes are showing.
+struct BrainMixDetails: Equatable {
+    /// What one mix says about its rows.
+    struct Part: Equatable {
+        var reasons: [String: MixReason] = [:]
+        var novelIds: Set<String> = []
+        var tags: [String: BrainItemTag] = [:]
+
+        init() {}
+
+        init(_ view: MixView) {
+            reasons = view.reasons
+            novelIds = view.novelIds
+            tags = view.tags
+        }
+    }
+
+    var ownsMixes = false
+    var daily = Part()
+    var your = Part()
+}
+
 /// The Home tab's state holder. Lives in `AppEnvironment` (process-scoped like Android's `@Singleton` holders),
 /// so Home keeps its snapshot across navigation.
 @Observable
@@ -77,6 +114,35 @@ final class HomeStore {
     /// shelf and pool Home computes. Set by `AppEnvironment` (nil for previews).
     @ObservationIgnored var adjustments: TasteAdjustmentStore?
     @ObservationIgnored var explorationFraction: () -> Float = { 0.25 }
+    /// The tracks from outside the library that Autoplay played, by id (docs/brain-spec.md, 7.2): Recently Played
+    /// resolves ids the library does not have through them. Set by `AppEnvironment` (nil for previews).
+    @ObservationIgnored var engineSongs: (() async -> [String: Song])?
+    @ObservationIgnored private var engineTracksRevision = 0
+    /// The music brain's "Because you listened to X" rows, in front of the legacy shelves (decision D10). Shown
+    /// from their saved file; a rebuild is what the next visit shows.
+    private(set) var brainShelves: [BrainHomeShelf] = []
+    @ObservationIgnored var brainRows: HomeBrainRowsSource?
+    @ObservationIgnored private var brainRowsLoaded = false
+    @ObservationIgnored private var pendingBrainRows: [BrainHomeShelf]?
+    @ObservationIgnored private var brainRowsTask: Task<Void, Never>?
+    /// Daily Mix and Your Mix built by the brain, when it owns them (docs/brain-spec.md, 8.2, stage 2a). They replace the
+    /// legacy mixes in `content` a few seconds after launch (the brain's files stay closed while the app starts), and
+    /// stay in place while the rest of Home is recomputed.
+    private(set) var brainMixDetails = BrainMixDetails()
+    @ObservationIgnored var brainMixes: BrainMixes?
+    /// Waits out the app's first seconds; the brain is touched after it.
+    @ObservationIgnored var brainQuiet: (() async -> Void)?
+    /// Whether the engine switch (Developer mode) is on, read at the moment it matters.
+    @ObservationIgnored var brainEngineIsOn: () -> Bool = { true }
+    /// The tracks from outside the library a mix holds, so the app knows them (Like, "Add to playlist", Recently Played).
+    @ObservationIgnored var onBrainMixTracks: (([EngineTrack]) -> Void)?
+    /// A track from outside the library as the queue shows it: its artist pointed at the library's own artist of the name.
+    @ObservationIgnored var linkBrainSong: ((Song) -> Song)?
+    @ObservationIgnored private var brainDaily: [Song] = []
+    @ObservationIgnored private var brainYour: [Song] = []
+    @ObservationIgnored private var brainMixesTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingBrainRegenerate = false
+    @ObservationIgnored private var regenerateBrainMixesNext = false
     /// Blocked artists: their songs are left out of every mix, shelf and list Home computes.
     @ObservationIgnored private(set) var blockedMatcher: BlockedArtistMatcher = .empty
     @ObservationIgnored private var blockedRevision = 0
@@ -115,6 +181,8 @@ final class HomeStore {
         var blocked = 0
         var importedRevision = 0
         var adjustmentsRevision = 0
+        /// The brain's stored tracks were read after launch: Recently Played can resolve more ids.
+        var engineTracksRevision = 0
 
         /// The same library, day and taste: only the listening history moved.
         func onlyHistoryDiffers(from other: Key) -> Bool {
@@ -122,6 +190,7 @@ final class HomeStore {
                 && tasteRevision == other.tasteRevision && exploration == other.exploration && blocked == other.blocked
                 && learning == other.learning && importedRevision == other.importedRevision
                 && adjustmentsRevision == other.adjustmentsRevision
+                && engineTracksRevision == other.engineTracksRevision
         }
     }
 
@@ -148,6 +217,7 @@ final class HomeStore {
     /// Recomputes when the library (`libraryRevision`), the history or the day changed (`force` = the refresh
     /// button).
     func refresh(snapshot: LibrarySnapshot, libraryRevision: Int, force: Bool = false) async {
+        refreshBrainRows()
         let snapshot = unblocked(snapshot)
         await history.ensureLoaded()
         await taste?.ensureLoaded()
@@ -162,8 +232,11 @@ final class HomeStore {
         let key = Key(libraryRevision: libraryRevision, revision: history.revision, epochDay: epochDay,
                       tasteRevision: taste?.revision ?? 0, exploration: exploration, learning: !signals.isEmpty,
                       blocked: blockedRevision, importedRevision: imported?.revision ?? 0,
-                      adjustmentsRevision: adjustments?.revision ?? 0)
+                      adjustmentsRevision: adjustments?.revision ?? 0, engineTracksRevision: engineTracksRevision)
         if !force, key == lastKey { return }
+        // Only a refresh that will compute asks for the tracks from outside the library (Recently Played shows
+        // them), and at launch that answer does not wait for a file (`BrainService.engineSongsForHome`).
+        let engineSongs = await self.engineSongs?() ?? [:]
         // A finished song or skip changes only the history: wait until the skip, the carousel and the re-theme are
         // done before the (cancellable) recomputation starts. A newer change cancels this task during the wait.
         if !force, let last = lastKey, last.onlyHistoryDiffers(from: key) {
@@ -182,7 +255,8 @@ final class HomeStore {
         let task = Task.detached(priority: force ? .userInitiated : .utility) { () -> (content: HomeContent, generatedMixes: Bool)? in
             HomeStore.computeIfActive(snapshot: snapshot, events: events, nowMs: now, timeZone: clock.timeZone,
                               savedDaily: saved.daily, savedYourMix: saved.yourMix, storedSignals: signals,
-                              exploration: exploration, importedHistory: importedAggregate, adjustments: adjustmentSet)
+                              exploration: exploration, importedHistory: importedAggregate, adjustments: adjustmentSet,
+                              engineSongs: engineSongs)
         }
         let stamp = ScreenDataCache.Stamp(historyRevision: history.revision, songCount: snapshot.songs.count)
         let day = ZoneClock(clock.timeZone).localDate(at: now).description
@@ -197,14 +271,160 @@ final class HomeStore {
             var content = result.content
             // Today's AI headline, once written, replaces the local one for the rest of the day.
             if let cached = self.cachedAIGreeting(day: day) { content.greeting.headline = cached }
+            // The brain's mixes, when it owns them, stay in place while the rest of Home is recomputed.
+            self.overlayBrainMixes(&content)
             if content != self.content { self.content = content }
             self.requestAIGreeting(day: day)
             if result.generatedMixes { self.saveMixes(result.content, nowMs: now) }
             self.isPreparing = false
             self.isRefreshing = false
+            // Only the Developer mode "Regenerate" draws new brain mixes; the refresh button keeps today's.
+            let regenerate = self.regenerateBrainMixesNext
+            self.regenerateBrainMixesNext = false
+            self.scheduleBrainMixes(regenerate: regenerate)
         }
         computeTask = computation
         await computation.value
+    }
+
+    // MARK: The brain's mixes (docs/brain-spec.md, 8.2)
+
+    /// True when Daily Mix was refined with AI on the current local day (the brain then leaves that list alone until a regenerate).
+    private func aiOwnsDailyMixToday() -> Bool {
+        guard let defaults else { return false }
+        let clock = history.clock
+        let today = ZoneClock(clock.timeZone).localDate(at: clock.nowMs()).epochDay
+        return Int64(defaults.integer(forKey: PreferenceKeys.aiDailyMixEpochDay)) == today
+    }
+
+    private func overlayBrainMixes(_ content: inout HomeContent) {
+        guard brainEngineIsOn(), !brainDaily.isEmpty, !brainYour.isEmpty else { return }
+        // A Daily Mix the listener refined with AI today stays: the AI call was paid for.
+        if !aiOwnsDailyMixToday() { content.dailyMix = brainDaily }
+        content.curatedYourMix = brainYour
+    }
+
+    /// Asks for today's mixes once the app has settled: the saved ones (a small read, no brain state), or new ones when
+    /// the brain owns the mixes and has played enough. Off the main actor; what comes back is shown at once.
+    private func scheduleBrainMixes(regenerate: Bool) {
+        guard let mixes = brainMixes else { return }
+        if brainMixesTask != nil {
+            if regenerate { pendingBrainRegenerate = true }
+            return
+        }
+        brainMixesTask = Task { [weak self] in
+            await self?.brainQuiet?()
+            let pair = await mixes.publish(regenerate: regenerate)
+            guard let self else { return }
+            // A regenerate draws Daily Mix again: the AI refinement of the day is over.
+            if regenerate, pair != nil { self.defaults?.removeObject(forKey: PreferenceKeys.aiDailyMixEpochDay) }
+            self.brainMixesTask = nil
+            self.publishBrainMixes(pair)
+            if self.pendingBrainRegenerate {
+                self.pendingBrainRegenerate = false
+                self.scheduleBrainMixes(regenerate: true)
+            }
+        }
+    }
+
+    private func publishBrainMixes(_ pair: (daily: MixView, your: MixView)?) {
+        guard let pair else {
+            // The legacy engine owns the mixes (the switch is off, or the brain has heard too little): the next
+            // refresh brings them back.
+            if brainMixDetails.ownsMixes {
+                brainDaily = []
+                brainYour = []
+                brainMixDetails = BrainMixDetails()
+                lastKey = nil
+            }
+            return
+        }
+        let link = linkBrainSong ?? { $0 }
+        let daily = pair.daily.songs.map(link)
+        let your = pair.your.songs.map(link)
+        onBrainMixTracks?(pair.daily.engineTracks + pair.your.engineTracks)
+        brainDaily = daily
+        brainYour = your
+        var details = BrainMixDetails(ownsMixes: true)
+        details.daily = BrainMixDetails.Part(pair.daily)
+        details.your = BrainMixDetails.Part(pair.your)
+        if details != brainMixDetails { brainMixDetails = details }
+        let keepAIDaily = aiOwnsDailyMixToday()
+        var next = content
+        if !keepAIDaily { next.dailyMix = daily }
+        next.curatedYourMix = your
+        if next != content { content = next }
+        // The legacy keys keep the library songs of the mixes, so a restart shows them before the brain is read.
+        let libraryIds: ([Song], Set<String>) -> [String] = { songs, novel in songs.map(\.id).filter { !novel.contains($0) } }
+        if !keepAIDaily { defaults?.set(libraryIds(daily, pair.daily.novelIds), forKey: PreferenceKeys.dailyMixSongIds) }
+        defaults?.set(libraryIds(your, pair.your.novelIds), forKey: PreferenceKeys.yourMixSongIds)
+        defaults?.set(Double(history.clock.nowMs()), forKey: PreferenceKeys.lastDailyMixUpdate)
+        isPreparing = false
+    }
+
+    // MARK: The music brain's rows (docs/brain-spec.md, 8.1)
+
+    /// Shows the saved rows the first time, then asks for a rebuild. Never waits: Home's own computation goes on
+    /// beside it. A rebuilt row is what the NEXT visit shows (`showPendingBrainRows`); only a Home with no row yet
+    /// takes a new one right away, so nothing changes under the thumb.
+    private func refreshBrainRows() {
+        guard let source = brainRows, brainRowsTask == nil else { return }
+        guard source.isEnabled() else {
+            if !brainShelves.isEmpty { brainShelves = [] }
+            pendingBrainRows = nil
+            brainRowsLoaded = false
+            return
+        }
+        let loaded = brainRowsLoaded
+        brainRowsLoaded = true
+        brainRowsTask = Task { [weak self] in
+            // The release row comes from its own small file and follows the "Because you listened to" rows.
+            let release = await source.releaseRow()
+            if !loaded {
+                let shelves = await HomeStore.shelves(of: await source.cached(), release: release)
+                if let self, self.brainShelves != shelves { self.brainShelves = shelves }
+            }
+            var shelves: [BrainHomeShelf]?
+            if let rebuilt = await source.refreshIfDue() { shelves = await HomeStore.shelves(of: rebuilt, release: release) }
+            guard let self else { return }
+            self.brainRowsTask = nil
+            guard let shelves else {
+                // Nothing was rebuilt, but a release found since is shown with the rows already there.
+                if loaded, let release {
+                    let withRelease = await HomeStore.shelves(of: [], release: release)
+                    let kept = self.brainShelves.filter { $0.id != BrainReleaseRow.id }
+                    let next = kept + withRelease
+                    if next != self.brainShelves { self.pendingBrainRows = next }
+                } else if loaded, release == nil, self.brainShelves.contains(where: { $0.id == BrainReleaseRow.id }) {
+                    self.pendingBrainRows = self.brainShelves.filter { $0.id != BrainReleaseRow.id }
+                }
+                return
+            }
+            if self.brainShelves.isEmpty {
+                self.brainShelves = shelves
+            } else if self.brainShelves != shelves {
+                self.pendingBrainRows = shelves
+            }
+        }
+    }
+
+    /// The brain's stored tracks were read a moment after launch: the next refresh resolves the history with them.
+    func engineTracksChanged() { engineTracksRevision &+= 1 }
+
+    /// Home came back on screen: rows rebuilt while it was away are shown now.
+    func showPendingBrainRows() {
+        guard let pending = pendingBrainRows else { return }
+        pendingBrainRows = nil
+        if brainShelves != pending { brainShelves = pending }
+    }
+
+    /// The rows as Home draws them (songs and reason lines), built off the main actor.
+    @concurrent
+    private nonisolated static func shelves(of rows: [BrainHomeRow], release: BrainReleaseRow?) async -> [BrainHomeShelf] {
+        let now = currentTimeMillis()
+        var out = BrainHomeShelf.make(rows, nowMs: now)
+        if let release { out.append(BrainHomeShelf.make(release: release, nowMs: now)) }
+        return out
     }
 
     /// Expands the card and asks for the AI insight (Android `expandInsight`: on demand, not cached), or collapses
@@ -261,6 +481,20 @@ final class HomeStore {
 
     /// Android `regenerateYourMix`: a fresh, non-day-seeded draw, so repeated taps give a different mix.
     func regenerateYourMix(snapshot: LibrarySnapshot) async {
+        // The brain draws another list, and the served log counts the one it replaces (8.2).
+        if let mixes = brainMixes, brainEngineIsOn(), let view = await mixes.regenerateYourMix() {
+            onBrainMixTracks?(view.engineTracks)
+            let link = linkBrainSong ?? { $0 }
+            let songs = view.songs.map(link)
+            brainYour = songs
+            var details = brainMixDetails
+            details.ownsMixes = true
+            details.your = BrainMixDetails.Part(view)
+            if details != brainMixDetails { brainMixDetails = details }
+            content.curatedYourMix = songs
+            defaults?.set(songs.map(\.id).filter { !view.novelIds.contains($0) }, forKey: PreferenceKeys.yourMixSongIds)
+            return
+        }
         let snapshot = unblocked(snapshot)
         await history.ensureLoaded()
         await taste?.ensureLoaded()
@@ -294,6 +528,7 @@ final class HomeStore {
         defaults?.removeObject(forKey: PreferenceKeys.dailyMixSongIds)
         defaults?.removeObject(forKey: PreferenceKeys.yourMixSongIds)
         defaults?.removeObject(forKey: PreferenceKeys.lastDailyMixUpdate)
+        regenerateBrainMixesNext = true
         await refresh(snapshot: snapshot, libraryRevision: libraryRevision, force: true)
     }
 
@@ -412,7 +647,8 @@ final class HomeStore {
                                             storedSignals storedLocalSignals: [String: MusicRecommendationEngine.Signal] = [:],
                                             exploration: Float = 0.25,
                                             importedHistory: ImportedHistoryAggregate = .empty,
-                                            adjustments: TasteAdjustmentSet = .empty)
+                                            adjustments: TasteAdjustmentSet = .empty,
+                                            engineSongs: [String: Song] = [:])
         -> (content: HomeContent, generatedMixes: Bool)?
     {
         let songs = snapshot.songs
@@ -439,8 +675,10 @@ final class HomeStore {
 
         // History → recently played.
         content.history = PlaybackStats.playbackHistory(events)
-        content.recentlyPlayed = HomeLogic.mapRecentlyPlayed(history: content.history, songsById: songsById, nowMs: nowMs,
-                                                             timeZone: timeZone, maxItems: recentlyPlayedLimit)
+        // Tracks Autoplay played from outside the library are listed too; everything else below stays library-only.
+        content.recentlyPlayed = HomeLogic.mapRecentlyPlayed(
+            history: content.history, songsById: HomeLogic.withEngineSongs(songsById, engineSongs), nowMs: nowMs,
+            timeZone: timeZone, maxItems: recentlyPlayedLimit)
 
         if Task.isCancelled { return nil }
         // Stats overview card.

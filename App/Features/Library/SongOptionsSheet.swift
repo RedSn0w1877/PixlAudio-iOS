@@ -30,7 +30,9 @@ struct SongOptionsSheet: View {
     @State private var confirmsDelete = false
 
     var body: some View {
-        if let song = library.song(id: songId) {
+        // A track Autoplay queued from outside the library has no library row: the sheet shows the queue's own song
+        // (Like and "Playlist" then save it, docs/brain-spec.md 7.2).
+        if let song = library.song(id: songId) ?? env.brain.song(id: songId) {
             content(song)
         } else {
             LibraryEmptyState(systemImage: "music.note", title: "Song not found", subtitle: "")
@@ -133,6 +135,11 @@ struct SongOptionsSheet: View {
                             .opacity(0.5)
                             .pixlGlass(in: Capsule(), tint: theme.secondaryContainer.opacity(GlassTint.prominent))
                     }
+                    // Song Drop (Android: the round tertiary button right of Share): share this song with a phone nearby.
+                    Button { SongDrop.start(song, env: env, router: router) } label: { songDropLabel }
+                        .buttonStyle(.plain)
+                        .pixlGlass(in: Capsule(), tint: theme.tertiaryContainer.opacity(GlassTint.prominent), interactive: true)
+                        .accessibilityIdentifier("songInfo.songDrop")
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -164,6 +171,8 @@ struct SongOptionsSheet: View {
                     confirmsDelete = true
                 }
             }
+            // The music brain (docs/brain-spec.md, 8.3, 8.5): a station from this song, and "Not for me".
+            BrainSongActions(song: song, onDone: { dismiss() })
             // Blocked artists: one tile per credited artist (Block X / Unblock X).
             ForEach(creditedArtists(of: song).prefix(3), id: \.id) { artist in
                 let isBlocked = blocked.isBlocked(artistId: artist.id, name: artist.name)
@@ -197,6 +206,15 @@ struct SongOptionsSheet: View {
 
     /// Android weights the queue row 0.6 / 0.4.
     private var nextTileWidth: CGFloat { 140 }
+
+    private var songDropLabel: some View {
+        Image(systemName: "iphone.radiowaves.left.and.right")
+            .font(.system(size: 24, weight: .semibold))
+            .foregroundStyle(theme.onTertiaryContainer)
+            .frame(maxWidth: .infinity, minHeight: 80)
+            .contentShape(.capsule)
+            .accessibilityLabel(SongTapStrings.dropButtonLabel)
+    }
 
     private var shareLabel: some View {
         Image(systemName: "square.and.arrow.up")

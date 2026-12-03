@@ -22,6 +22,8 @@ final class DualDeckEngine: PlaybackEngine {
     let effects: AudioEffectsParameters
     let factory: DeckItemFactory
     let replayGainReader = ReplayGainReader()
+    /// The spoken host's duck (Endless Listening): the music's level while a host note is said. See `HostDuck`.
+    let hostDuck: HostDuck
 
     private(set) var deckA: Deck
     private(set) var deckB: Deck
@@ -60,7 +62,10 @@ final class DualDeckEngine: PlaybackEngine {
     var plannedTransition: CrossfadePlan?
     /// A gapless hand-over waiting for its host time (the incoming deck is already scheduled).
     var scheduledHandOver: ScheduledHandOver?
-    var fade: FadeRun?
+    var fade: FadeRun? {
+        // Two decks overlapping: the host's duck is given back at once (a crossfade reads and writes the levels itself).
+        didSet { if oldValue == nil, fade != nil { hostDuck.abort(reason: "transition") } }
+    }
     var fadeMonitorTask: Task<Void, Never>?
     var nextPlanId = 0
 
@@ -85,12 +90,23 @@ final class DualDeckEngine: PlaybackEngine {
     // MARK: Hooks (PlaybackServices fans these out to the sleep timer, stats, Now Playing and the snapshot)
     /// The current song changed: (new, previous, automatic).
     var onItemTransition: ((Song?, Song?, Bool) -> Void)?
+    /// A seek inside the current track: the position it left and the one it went to, in milliseconds.
+    var onSeek: ((Int64, Int64) -> Void)?
+    /// How many loads have failed so far. A track change right after a failure did not play out: the listening
+    /// stats read this to tell an error from a finished track.
+    private(set) var loadFailureCount = 0
+    private var pendingQueueSource: BrainItemTag?
+    private var pendingQueueTags: [String: BrainItemTag] = [:]
     /// The same queue entry started again on its own (repeat-one loop, or a crossfade into itself).
     var onRepeatLoop: (() -> Void)?
     /// The queue ended (repeat off).
     var onQueueEnded: (() -> Void)?
     var onPlayingChanged: ((Bool) -> Void)?
     var onQueueChanged: (() -> Void)?
+    /// Next was pressed with nothing after the current track (Autoplay remembers it for a few seconds).
+    var onNextWithNothingQueued: (() -> Void)?
+    /// A pick of the engine's could not be loaded: its song id.
+    var onEnginePickFailed: ((String) -> Void)?
     /// A seek or a rate change (Now Playing elapsed time).
     var onTimingChanged: (() -> Void)?
     var onRepeatModeChanged: ((RepeatMode) -> Void)?
@@ -98,12 +114,15 @@ final class DualDeckEngine: PlaybackEngine {
     /// Spatial audio's own hook (`SpatialPlaybackController`): the current item changed (a new song, or another
     /// rendition of the same one), or the active deck's play state did (its tap has been prepared by then).
     var onSpatialItemChanged: (() -> Void)?
+    /// Loading, or waiting for data while it should play (a stall): the music brain's audio measurer pauses meanwhile (stage 5).
+    var onPreparingChanged: ((Bool) -> Void)?
 
     init(session: AudioSessionController, effects: AudioEffectsParameters, factory: DeckItemFactory) {
         (events, continuation) = AsyncStream.makeStream(of: PlaybackEngineEvent.self)
         self.session = session
         self.effects = effects
         self.factory = factory
+        hostDuck = HostDuck(effects: effects)
         let first = Deck(name: "A")
         deckA = first
         deckB = Deck(name: "B")
@@ -120,9 +139,20 @@ final class DualDeckEngine: PlaybackEngine {
 
     // MARK: - PlaybackEngine
 
+    /// Where the listener starts the next queue from (docs/brain-spec.md, 4.2). Set right before `setQueue`, which
+    /// puts it on every entry and clears it.
+    func setQueueSource(_ tag: BrainItemTag?) { pendingQueueSource = tag }
+
+    /// Per-song tags of the next queue (a Home row's cards). Set right before `setQueue`, which uses and clears them.
+    func setQueueTags(_ tags: [String: BrainItemTag]) { pendingQueueTags = tags }
+
     func setQueue(_ songs: [Song], startIndex: Int, startPositionMs: Int64, playWhenReady: Bool) {
         let previous = queue.current?.song
-        queue.replace(with: songs, startIndex: startIndex, shuffle: shuffleEnabled)
+        let source = pendingQueueSource
+        pendingQueueSource = nil
+        let tags = pendingQueueTags
+        if !tags.isEmpty { pendingQueueTags = [:] }
+        queue.replace(with: songs, startIndex: startIndex, shuffle: shuffleEnabled, source: source, tagsBySongId: tags)
         hasEnded = false
         consecutiveFailures = 0
         self.playWhenReady = playWhenReady && !queue.isEmpty
@@ -168,7 +198,12 @@ final class DualDeckEngine: PlaybackEngine {
     }
 
     func skipToNext() {
-        guard let target = queue.nextIndexForSkip else { return }
+        guard let target = queue.nextIndexForSkip else {
+            // Nothing follows (a song tapped on its own, before Autoplay's first picks are in): the press is
+            // remembered, and the player moves on when picks land in time.
+            onNextWithNothingQueued?()
+            return
+        }
         jump(to: target)
     }
 
@@ -181,6 +216,7 @@ final class DualDeckEngine: PlaybackEngine {
     }
 
     func seek(toMs positionMs: Int64) {
+        if let onSeek { onSeek(currentPositionMs(), max(positionMs, 0)) }
         finishFadeNow()
         hasEnded = false
         let seconds = Double(max(positionMs, 0)) / 1000
@@ -238,6 +274,89 @@ final class DualDeckEngine: PlaybackEngine {
         let wasEmpty = queue.isEmpty
         queue.append(songs)
         queueEdited(currentChanged: wasEmpty)
+    }
+
+    // MARK: Autoplay (docs/brain-spec.md, 7.1)
+
+    /// Appends Autoplay's picks at the end of the queue in one edit, each with its tag. Nothing happens on an empty
+    /// queue: Autoplay only continues one. An append behind the track that is already next leaves the player's plan
+    /// for that track alone (a prepared crossfade, a scheduled hand-over), so it never has to wait.
+    func appendEngineItems(_ songs: [Song], tags: [BrainItemTag]) {
+        guard !queue.isEmpty, !songs.isEmpty, songs.count == tags.count else { return }
+        var edited = queue
+        edited.appendEngine(songs, tags: tags)
+        commitEngineEdit(edited, mayWait: false)
+    }
+
+    /// Replaces the engine-owned end of the queue, from `index` on, with re-scored picks: ONE queue edit
+    /// (docs/brain-spec.md, 7.3). Refused for anything at or before the track after the current one (decision D8:
+    /// the next track is never swapped), and while a hand-over that it would change is already on the host clock.
+    @discardableResult
+    func replaceEngineTail(from index: Int, songs: [Song], tags: [BrainItemTag]) -> Bool {
+        guard !songs.isEmpty, songs.count == tags.count, let current = queue.currentIndex, index > current + 1 else {
+            return false
+        }
+        var edited = queue
+        guard edited.replaceTail(from: index, songs: songs, tags: tags) else { return false }
+        return commitEngineEdit(edited, mayWait: true)
+    }
+
+    /// A station started from the track that is playing (docs/brain-spec.md, 8.3): the track keeps playing and
+    /// becomes the station's seed (`tag`), and what was queued behind it goes, in one edit. False with no track.
+    @discardableResult
+    func startStationInPlace(tag: BrainItemTag) -> Bool {
+        guard queue.retagCurrent(tag) else { return false }
+        queue.clearUpcoming()
+        queueEdited(currentChanged: false)
+        return true
+    }
+
+    /// Takes the engine's upcoming picks with these song ids out of the queue in one edit: what a taste change
+    /// excludes (docs/brain-spec.md, 8.5), or the artist that was just skipped. The listener's own items and the
+    /// current track are never touched. False when nothing changed, or when the pick that goes is the next track
+    /// and its hand-over is already on the host clock (`isHandOverScheduled`): the caller tries again.
+    @discardableResult
+    func removeUpcomingEnginePicks(ids: Set<String>) -> Bool {
+        var edited = queue
+        guard edited.removeUpcomingEngine(ids: ids) else { return false }
+        return commitEngineEdit(edited, mayWait: true)
+    }
+
+    /// The incoming deck is already started on the host clock: the last moments of a track.
+    var isHandOverScheduled: Bool { scheduledHandOver != nil }
+
+    private static func nextEntryId(of queue: PlaybackQueue) -> Int? {
+        queue.nextIndexForAutoAdvance.flatMap { queue.entry(at: $0) }?.id
+    }
+
+    /// Puts an edit of the engine's part of the queue in place. The player's plan for what comes next is built
+    /// again only when the edit changes WHICH entry is next; an edit that does so while that hand-over is already
+    /// scheduled is refused when it may wait (`AutoplayPolicy.mustDeferQueueEdit`).
+    @discardableResult
+    private func commitEngineEdit(_ edited: PlaybackQueue, mayWait: Bool) -> Bool {
+        let changesNext = Self.nextEntryId(of: edited) != Self.nextEntryId(of: queue)
+        if mayWait, AutoplayPolicy.mustDeferQueueEdit(changesNext: changesNext, handOverScheduled: isHandOverScheduled) {
+            return false
+        }
+        queue = edited
+        emit(.queueChanged(queue.songs, currentIndex: queue.currentIndex))
+        onQueueChanged?()
+        if changesNext { rescheduleNext() }
+        return true
+    }
+
+    /// Autoplay's backstop: the queue had ended and more was appended in time. Moves on to the next entry and plays,
+    /// as if the last song had just ended. False when there is nothing to move on to.
+    @discardableResult
+    func continueAfterQueueEnd() -> Bool {
+        guard hasEnded, let next = queue.nextIndexForAutoAdvance, next != queue.currentIndex else { return false }
+        hasEnded = false
+        playWhenReady = true
+        session.clearRouteLossPause()
+        session.prepareActivation()
+        emitPlaying()
+        advance(to: next, automatic: true, previous: queue.current?.song)
+        return true
     }
 
     func moveQueueItem(from: Int, to: Int) {
@@ -314,7 +433,7 @@ final class DualDeckEngine: PlaybackEngine {
     // MARK: Effects
 
     func applyEqualizer(_ settings: EqualizerSettings) {
-        effects.setEqualizer(settings, sampleRate: session.outputSampleRate)
+        effects.setEqualizer(settings)
     }
 
     /// Mid/side instrumental fallback, 0 (off) … 1.
@@ -344,7 +463,10 @@ final class DualDeckEngine: PlaybackEngine {
         let index = Self.restoredIndex(snapshot, songs: songs)
         // The snapshot keeps no unshuffled order: a restored shuffled queue takes its current order as the original,
         // so turning shuffle off afterwards keeps the order and the button's state agrees with the queue.
-        queue.restore(songs: songs, currentIndex: index, originalSongs: snapshot.shuffleEnabled ? songs : nil)
+        // The saved brain tags, by position (only when every saved item is there to be matched).
+        let tags = snapshot.items.count == songs.count ? snapshot.items.map { $0.brainTag() } : []
+        queue.restore(songs: songs, currentIndex: index, originalSongs: snapshot.shuffleEnabled ? songs : nil,
+                      tags: tags)
         queue.repeatMode = RepeatMode(rawValue: snapshot.repeatMode) ?? .off
         shuffleEnabled = snapshot.shuffleEnabled
         playWhenReady = false
@@ -438,9 +560,18 @@ final class DualDeckEngine: PlaybackEngine {
             PlaybackStartTimings.shared.failed(timing, error.localizedDescription)
             startTiming = nil
         }
-        emit(.failed(message: "Couldn't play \"\(entry.song.title)\" (\(error.localizedDescription))"))
         consecutiveFailures += 1
-        if playWhenReady, consecutiveFailures < queue.count, let next = queue.nextIndexForSkip {
+        loadFailureCount &+= 1
+        let next = playWhenReady && consecutiveFailures < queue.count ? queue.nextIndexForSkip : nil
+        // A pick the listener never chose fails without a message when music goes on behind it; Autoplay is told,
+        // so the track leaves its pool. Everything else says what could not be played.
+        if AutoplayPolicy.failedPickIsSilent(entryIsEnginePick: entry.isEngineOwned, nextWillPlay: next != nil) {
+            onEnginePickFailed?(entry.song.id)
+        } else {
+            emit(.failed(message: "Couldn't play \"\(entry.song.title)\" (\(error.localizedDescription))"))
+            if entry.isEngineOwned { onEnginePickFailed?(entry.song.id) }
+        }
+        if let next {
             advance(to: next, automatic: true, previous: entry.song)
         } else {
             playWhenReady = false
@@ -621,6 +752,7 @@ final class DualDeckEngine: PlaybackEngine {
                 startTiming = nil
             }
             setPreparing(loadTask != nil || (playWhenReady && status == .waitingToPlayAtSpecifiedRate))
+            onTimingChanged?()
             onSpatialItemChanged?()
         case .itemEnded(let item):
             guard deck === active, item === activeItem, deck.upcoming.isEmpty else { return }
@@ -729,8 +861,7 @@ final class DualDeckEngine: PlaybackEngine {
         case .rebuildAfterReset:
             rebuildAfterMediaServicesReset()
         case .routeChanged:
-            let rate = session.outputSampleRate
-            if abs(rate - effects.designSampleRate.load()) > 0.5 { effects.setEqualizer(effects.settings, sampleRate: rate) }
+            break  // AVFoundation prepares each tap again when its processing format changes.
         }
     }
 
@@ -738,6 +869,7 @@ final class DualDeckEngine: PlaybackEngine {
     private func rebuildAfterMediaServicesReset() {
         let position = currentPositionMs()
         let wasPlaying = playWhenReady
+        hostDuck.abort(reason: "reset")
         cancelCrossfadePlan()
         fadeMonitorTask?.cancel()
         fade = nil
@@ -803,6 +935,7 @@ final class DualDeckEngine: PlaybackEngine {
         guard preparing != isPreparing else { return }
         isPreparing = preparing
         emit(.preparingChanged(preparing))
+        onPreparingChanged?(preparing)
     }
 }
 

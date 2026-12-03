@@ -25,6 +25,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
     case settingsBehavior = "settingsCategory.behavior"
     case settingsLyrics = "settingsCategory.lyrics"
     case settingsSing = "settingsCategory.sing"
+    case settingsSongTap = "settingsCategory.song_tap"
     case settingsAI = "settingsCategory.ai"
     /// AI features with a cloud assistant switched on (Gemini, the demo key): the optional "Cloud assistants" rows.
     case settingsAICloud = "settingsCategory.ai.cloud"
@@ -40,6 +41,8 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
     case settingsAbout = "settingsCategory.about"
     case paletteStyle, experimental, artistSettings, delimiterConfig, wordDelimiterConfig, equalizer, editTransition
     case deviceCapabilities, about, openSourceLicenses, easterEgg, quickFill, diagnostics
+    /// Settings › Developer mode › Brain data (stage 2b): the atlas, what is known and each source, with demo counts.
+    case brainData
     case accounts, spotifyDashboard, spotifyBrowse, youTubeLogin
     // Stage 11: YouTube sign-in states and the playback test
     case youTubeLoginCode, youTubeLoginCookie, youTubeLoginSignedIn, playbackDiagnostics, playbackDiagnosticsFailed
@@ -116,6 +119,10 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
 
     // Stage 13: AI playlist sheet (from Daily Mix), TAIS DJ chat (empty, and a scripted conversation), AI Playlist Lab
     case aiPlaylist, taisChat, taisChatConversation, aiPlaylistLab
+    /// Song Tap (2026-11-20): the full-screen surface, switched off (the turn-on card).
+    case songTap
+    /// Redesign batch 3: Endless Listening's introduction (a cover). The station itself plays in the normal player (2026-12-03).
+    case endlessIntro
     /// Ask Taizo with the scripted Claude (`DemoClaudeClient`, 2026-10-23): a streamed answer citing a page, then a
     /// 60-song playlist waiting for its Confirm tap.
     case taisChatCloud
@@ -157,6 +164,10 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
     case nowPlayingSpatial = "nowPlaying.spatial"
     case nowPlayingSpatialHeld = "nowPlaying.spatialHeld"
     case settingsPlaybackSpatial = "settingsCategory.playback.spatial"
+
+    // The music brain (stage 1, docs/brain-spec.md 8.8 and 8.9): "How picks work", and "Why this song" for the first
+    // demo song with a radio reason
+    case howPicksWork, whyThisSong
 
     /// The accessibility identifier present once the screen is up (`screen.<id>`).
     var readyIdentifier: String {
@@ -218,6 +229,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
         case .settingsBehavior: return .settingsCategory(.behavior)
         case .settingsLyrics: return .settingsCategory(.lyrics)
         case .settingsSing: return .settingsCategory(.sing)
+        case .settingsSongTap: return .settingsCategory(.songTap)
         case .settingsAI, .settingsAICloud, .settingsAILocalModel, .settingsAILocalModelReady,
              .settingsAILocalModelFailed:
             return .settingsCategory(.ai)
@@ -241,6 +253,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
         case .easterEgg: return .easterEgg
         case .quickFill: return .quickFill
         case .diagnostics: return .diagnostics
+        case .brainData: return .brainData
         case .accounts, .accountsSignedIn: return .accounts
         case .spotifyDashboard, .spotifyDashboardSignedIn, .spotifyDashboardTested: return .spotifyDashboard
         case .spotifyBrowseResults: return .spotifyBrowse(query: "Luma")
@@ -268,6 +281,9 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
              .nowPlayingSpatial, .nowPlayingSpatialHeld:
             return nil
         case .settingsPlaybackSpatial: return .settingsCategory(.playback)
+        case .howPicksWork, .whyThisSong: return nil
+        case .songTap: return nil
+        case .endlessIntro: return nil
         }
     }
 
@@ -307,6 +323,9 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
              .spatialAudioGettingCloudVersion, .spatialAudioCloudVersion, .spatialAudioOnPhoneOnly,
              .spatialAudioCloudFailed, .spatialAudioHeadphonesOnly, .spatialAudioPausedForSing:
             return .spatialAudio(fromPlayer: true)
+        case .howPicksWork: return .howPicksWork
+        case .whyThisSong:
+            return .whyThisSong(songId: songId, whyKey: "radio_fans", whyArg: DemoLibrary.songs.first?.artist ?? "")
         default: return nil
         }
     }
@@ -359,6 +378,8 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
              .setupFinish:
             .setup
         case .aiPlaylistLab: .aiPlaylistLab
+        case .songTap: .songTap
+        case .endlessIntro: .endlessIntro
         case .backupRestorePlan, .backupImportReport: .backupImport
         default: nil
         }
@@ -451,7 +472,7 @@ nonisolated enum UITestLaunchRouter {
         "paletteStyle", "experimental", "artistSettings", "blockedArtists", "listeningHistory", "tasteChanges", "delimiterConfig",
         "wordDelimiterConfig", "equalizer",
         "editTransition", "deviceCapabilities", "about", "openSourceLicenses", "easterEgg", "quickFill",
-        "diagnostics", "accounts", "cloudProcessing", "cloudQueue",
+        "diagnostics", "brainData", "accounts", "cloudProcessing", "cloudQueue",
     ]
     private static let underAccounts: Set<String> = ["spotifyDashboard", "spotifyBrowse", "youTubeLogin", "playbackDiagnostics"]
 

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import PixlFoundation
+import PixlModel
 @testable import PixlNet
 
 // Claude over raw HTTPS (spec A3): request bodies, SSE assembly, retries, the tool loop, the router, the budget, the
@@ -102,12 +103,15 @@ private struct FixtureStreamer: ClaudeLineStreaming {
         // Tools: the client tools (strict, eager), then web search and fetch with max_uses 10.
         let tools = try #require(body["tools"]?.arrayValue)
         let clientCount = TaizoTool.allCases.count
-        #expect(clientCount == 16)
+        #expect(clientCount == 26)
         #expect(tools.count == clientCount + 2)
         #expect(tools.prefix(clientCount).map { $0["name"]?.stringValue ?? "" } == TaizoTool.allCases.map(\.rawValue))
         for tool in tools.prefix(clientCount) {
-            // search_library opts out of strict (its 12 optional filters would break the API's budget of 24).
-            #expect((tool["strict"]?.boolValue == true) == (tool["name"]?.stringValue != "search_library"))
+            // search_library opts out of strict (its 12 optional filters would break the API's budget of 24), and so do the five small
+            // read-only music tools (a request holds at most 20 strict tools: deviation 222).
+            let name = tool["name"]?.stringValue ?? ""
+            let optedOut = name == "search_library" || AssistantVocabulary.nonStrictMusicTools.contains(name)
+            #expect((tool["strict"]?.boolValue == true) == !optedOut)
             #expect(tool["eager_input_streaming"]?.boolValue == true)
             #expect(tool["input_schema"]?["additionalProperties"]?.boolValue == false)
         }
@@ -446,6 +450,31 @@ private struct FixtureStreamer: ClaudeLineStreaming {
             _ = try await ClaudeCompletion.text(client: client, system: [], prompt: "x", effort: .low)
         }
     }
+
+    @Test func shortCompletionIsOneSmallRequestAndChargesItsUsage() async throws {
+        let client = ScriptedClaude([message([textBlock("  Two songs.  ")], stop: "end_turn", usage: ClaudeUsage(outputTokens: 7))])
+        let charged = UsageBox()
+        let text = try await ClaudeCompletion.short(client: client, system: "Say it.", prompt: "rows", maxTokens: 320) { await charged.add($0) }
+        #expect(text == "Two songs.")
+        let request = try #require(client.recorded.first)
+        #expect(client.recorded.count == 1)
+        #expect(request.maxTokens == 320 && !request.stream && request.tools.isEmpty && request.effort == .low)
+        #expect(await charged.total == 7)
+    }
+
+    @Test func shortCompletionReturnsNilForARefusalACutOffAnswerAndNoText() async throws {
+        for stop in ["refusal", "max_tokens"] {
+            let client = ScriptedClaude([message([textBlock("partial")], stop: stop)])
+            #expect(try await ClaudeCompletion.short(client: client, system: "s", prompt: "p", maxTokens: 50) == nil)
+        }
+        let empty = ScriptedClaude([message([textBlock("  ")], stop: "end_turn")])
+        #expect(try await ClaudeCompletion.short(client: empty, system: "s", prompt: "p", maxTokens: 50) == nil)
+    }
+}
+
+private actor UsageBox {
+    private(set) var total: Int64 = 0
+    func add(_ usage: ClaudeUsage) { total += usage.outputTokens }
 }
 
 @Suite struct ClaudeConversationTests {
@@ -579,7 +608,8 @@ private struct FixtureStreamer: ClaudeLineStreaming {
         }
         for tool in TaizoTool.allCases {
             check(tool.definition.inputSchema)
-            #expect(tool.definition.description.contains("Call this"), "\(tool.rawValue) says when to call it")
+            // The 16 older tools say when to call them; the ten music tools carry Android's wording, which says it in its own way.
+            if !tool.isMusicTool { #expect(tool.definition.description.contains("Call this"), "\(tool.rawValue) says when to call it") }
         }
     }
 }
@@ -670,5 +700,24 @@ private struct FixtureStreamer: ClaudeLineStreaming {
         #expect(ClaudeKeyShares.combine([]) == nil, "the committed stub: no built-in key")
         #expect(ClaudeKeyShares.combine([[1, 2], [3]]) == nil)
         #expect(ClaudeKeyShares.redact("x-api-key: \(key)", key: key) == "x-api-key: [redacted]")
+    }
+}
+
+/// Endless Listening, "Ask the host": the addendum is one more block after the cached ones, and the cached prefix is the same with it.
+@Suite("Host addendum")
+struct HostAddendumTests {
+    @Test func theAddendumFollowsTheCachedBlocksAndChangesNothingBeforeIt() {
+        let plain = TaizoAssistant.system(context: "<listening_context>x</listening_context>")
+        let host = TaizoAssistant.withHostAddendum(plain)
+        #expect(host.count == plain.count + 1)
+        #expect(Array(host.prefix(plain.count)) == plain)
+        #expect(host.last?.text == TaizoAssistant.hostAddendum)
+        #expect(host.last?.cacheBreakpoint == false)
+        #expect(plain.last?.cacheBreakpoint == true)
+        let said = TaizoAssistant.hostAddendum.lowercased()
+        #expect(said.contains("steer_session") && said.contains("one or two short sentences"))
+        for word in ["lossless", "hi-res", "dolby", "atmos", "claude", "anthropic", "binilyrics", "enhanced", "learn", "spotify dj"] {
+            #expect(!said.contains(word))
+        }
     }
 }

@@ -88,6 +88,10 @@ struct RecentlyPlayedView: View {
                                          onMore: { router.present(AppSheet.songInfo(songId: item.song.id)) })
                             }
                             .padding(.horizontal, 16)
+                            // A track the engine played that is not in the library can be saved from here (8.2, stage 2a).
+                            if item.song.id.hasPrefix(EngineTrack.songIdPrefix), library.song(id: item.song.id) == nil {
+                                MixRowNote(song: item.song, reason: nil, isNew: true)
+                            }
                         }
                     }
                 }
@@ -119,12 +123,15 @@ struct RecentlyPlayedView: View {
         await home.history.ensureLoaded()
         let clock = home.history.clock
         let events = home.history.events
-        let songsById = library.songsById
+        let librarySongsById = library.songsById
+        // Tracks Autoplay played from outside the library are listed too (and can be liked or added to a playlist).
+        let engineSongs = await env.brain.engineSongs()
         let range = self.range
         let stamp = self.stamp
         let use24Hour = HomeLogic.uses24HourClock
         let result = await Task.detached(priority: .userInitiated) { () -> ([HomeLogic.TimestampGroup], [Song]) in
             let now = clock.nowMs()
+            let songsById = HomeLogic.withEngineSongs(librarySongsById, engineSongs)
             let items = HomeLogic.mapRecentlyPlayed(history: PlaybackStats.playbackHistory(events), songsById: songsById,
                                                     range: range, nowMs: now, timeZone: clock.timeZone)
             let groups = HomeLogic.timestampGroups(items, range: range, nowMs: now, timeZone: clock.timeZone,

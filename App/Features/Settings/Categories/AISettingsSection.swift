@@ -47,6 +47,7 @@ struct AISettingsSection: View {
                 .accessibilityIdentifier("ai.taizo.settings")
                 if hasBuiltInClaude {
                     claudeCloudSwitch
+                    assistHelpSwitch
                 }
             }
             Spacer().frame(height: 20)
@@ -78,6 +79,18 @@ struct AISettingsSection: View {
 
     /// Whether this build carries the built-in Claude key (UI tests show the normal state).
     private var hasBuiltInClaude: Bool { environment.launch.isUITest || ClaudeCloud.shared.hasKey }
+
+    /// "Let Taizo help the engine" (docs/brain-spec.md, 9.4): the optional weekly jobs, off unless turned on, inside the monthly limit.
+    private var assistHelpSwitch: some View {
+        SwitchSettingRow(title: BrainStrings.assistTitle, subtitle: BrainStrings.assistBody,
+                         isOn: Binding(get: { settings.ai.brainAssistHelp }, set: { isOn in
+                             settings.ai.brainAssistHelp = isOn
+                             // Off: the genres its job wrote leave the song data now, not at the next daily refresh.
+                             if !isOn { environment.brain.assist?.switchedOff() }
+                         }),
+                         systemImage: "sparkles", iconColor: theme.secondary)
+            .accessibilityIdentifier("settings.ai.assistHelp")
+    }
 
     /// For everyone: what goes to the cloud, and a way to stop it. Off is the $0 monthly limit (everything then runs on
     /// this iPhone); on restores the default limit.

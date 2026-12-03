@@ -28,6 +28,8 @@ final class AppEnvironment {
     let artistImages: ArtistImageService?
     /// Home's state holder: playback history, mixes, recommendations, stats overview (stage 7b).
     let home: HomeStore
+    /// What Home shows when the music brain owns it: the saved plan, Jump back in, the first minute (docs/brain-spec.md, 8.1, 8.10).
+    let homePlan = HomePlanState()
     /// Settings › AI › Music intelligence: what listening teaches the recommendations.
     let musicTaste: MusicTasteStore
     /// Listening history imported from Spotify / YouTube Music (automatic and from data downloads), fed to the
@@ -56,6 +58,20 @@ final class AppEnvironment {
     let spotify: SpotifyService
     /// Spotify Connect output: plays the queue on a Connect device and drives it (the devices sheet's section).
     let spotifyConnect: SpotifyConnectController
+    /// The music brain (docs/brain-spec.md): the tracks Autoplay played from outside the library, and the state of
+    /// the queue's Autoplay line. Its files are read on first use, never at launch.
+    let brain: BrainService
+    /// Autoplay (docs/brain-spec.md, 7.1): keeps the queue going with related music. Nil in UI tests.
+    let autoplayController: AutoplayController?
+    /// Music brain stage 5 (docs/brain-spec.md, 3.3): tempo and loudness measured from the song that plays (Developer mode's
+    /// "Tempo and loudness" row reads its status). Nil in UI tests.
+    let audioMeasurer: AudioMeasurer?
+    /// What the listener does to the music brain by hand (docs/brain-spec.md, 8.3, 8.5): "Start station", "Not for
+    /// me" and its bar, the Familiar / Blend / Discover switch, a Home row's card.
+    let brainActions: BrainActions
+    /// Endless Listening (the station itself is `brainActions.startEndless`): its introduction flag, the host's switch and the facts the
+    /// host's notes are made from. Two small values read on first use, never at launch.
+    let endless: EndlessState
 
     @ObservationIgnored private var aiStorage: AIService?
 
@@ -256,6 +272,232 @@ final class AppEnvironment {
         }
 
         self.spotifyConnect = spotifyConnect
+        // The music brain: Autoplay continues the queue; Recently Played, Like and "Add to playlist" know the tracks
+        // it played from outside the library. Nothing is read or fetched here.
+        let brainLibrary = library, brainHistory = home.history, brainImports = importedHistory
+        let brainTaste = tasteAdjustments
+        let brain = BrainService(radioSource: youtube.radioSource, isEnabled: !isUITest, sources: BrainEngine.Sources(
+            library: { @MainActor in brainLibrary.songs },
+            history: { @MainActor in
+                await brainHistory.ensureLoaded()
+                return brainHistory.events
+            },
+            importSignature: { @MainActor in
+                await brainImports.ensureLoaded()
+                let aggregate = brainImports.aggregate
+                return "\(aggregate.totalPlays)|\(aggregate.lastPlayMs)"
+            },
+            imported: { @MainActor in await brainImports.importedContents() },
+            adjustments: { @MainActor in
+                await brainTaste.ensureLoaded()
+                return brainTaste.activeAdjustments(nowMs: currentTimeMillis())
+            },
+            spotifyShapesPicks: { UserDefaults.standard.object(forKey: PreferenceKeys.brainSpotifyShapesPicks) as? Bool ?? true }))
+        self.brain = brain
+        // "Use my Spotify music to shape picks" went off: what the sync kept goes and the next rebuild leaves the rest out.
+        settings.ai.onBrainSpotifyShapesOff = { [weak brain] in brain?.spotifyShapesTurnedOff() }
+        BrainService.shared = brain
+        home.engineSongs = { await brain.engineSongsForHome() }
+        // The stored tracks are read a moment after launch; Home then resolves the rest of its history.
+        let brainHome = home
+        brain.onStoredTracksLoaded = {
+            brainHome.engineTracksChanged()
+            Task { await brainHome.refresh(snapshot: brainLibrary.snapshot, libraryRevision: brainLibrary.songsRevision) }
+        }
+        // "Go to artist" on a track from outside the library opens the library's own artist of that name.
+        brain.libraryLinks = (hasArtist: { brainLibrary.artist(id: $0) != nil }, hasAlbum: { brainLibrary.album(id: $0) != nil })
+        if let realPlayback {
+            // Every play that ends reaches the event log, with no five-second floor (docs/brain-spec.md, 4.2).
+            let stats = realPlayback.stats
+            stats.onBrainPlay = { [weak brain] play in brain?.playFinished(play) }
+            stats.onBrainOpen = { [weak brain] play in brain?.playOpen(play) }
+            brain.markPlaying = { [weak stats] songId, flag in stats?.markFlag(songId: songId, flag: flag) }
+            brain.flagPlaying = { [weak stats] songId, flag in stats?.markFlag(songId: songId, flag: flag) ?? false }
+            brain.unflagPlaying = { [weak stats] songId, flag in stats?.unmarkFlag(songId: songId, flag: flag) }
+            brain.privateChanged = { [weak stats] on in stats?.setPrivate(on) }
+            realPlayback.isInLibrary = { brainLibrary.song(id: $0) != nil }
+            realPlayback.isEngineTrack = { [weak brain] songId in brain?.track(songId: songId) != nil }
+            // After a restart the restored queue knows its picks before the brain's files are read.
+            let pickEngine = realPlayback.engine
+            brain.queuedPick = { [weak pickEngine] songId in
+                pickEngine?.queue.entries.first { $0.song.id == songId && $0.brain?.arm != nil }?.song
+            }
+        }
+        if let realPlayback {
+            let libraryStore = library, playbackStore = playback, blockedStore = settings.blocked, connectOutput = spotifyConnect
+            let aiSettings = settings.ai
+            let streamCache = youtube.cache
+            let autoplay = AutoplayController(engine: realPlayback.engine, brain: brain, sources: AutoplayController.Sources(
+                isEnabled: { aiSettings.musicDiscoveryEnabled },
+                youTubeSourceEnabled: { aiSettings.brainYouTubeSourceEnabled },
+                remoteOutput: { playbackStore.isRemoteActive ? .connect : .none },
+                playableOnRemote: { songs in await connectOutput.canPlay(songs) },
+                library: { libraryStore.songs },
+                librarySong: { libraryStore.song(id: $0) },
+                events: { home.history.events },
+                blocked: { blockedStore.matcher },
+                adjustments: { tasteAdjustments.activeSet(nowMs: currentTimeMillis()) },
+                signals: { musicTaste.learnedSignals },
+                imported: { importedHistory.aggregate },
+                exploration: { Float(aiSettings.musicExploration) },
+                matchedVideoId: { spotifyId in try? await persistence?.matchedVideoId(spotifyId: spotifyId) },
+                offlinePlayable: { songs in
+                    await AutoplayOffline.playable(songs, persistence: persistence, cache: streamCache)
+                }))
+            realPlayback.autoplay = autoplay
+            brain.onReaction = { [weak autoplay] reaction in autoplay?.reaction(reaction) }
+            // "Not for me", "Less from ...", a mute or an undo from anywhere: what it excludes leaves the engine's
+            // picks at once (docs/brain-spec.md, 8.5). Nothing runs until a change is made.
+            autoplay.observeTasteChanges { tasteAdjustments.revision }
+            autoplayController = autoplay
+            // Stage 5: a window of the song that plays and of the next one is decoded on a background task, 10 s in.
+            let resolver = realPlayback.engine.factory.resolver
+            let measurer = AudioMeasurer(brain: brain, sources: AudioMeasurer.Sources(
+                isOn: { aiSettings.brainEngine == BrainEngineChoice.brain },
+                inLibrary: { libraryStore.song(id: $0) != nil },
+                playableURL: { song in await resolver.playableURL(for: song) }))
+            realPlayback.audioMeasurer = measurer
+            audioMeasurer = measurer
+        } else {
+            autoplayController = nil
+            audioMeasurer = nil
+        }
+        brainActions = BrainActions(brain: brain, playback: playback, library: library, taste: tasteAdjustments,
+                                    playCounts: playCounts, engine: realPlayback?.engine, autoplay: autoplayController)
+        let endlessState = EndlessState(defaults: isUITest ? nil : UserDefaults.standard, brain: brain)
+        endless = endlessState
+        // The spoken host (Endless Listening, milestone E2): created here, watches nothing until its switch is on (`start()` below).
+        if let realPlayback {
+            endlessState.voice = HostVoiceController(endless: endlessState, brain: brain, playback: playback, engine: realPlayback.engine)
+        }
+        // Daily Mix and Your Mix with new music (docs/brain-spec.md, 8.2, stage 2a) and the once-a-day background search
+        // for new music (3.7). Nothing here reads a file or asks the network: the sources are closures, and a mix is
+        // built after the app has settled, never at launch.
+        if !isUITest {
+            let mixLibrary = library, mixHistory = home.history, mixTaste = musicTaste, mixImported = importedHistory
+            let mixAdjustments = tasteAdjustments, mixBlocked = settings.blocked, mixSettings = settings.ai
+            let mixPersistence = persistence, mixPlayback = playback
+            // What the brain knows about a song (docs/brain-spec.md, 3.3 to 3.5, stage 2b): the atlas, the open-data sources
+            // behind their switches and the DNA lanes the one refresh runs. Closures only; nothing is read until a lane runs.
+            let factStore = brain.spotifyFacts
+            brain.configureKnowledge(sources: DnaSources(
+                library: { @MainActor in mixLibrary.songs },
+                spotifyShapesPicks: { UserDefaults.standard.object(forKey: PreferenceKeys.brainSpotifyShapesPicks) as? Bool ?? true },
+                spotifyTopArtists: { @MainActor in await mixImported.importedContents().taste.topArtists },
+                spotifyFacts: { ids in factStore?.get(ids) ?? [] }),
+                timing: { name, ms in DiagnosticsLog.shared.log("brain", "\(name) \(ms) ms") })
+            brain.configureMixes(sources: MixSources(
+                library: { @MainActor in mixLibrary.songs },
+                librarySongs: { @MainActor ids in
+                    var found: [String: Song] = [:]
+                    for id in ids { if let song = mixLibrary.song(id: id) { found[id] = song } }
+                    return found
+                },
+                legacyPicks: { @MainActor library, limit, nowMs, epochDay in
+                    // The existing ranking's best songs, the way Autoplay's library pool asks for them.
+                    await mixHistory.ensureLoaded()
+                    await mixTaste.ensureLoaded()
+                    await mixImported.ensureLoaded()
+                    await mixAdjustments.ensureLoaded()
+                    let events = mixHistory.events, signals = mixTaste.learnedSignals, imported = mixImported.aggregate
+                    let exploration = Float(mixSettings.musicExploration)
+                    let adjustments = mixAdjustments.activeSet(nowMs: nowMs)
+                    return await Task.detached(priority: .utility) {
+                        let inputs = HomeStore.recommendationInputs(songs: library, events: events, signals: signals, imported: imported)
+                        return DailyMix.personalizedPicks(
+                            allSongs: library, favoriteSongIds: Set(library.filter(\.isFavorite).map(\.id)),
+                            engagements: inputs.engagements, storedSignals: inputs.signals, exploration: exploration,
+                            nowMs: nowMs, limit: limit, seed: DailyMix.dailySeed(epochDay: epochDay),
+                            artistAffinity: inputs.artistAffinity, adjustments: adjustments).map(\.song)
+                    }.value
+                },
+                constraints: { @MainActor in
+                    await mixAdjustments.ensureLoaded()
+                    let signature = mixAdjustments.items.map(\.id).joined(separator: ",") + "|\(mixBlocked.count)"
+                    return MixConstraints(blocked: mixBlocked.matcher,
+                                          adjustments: mixAdjustments.activeSet(nowMs: currentTimeMillis()),
+                                          favoriteIds: [], signature: signature)
+                },
+                engine: { @MainActor in mixSettings.brainEngine },
+                noveltyLevel: { @MainActor in brain.stations.novelty },
+                tzOffsetMin: { nowMs in
+                    Int32(clamping: TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: TimeInterval(nowMs) / 1000)) / 60)
+                },
+                song: { BrainService.queueSong(for: $0) },
+                matchedVideoId: { spotifyId in try? await mixPersistence?.matchedVideoId(spotifyId: spotifyId) },
+                mixBuilt: { Task { @MainActor in brain.mixWasBuilt() } },
+                timing: { name, ms in DiagnosticsLog.shared.log("brain", "\(name) \(ms) ms") }),
+                budget: youtube.radioBudget)
+            brain.refreshIsAllowed = { mixSettings.brainRefreshEnabled && BrainRemoteFlags.refreshAllowed() }
+            brain.isMusicPlaying = { mixPlayback.isPlaying }
+            // Home and the two mix screens read the mixes through the brain once the app has settled.
+            home.brainMixes = brain.mixes
+            home.brainQuiet = { [weak brain] in await brain?.waitForStartup() }
+            home.brainEngineIsOn = { mixSettings.brainEngine == BrainEngineChoice.brain }
+            home.onBrainMixTracks = { [weak brain] tracks in brain?.register(tracks) }
+            home.linkBrainSong = { [weak brain] song in brain?.linked(song) ?? song }
+            // The handler is only registered here; no brain code runs until iOS grants a task.
+            BrainBackground.register(for: brain)
+            // The new Home (8.1): the saved plan, the plan builder, Jump back in and the first minute. Closures and references
+            // only; the plan file is read when Home first appears, never at launch.
+            let plan = homePlan
+            plan.engineIsOn = { mixSettings.brainEngine == BrainEngineChoice.brain }
+            plan.librarySongs = { ids in
+                // What the shelves of a saved plan draw is the library as it is now: a song since removed from it, or muted,
+                // blocked or sent away with "Not for me" is not drawn, whatever the plan (up to a day old) says.
+                let blocked = mixBlocked.matcher
+                let taste = mixAdjustments.activeSet(nowMs: currentTimeMillis())
+                var found: [String: Song] = [:]
+                for id in ids {
+                    guard let song = mixLibrary.song(id: id), !blocked.isBlocked(song), !taste.isExcluded(song), !taste.isBlocked(song)
+                    else { continue }
+                    found[id] = song
+                }
+                return found
+            }
+            plan.librarySongCount = { mixLibrary.songs.count }
+            plan.register = { [weak brain] tracks in brain?.register(tracks) }
+            plan.quiet = { [weak brain] in await brain?.waitForStartup() }
+            plan.store = brain.stage2b?.planStore
+            plan.builder = brain.planBuilder
+            plan.mixes = brain.mixes
+            plan.recent = brain.stage2b?.recent
+            plan.coldStart = brain.coldStart
+            plan.picked = brain.stage2b?.picked
+            plan.shelfStore = brain.shelfStore
+            // A queue started from a made-for-you list is a place to jump back to.
+            mixPlayback.onQueueStarted = { [weak plan] songs, source, tags in plan?.noteQueue(songs: songs, source: source, tags: tags) }
+        }
+        if let homeRows = brain.homeRows {
+            // Home's "Because you listened to" rows (docs/brain-spec.md, 8.1): the saved rows at once; a rebuild only
+            // once music has played in this run, off the main actor, with what it reads captured when it is due.
+            let rowsLibrary = library, rowsBlocked = settings.blocked, rowsSettings = settings.ai
+            let rowsTaste = tasteAdjustments, rowsAutoplay = autoplayController, rowsPersistence = persistence
+            let rowsBrain = brain
+            home.brainRows = HomeBrainRowsSource(
+                isEnabled: { rowsSettings.musicDiscoveryEnabled },
+                cached: { await homeRows.cached() },
+                releaseRow: {
+                    // The saved file only, never the network (6.3): the refresh found these.
+                    await rowsTaste.ensureLoaded()
+                    return await rowsBrain.releaseRow(blocked: rowsBlocked.matcher,
+                                                      adjustments: rowsTaste.activeSet(nowMs: currentTimeMillis()))
+                },
+                refreshIfDue: {
+                    await rowsTaste.ensureLoaded()
+                    // What the rows depend on besides their anchors: the taste changes in force and the blocked artists.
+                    let tasteSignature = Int(truncatingIfNeeded: BrainHash.fnv1a64(rowsTaste.items.map(\.id).joined(separator: ",")))
+                    return await homeRows.refreshIfDue(tasteRevision: tasteSignature, blockedCount: rowsBlocked.count) { @MainActor in
+                        let now = currentTimeMillis()
+                        return HomeRowInputs(
+                            library: rowsLibrary.songs, blocked: rowsBlocked.matcher,
+                            adjustments: rowsTaste.activeSet(nowMs: now),
+                            allowNetwork: rowsAutoplay?.mayUseNetwork() ?? false,
+                            tzOffsetMin: Int32(clamping: TimeZone.current.secondsFromGMT() / 60),
+                            matchedVideoId: { spotifyId in try? await rowsPersistence?.matchedVideoId(spotifyId: spotifyId) })
+                    }
+                })
+        }
         historySync = ListeningHistorySync(store: importedHistory, spotify: spotify, youtube: youtube)
         let historyLibrary = library
         importedHistory.localSource = { (home.history.events, historyLibrary.songs) }
@@ -267,8 +509,15 @@ final class AppEnvironment {
                                                 isEnabled: !isUITest)
 
         let settingsDefaults = isUITest ? (UserDefaults(suiteName: "pixlaudio.uitest") ?? .standard) : .standard
-        backup = BackupService(persistence: persistence, library: library, settings: settings, defaults: settingsDefaults,
-                               history: home.history, playbackServices: playbackServices, isUITest: isUITest)
+        let backupService = BackupService(persistence: persistence, library: library, settings: settings, defaults: settingsDefaults,
+                                          history: home.history, playbackServices: playbackServices, isUITest: isUITest)
+        backup = backupService
+        // The music picks module (docs/brain-spec.md, 12.2): the salt, the exclusions and the taste changes.
+        if !isUITest {
+            let backupTaste = tasteAdjustments
+            backupService.brainExport = { [weak brain] in await brain?.backupBrain(taste: backupTaste) }
+            backupService.brainRestore = { [weak brain] payload in await brain?.restoreBrain(payload, taste: backupTaste) ?? 0 }
+        }
         updates = UpdateNotifier(isEnabled: !isUITest)
         let cloud = CloudStudio.make(launch: launch, defaults: settingsDefaults, library: library, playback: playback,
                                      tais: tais, lyricsService: lyricsController.lyricsService,
@@ -393,9 +642,12 @@ final class AppEnvironment {
         // First run: PixlAudio's setup (Android shows `SetupScreen` until `initial_setup_done`).
         if !settings.behavior.initialSetupDone, router.cover == nil { router.present(AppCover.setup) }
         playbackServices?.start()
+        // The optional weekly jobs and the weekly note reach the cloud assistant through the app (nothing runs until one is due).
+        brain.assist?.environment = { [weak self] in self }
         youtube.start()
         activeJobs.start()
         musicHaptics.start()
+        endless.voice?.switchChanged()
         tais.start()
         automaticStudio.start()
         spatial.start()
@@ -435,6 +687,8 @@ final class AppEnvironment {
         autoPrepare?.start()
         backup.onRestored = { [weak self] in
             reloadPlayCounts()
+            // The restored search history rows: a built Search page reads its list again.
+            NotificationCenter.default.post(name: .searchHistoryRestored, object: nil)
             // A restore may write AI keys and base URLs (it dropped the cached answer): re-check off the main actor.
             // It may also bring back GEMINI without a key (an Android backup): move that to the on-device model again.
             guard let self else { return }

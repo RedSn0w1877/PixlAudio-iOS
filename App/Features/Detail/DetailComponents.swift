@@ -40,7 +40,34 @@ nonisolated struct CollapseMetrics: Sendable {
     static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
 }
 
-/// The Album / Artist header: the artwork filling 300 pt and fading out (by twice the collapse), the gradient into
+/// What a full-bleed hero page (artist, playlist) lays out from, measured into `@State` with `onGeometryChange`
+/// rather than read in a `GeometryReader` round the page: the viewport (height plus both insets, whole points) stays
+/// the same when the keyboard or the bottom bars' clearance moves the bottom inset, so those frames run no body pass
+/// over the hero, the bar and the rows. Nil until the first layout measures it.
+nonisolated struct HeroPageMetrics: Equatable, Sendable {
+    var width: CGFloat
+    var safeTop: CGFloat
+    var viewport: CGFloat
+
+    init(width: CGFloat, safeTop: CGFloat, height: CGFloat, safeBottom: CGFloat) {
+        self.width = width
+        self.safeTop = safeTop
+        viewport = (height + safeTop + safeBottom).rounded()
+    }
+}
+
+extension View {
+    /// Measures `HeroPageMetrics` (see there) into `metrics`; the action runs only when they change.
+    func measuringHeroPage(_ metrics: Binding<HeroPageMetrics?>) -> some View {
+        onGeometryChange(for: HeroPageMetrics.self) { proxy in
+            HeroPageMetrics(width: proxy.size.width, safeTop: proxy.safeAreaInsets.top, height: proxy.size.height,
+                            safeBottom: proxy.safeAreaInsets.bottom)
+        } action: { metrics.wrappedValue = $0 }
+    }
+}
+
+/// The Album header (the artist page moved to the new UI's full-bleed hero, `ProgressiveBlurHero`, on 2026-11-16):
+/// the artwork filling 300 pt and fading out (by twice the collapse), the gradient into
 /// `surface`, the status-bar scrim, the back circle, the title (30 → 18 pt semibold, 2 lines while mostly open,
 /// sliding from the bottom-left to the top bar), the subtitle (`labelLarge`), trailing actions, and the shuffle
 /// button (Android's large FAB → a 96 pt prominent glass circle) that rides from bottom to top while it fades out.
@@ -222,6 +249,78 @@ struct ArtworkThemed<Content: View>: View {
     var body: some View {
         AlbumSchemeReader(artUri: artUri) { scheme in
             content().environment(\.appTheme, scheme)
+        }
+    }
+}
+
+/// The pinned top bar over a page hero (the new UI's artist and playlist pages): back, the condensed title once the
+/// hero title has collapsed under it (`CollapsedBarTitle`), and the trailing circles (menus). A page-coloured fade rises
+/// behind it (under the status bar too) on the last collapse stop — or always, with `forcesBackdrop` (the playlist's
+/// Find field sits under it) — so rows scrolling under it stay out of the way. Reads only `isCollapsed`: a few renders
+/// per collapse.
+struct HeroTopBar<Trailing: View>: View {
+    let title: String
+    let titleState: CollapsingTitleState
+    let safeTop: CGFloat
+    let forcesBackdrop: Bool
+    /// Back and the trailing circles in one `GlassEffectContainer` (the artist page). The playlist page leaves its
+    /// system menus ungrouped, like its old bar (their morph out of the button was approved as it is, 2026-10-02).
+    let groupsGlass: Bool
+    let onBack: () -> Void
+    let trailing: Trailing
+
+    @Environment(\.appTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(title: String, titleState: CollapsingTitleState, safeTop: CGFloat, forcesBackdrop: Bool = false,
+         groupsGlass: Bool = true, onBack: @escaping () -> Void, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.titleState = titleState
+        self.safeTop = safeTop
+        self.forcesBackdrop = forcesBackdrop
+        self.groupsGlass = groupsGlass
+        self.onBack = onBack
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        let shown = forcesBackdrop || titleState.isCollapsed
+        let barHeight = Tokens.PageHero.barHeight
+        Group {
+            if groupsGlass {
+                // The circles render together (spacing below their gap).
+                GlassEffectContainer(spacing: 3) { row }
+            } else {
+                row
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: barHeight)
+        .background(alignment: .top) {
+            LinearGradient(stops: [.init(color: theme.surface, location: 0),
+                                   .init(color: theme.surface.opacity(0.92), location: 0.62),
+                                   .init(color: theme.surface.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: safeTop + barHeight + 28)
+                .offset(y: -safeTop)
+                .opacity(shown ? 1 : 0)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: shown)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: Tokens.TopBar.actionSpacing) {
+            GlassCircleButton(systemImage: "arrow.left", accessibilityLabel: "Back",
+                              tint: theme.surfaceContainerLow.opacity(GlassTint.container),
+                              foreground: theme.onSurface, action: onBack)
+                .accessibilityIdentifier("detail.back")
+            CollapsedBarTitle(text: title, state: titleState)
+                .foregroundStyle(theme.onSurface)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 6)
+            trailing
         }
     }
 }
