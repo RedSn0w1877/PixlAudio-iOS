@@ -141,5 +141,5 @@ nonisolated enum HomeRedesignStrings {
     static var hostTitleB: String { String(localized: " host") }
     static var hostName: String { String(localized: "Host") }
     static var hostInputHint: String { String(localized: "Ask the host anything") }
-    static var backToStation: String { String(localized: "Back to station") }
+    static var backToStation: String { String(localized: "Back to the player") }
 }

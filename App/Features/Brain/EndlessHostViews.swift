@@ -58,7 +58,7 @@ struct HostBadge: View {
 }
 
 /// Ask the host's header (Android `HostHeader`, AndroidAskHost): the 52 pt host badge, 12 pt, "Your host" 28/34 heavy (expanded + the
-/// compressed accent in `tertiary`, −0.3) over "Endless Listening" 14/20 `onSurfaceVariant`; Back to station as a 48 pt / 16 pt-corner
+/// compressed accent in `tertiary`, −0.3) over "Endless Listening" 14/20 `onSurfaceVariant`; Back to the player as a 48 pt / 16 pt-corner
 /// neutral glass square (chevron down).
 struct HostSheetHeader: View {
     let onClose: () -> Void
