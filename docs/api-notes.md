@@ -1096,3 +1096,14 @@ Launch, library, artwork, player and Spotify-matcher speed-ups (docs/performance
 |---|---|---|---|---|
 | `AVAssetReaderTrackOutput(track:outputSettings:)` with 16-bit interleaved LPCM (`AVLinearPCMBitDepthKey` 16, not float, little-endian), `alwaysCopiesSampleData`, `AVAssetReader.timeRange` | 4.1 | /documentation/avfoundation/avassetreadertrackoutput | `AudioMeasurer` | 42 s from 20% into the song at its native rate and channel count; on a `pixlstream://` asset the registered resource loader serves the bytes. |
 | `CMSampleBufferGetFormatDescription`, `CMAudioFormatDescriptionGetStreamBasicDescription`, `CMBlockBufferGetDataLength`, `CMBlockBufferCopyDataBytes` | 4 | /documentation/coremedia/cmblockbuffercopydatabytes(_:atoffset:datalength:destination:) | `AudioMeasurer` | Sample rate and channels from the first buffer; samples copied into one reused array. |
+
+## Library motion (2026-12-03, branch `library-motion`)
+| API | Min iOS | Docs | Used in | Notes |
+|---|---|---|---|---|
+| `View.layerEffect(_:maxSampleOffset:isEnabled:)`, `SwiftUI::Layer.sample` in a `[[ stitchable ]]` function | 17 | /documentation/swiftui/view/layereffect(_:maxsampleoffset:isenabled:) | `motionBlur(bucket:axis:)`, `MotionBlur.metal` | Disabled (no offscreen pass) whenever the bucket is 0. Glass inside a blurred layer is rasterised for those few fast frames. |
+| `ScrollPosition(idType:)`, `ScrollPosition(edge:)`, `scrollTo(id:)`, `scrollTo(x:)`, `View.scrollPosition(_:)` | 18 | /documentation/swiftui/scrollposition | Library pager, the pill's overflowing row | The pill drag puts the pager at an offset; taps travel by id inside `withAnimation` (TRAVEL spring). |
+| `View.onScrollPhaseChange(_:)` (`.interacting`, `.idle`) | 18 | /documentation/swiftui/view/onscrollphasechange(_:) | `scrollMotionBlur`, Library pager | Idle drops the blur to 0 and ends a tap's travel. |
+| `Font.Width.init(_:)` (custom width value) | 16 | /documentation/swiftui/font/width | `PillLabelFaces` | Widths 0 … 0.1 for Android's wdth 100 … 112 (SF expanded ≈ 0.2). `Font.Weight` has no custom value, so weights step bold → heavy. |
+| `UIFont.systemFont(ofSize:weight:width:)` with `UIFont.Width(rawValue:)` | 16 | /documentation/uikit/uifont/systemfont(ofsize:weight:width:) | `PillLabelFaces.width` | Measures labels at the widest face once per title and size. |
+| `UISelectionFeedbackGenerator.selectionChanged()`, `UIImpactFeedbackGenerator.impactOccurred(intensity:)` | 10 / 13 | /documentation/uikit/uiselectionfeedbackgenerator | `PillHaptics` | Android SegmentTick / SegmentFrequentTick / Confirm. |
+| `CADisplayLink.preferredFrameRateRange` | 15 | /documentation/quartzcore/cadisplaylink/preferredframeraterange | `DisplayLinkTicker` (pill, row entrance) | 80-120 Hz, running only while something moves. |
