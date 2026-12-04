@@ -16,9 +16,9 @@ import XCTest
 ///   (891 × 300 pt). Attached as `coverflow-<portrait|landscape>-<offset>`; CI exports them to the `renders-<sha>`
 ///   artifact.
 ///
-/// Rendering: `ImageRenderer` first; if its picture shows no perspective at all (a renderer that flattens projections
-/// would draw both edges the same height), the same view is drawn by a window (`drawHierarchy`), which goes through
-/// Core Animation as the screen does.
+/// Rendering: `ImageRenderer` first; if its picture shows no perspective at all (CI's first run: it drew turned covers
+/// not at all), the same view is drawn by a window (`drawHierarchy`), which goes through Core Animation as the screen
+/// does. The carousel renders always use the window, and check that the turned neighbours are there.
 @MainActor
 final class CoverFlowFacingTests: XCTestCase {
     // MARK: Facing
@@ -65,12 +65,20 @@ final class CoverFlowFacingTests: XCTestCase {
         .frame(width: 600, height: 400)
         .environment(\.colorScheme, .dark)
 
-        var bitmap = try XCTUnwrap(Bitmap(Self.renderWithImageRenderer(view, scale: 1)))
-        var heights = bitmap.edgeHeights()
+        var image = Self.renderWithImageRenderer(view, scale: 1)
+        var heights = try XCTUnwrap(Bitmap(image)).edgeHeights()
+        var path = "ImageRenderer"
         if d != 0 && heights.0 == heights.1 {
             // No perspective at all: draw it the way the screen does.
-            bitmap = try XCTUnwrap(Bitmap(Self.renderInWindow(view, size: CGSize(width: 600, height: 400), scale: 1)))
-            heights = bitmap.edgeHeights()
+            image = Self.renderInWindow(view, size: CGSize(width: 600, height: 400), scale: 1)
+            heights = try XCTUnwrap(Bitmap(image)).edgeHeights()
+            path = "window"
+        }
+        if let image {
+            let attachment = XCTAttachment(image: UIImage(cgImage: image))
+            attachment.name = "coverflow-facing-d\(d)-\(path)-\(heights.0)x\(heights.1)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
         }
         return heights
     }
@@ -81,33 +89,27 @@ final class CoverFlowFacingTests: XCTestCase {
         let offsets: [(String, Double)] = [("0.00", 0), ("0.25", 0.25), ("0.50", 0.5), ("0.75", 0.75), ("1.00", 1)]
         let stages: [(String, CGSize, Bool)] = [("portrait", CGSize(width: 411, height: 320), false),
                                                  ("landscape", CGSize(width: 891, height: 300), true)]
-        // Does ImageRenderer draw the projection? (Checked on the facing cover; otherwise the window draws.)
-        let probe = try edgeHeightsWithImageRendererOnly(1)
-        let useWindow = probe.0 == probe.1
         for (stageName, size, landscape) in stages {
             for (offsetName, offset) in offsets {
                 let stage = CoverFlowRenderStage(position: 7 + offset, size: size, landscape: landscape)
-                let image = useWindow
-                    ? Self.renderInWindow(stage, size: size, scale: 2)
-                    : Self.renderWithImageRenderer(stage, scale: 2)
-                let rendered = try XCTUnwrap(image, "\(stageName) \(offsetName) did not render")
+                let rendered = try XCTUnwrap(Self.renderInWindow(stage, size: size, scale: 2),
+                                             "\(stageName) \(offsetName) did not render")
+                if offset == 0 {
+                    // The turned neighbours are drawn: the middle of each side cover is not background.
+                    let s = CoverFlowGeometry(area: size, landscape: landscape).size
+                    let bitmap = try XCTUnwrap(Bitmap(rendered))
+                    let y = Int(size.height * 0.46 * 2)
+                    for side in [-1.0, 1.0] {
+                        let x = Int((size.width / 2 + CGFloat(CoverFlowMath.offsetX(side)) * s) * 2)
+                        XCTAssertTrue(bitmap.isCover(x: x, y: y), "\(stageName): the cover at d \(side) was not drawn")
+                    }
+                }
                 let attachment = XCTAttachment(image: UIImage(cgImage: rendered, scale: 2, orientation: .up))
                 attachment.name = "coverflow-\(stageName)-\(offsetName)"
                 attachment.lifetime = .keepAlways
                 add(attachment)
             }
         }
-    }
-
-    private func edgeHeightsWithImageRendererOnly(_ d: Double) throws -> (Int, Int) {
-        var pose = CoverFlowPose(d: d, flat: false)
-        pose.offsetX = 0
-        let view = ZStack {
-            Color.black
-            Color.white.frame(width: 240, height: 240).coverFlowTransform(pose, size: 240, cardHeight: 240)
-        }
-        .frame(width: 600, height: 400)
-        return try XCTUnwrap(Bitmap(Self.renderWithImageRenderer(view, scale: 1))).edgeHeights()
     }
 
     // MARK: Rendering
@@ -163,6 +165,15 @@ private struct Bitmap {
         width = w
         height = h
         pixels = buffer
+    }
+
+    /// Not the stage's background (20, 18, 24) at (`x`, `y`), counted from the top.
+    func isCover(x: Int, y: Int) -> Bool {
+        guard (0..<width).contains(x), (0..<height).contains(y) else { return false }
+        // The buffer's first row is the picture's top.
+        let i = (y * width + x) * 4
+        let r = Int(pixels[i]), g = Int(pixels[i + 1]), b = Int(pixels[i + 2])
+        return abs(r - 20) + abs(g - 18) + abs(b - 24) > 40
     }
 
     /// Bright pixels in column `x`.

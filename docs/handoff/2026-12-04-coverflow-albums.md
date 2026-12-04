@@ -25,10 +25,11 @@ there still holds unless this note says otherwise.
 - The album in the middle is remembered for the process (`CoverFlowMemory.centreKey`): the full-screen view starts
   there, and the inline page snaps to where the full-screen view left off when the cover closes. First open: the
   playing album, else the first.
-- The carousel clips to its bounds. A finger on it holds Library's pager still (`CoverFlowPagerHold` →
-  `scrollDisabled` on the pager only, through a small modifier so Library's body does not re-run): a drag moves the
-  covers, not the tabs. The hold comes from a `GestureState`, so a cancelled touch releases it; the carousel then
-  settles what the touch moved. Swipes on the title, scrubber row or tab pill still change tabs.
+- The carousel clips to its bounds. A drag on it moves the covers, not the tabs: the carousel's exclusive `.gesture`
+  (a `DragGesture` from touch down) wins over the paging scroll view's pan (checked by a UI test: the pager must not
+  move, the title must change). A first try that also switched the pager's `scrollDisabled` on at touch down cancelled
+  the carousel's own drag; it is gone. A `GestureState` notices a touch the system cancelled (which `onEnded` never
+  hears about) and settles what it moved. Swipes on the title, scrubber row or tab pill still change tabs.
 
 ## Layout (pt)
 

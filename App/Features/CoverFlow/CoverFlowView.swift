@@ -46,6 +46,8 @@ struct CoverFlowView: View {
                 // Opened by turning the phone: turning it back closes it, like the iPod.
                 if openedByRotation && wasLandscape && !isLandscape { close() }
             }
+            // A container, so the id doesn't replace the carousel's and the buttons' own.
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("screen.coverFlow")
     }
 
@@ -58,11 +60,9 @@ struct CoverFlowView: View {
 struct CoverFlowAlbumsPage: View {
     /// Room under the Shuffle row (Android: nav bar + mini player + 12; here the bars' room is the safe area).
     let bottomPadding: CGFloat
-    /// A finger is on the carousel (Library holds its pager still meanwhile).
-    var onTouch: ((Bool) -> Void)?
 
     var body: some View {
-        CoverFlowAlbums(fullScreen: false, bottomPadding: bottomPadding, onExit: nil, onTouch: onTouch)
+        CoverFlowAlbums(fullScreen: false, bottomPadding: bottomPadding, onExit: nil)
     }
 }
 
@@ -71,7 +71,6 @@ private struct CoverFlowAlbums: View {
     let fullScreen: Bool
     let bottomPadding: CGFloat
     let onExit: (() -> Void)?
-    var onTouch: ((Bool) -> Void)?
 
     @Environment(AppEnvironment.self) private var env
     @Environment(LibraryStore.self) private var library
@@ -110,7 +109,7 @@ private struct CoverFlowAlbums: View {
                     }
                 } else {
                     CoverFlowCarousel(model: model, controller: controller, flip: flip, actions: actions,
-                                      geometry: geometry, reflections: reflections, onTouch: onTouch)
+                                      geometry: geometry, reflections: reflections)
                         .accessibilityIdentifier("coverFlow.carousel")
                 }
             }

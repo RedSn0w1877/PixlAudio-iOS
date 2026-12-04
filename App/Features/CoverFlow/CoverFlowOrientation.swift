@@ -83,20 +83,3 @@ extension View {
         modifier(CoverFlowRotationWatcher(isEligible: isEligible, open: open))
     }
 }
-
-/// A finger on the inline Cover Flow (Library > Albums): Library's pager stays still until it lifts, so a drag moves the
-/// covers and not the tabs (Android: the carousel consumes the drag after touch slop). Swipes on the title, the
-/// scrubber row or the tab pill still change tabs.
-@Observable
-final class CoverFlowPagerHold {
-    var held = false
-}
-
-/// Reads `CoverFlowPagerHold` here only, so a touch re-runs this modifier and not Library's body.
-struct CoverFlowPagerHoldModifier: ViewModifier {
-    let hold: CoverFlowPagerHold
-
-    func body(content: Content) -> some View {
-        content.scrollDisabled(hold.held)
-    }
-}

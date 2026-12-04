@@ -103,12 +103,10 @@ struct CoverFlowCarousel: View {
     let actions: CoverFlowActions
     let geometry: CoverFlowGeometry
     let reflections: Bool
-    /// A finger is on the carousel (true from touch down until it lifts or the touch is cancelled): inline, Library
-    /// holds its pager still meanwhile, so a drag moves the covers, not the tabs (Android: the carousel consumes after
-    /// touch slop).
-    var onTouch: ((Bool) -> Void)?
 
     @State private var drag = DragTracking()
+    /// A finger is on the carousel; resets by itself when the system cancels the touch (inline, Library's paging
+    /// scroll view may take it), which `onEnded` never hears about.
     @GestureState private var touching = false
 
     /// The touch in progress (Android's `awaitEachGesture` locals).
@@ -146,7 +144,6 @@ struct CoverFlowCarousel: View {
         .contentShape(Rectangle())
         .gesture(dragGesture, including: flip.isFlipped ? .subviews : .all)
         .onChange(of: touching) { _, isTouching in
-            onTouch?(isTouching)
             guard !isTouching else { return }
             // A touch the system cancelled never reaches `onEnded`: settle what it moved (after `onEnded`, had it run).
             Task { @MainActor in
@@ -166,7 +163,6 @@ struct CoverFlowCarousel: View {
         }
         .onAppear { controller.blurPointsPerCover = Double(geometry.size) * CoverFlowMath.firstOffset }
         .onChange(of: geometry) { _, g in controller.blurPointsPerCover = Double(g.size) * CoverFlowMath.firstOffset }
-        .onDisappear { if touching { onTouch?(false) } }
     }
 
     private var dragGesture: some Gesture {

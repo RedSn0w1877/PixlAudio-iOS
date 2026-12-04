@@ -41,8 +41,6 @@ struct LibraryView: View {
     @State private var pagerScroll = ScrollPosition(idType: LibraryTab.self)
     /// The pill ↔ pager shared state (library-motion).
     @State private var pagerLink = LibraryPagerLink()
-    /// A finger on the inline Cover Flow holds the pager still (a drag moves the covers, not the tabs).
-    @State private var pagerHold = CoverFlowPagerHold()
 
     private var prefs: LibraryPreferences { LibraryPreferences.shared(isUITest: env.launch.isUITest) }
     private var tab: LibraryTab { selectedTab ?? prefs.tabOrder.first ?? .songs }
@@ -247,7 +245,6 @@ struct LibraryView: View {
             }
         }
         .scrollMotionBlur(axis: .horizontal)
-        .modifier(CoverFlowPagerHoldModifier(hold: pagerHold))
         .onAppear { scrollPagerToTab(prefs) }
         .onChange(of: didApplyLaunchState) { _, _ in scrollPagerToTab(prefs) }
         .onChange(of: prefs.tabOrder) { _, order in
@@ -316,9 +313,9 @@ struct LibraryView: View {
         case .albums:
             if settings.library.isAlbumsCoverFlow {
                 // Cover Flow inline (Android PR #78): under the header and the tab pill; 12 pt above the tab bar and
-                // the mini player, whose room is this page's safe area.
-                let hold = pagerHold
-                CoverFlowAlbumsPage(bottomPadding: 12, onTouch: { touching in hold.held = touching })
+                // the mini player, whose room is this page's safe area. A drag on the carousel moves the covers, not
+                // the pager: its exclusive `.gesture` wins over the paging scroll view's pan.
+                CoverFlowAlbumsPage(bottomPadding: 12)
             } else {
                 LibraryAlbumsPage(albums: model.lists.albums, isListView: settings.library.isAlbumsListView,
                                   selection: albumSelection, emptyFilter: .all,
