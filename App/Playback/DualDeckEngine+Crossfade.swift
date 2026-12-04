@@ -26,6 +26,19 @@ struct FadeRun {
     let endMediaTime: Double
 }
 
+/// The countdown's final check, as it happened: the countdown wakes on the main actor, so on a busy device it can wake
+/// after the transition point, and the fade is then the time left rather than the planned length (Android's
+/// `fireDecision`). Kept so diagnostics and tests can tell a late wake from a wrong fade.
+nonisolated struct CrossfadeFire: Equatable, Sendable {
+    let planId: Int
+    let transitionPointMs: Int64
+    /// The outgoing item's position when the countdown fired.
+    let positionMs: Int64
+    let trackDurationMs: Int64
+    /// The fade it chose: `min(planned fade, time left)`.
+    let durationMs: Int
+}
+
 /// A hand-over whose incoming deck is scheduled on the host clock.
 struct ScheduledHandOver {
     let planId: Int
@@ -163,8 +176,10 @@ extension DualDeckEngine {
     /// The final check at the transition point, then the overlap.
     private func fire(_ plan: CrossfadePlan) async {
         guard let outgoing = activeItem, outgoing === plan.source else { return }
-        let decision = CrossfadeScheduler.fireDecision(trackDurationMs: Int64(outgoing.durationSeconds * 1000),
-                                                       positionMs: currentPositionMs(), fadeDurationMs: plan.fadeMs)
+        let trackDurationMs = Int64(outgoing.durationSeconds * 1000)
+        let positionMs = currentPositionMs()
+        let decision = CrossfadeScheduler.fireDecision(trackDurationMs: trackDurationMs, positionMs: positionMs,
+                                                       fadeDurationMs: plan.fadeMs)
         guard case .fire(let durationMs) = decision else {
             // Nothing left to fade: the item's end advances normally.
             cancelCrossfadePlan()
@@ -180,6 +195,8 @@ extension DualDeckEngine {
             cancelCrossfadePlan()
             return
         }
+        lastCrossfadeFire = CrossfadeFire(planId: plan.id, transitionPointMs: plan.transitionPointMs, positionMs: positionMs,
+                                          trackDurationMs: trackDurationMs, durationMs: durationMs)
         perform(plan, incoming: incoming, outgoing: outgoing, durationMs: durationMs)
     }
 

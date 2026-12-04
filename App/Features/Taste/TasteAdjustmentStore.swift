@@ -158,6 +158,12 @@ final class TasteAdjustmentStore {
         save()
     }
 
+    /// Waits until every write started so far is on disk (each write waits for the one before, so the last is enough).
+    /// Tests read the file back after this instead of polling for it.
+    func flush() async {
+        await lastSave?.value
+    }
+
     private func save() {
         guard let file, isLoaded else { return }
         let snapshot = list

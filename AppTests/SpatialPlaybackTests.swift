@@ -332,6 +332,16 @@ final class SpatialPlaybackTests: XCTestCase {
         let outgoing = try XCTUnwrap(first.tap.ramp.read(), "the song's own audio fades out")
         XCTAssertEqual(outgoing.duration, SpatialRenditionRules.switchFadeSeconds, accuracy: 0.001)
 
+        // `.switched` comes back as soon as the render is scheduled on the host clock, up to half a second ahead. Asked
+        // straight away, the way back read the render's position before that start had taken hold and then saw it go
+        // back (sometimes past the 0.25 s that counts as a seek): `.abortedBySeek` now and then. Wait until the render
+        // really plays and the fade is over, as a listener's tap would.
+        let swapped = await waitUntil(timeout: 5) {
+            !engine.isTransitionRunning && second.tap.hasProcessed.load(ordering: .relaxed)
+                && engine.activeItem === second
+        }
+        XCTAssertTrue(swapped, "the render plays and the fade has ended")
+
         let back = await engine.switchCurrentRendition(to: .ownAudio, placement: nil, minimumSecondsLeft: 0,
                                                        requireAligned: false)
         XCTAssertEqual(back, .switched)

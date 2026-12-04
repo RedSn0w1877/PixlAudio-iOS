@@ -45,8 +45,10 @@ final class TasteAdjustmentStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: file) }
         let first = TasteAdjustmentStore(file: file)
         _ = await first.apply([change(.block, .artist, "Hollow Pines")])
-        // The write is off the main thread: wait for it.
-        for _ in 0..<50 where !FileManager.default.fileExists(atPath: file.path) { try? await Task.sleep(for: .milliseconds(40)) }
+        // The write is off the main thread, at utility priority: wait for that write itself (a 2 s poll for the file ran
+        // out now and then on a busy runner).
+        await first.flush()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
         let second = TasteAdjustmentStore(file: file)
         await second.ensureLoaded()
         XCTAssertEqual(second.items.map(\.label), ["Hollow Pines"])

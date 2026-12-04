@@ -105,6 +105,8 @@ actor ArtworkPipeline {
     /// Loads that actually ran (not cancelled while waiting for a slot). Tests assert a burst of cancelled requests
     /// runs a few of them, not all.
     private(set) var decodesRun = 0
+    /// Jobs cancelled because their last waiter left. Tests wait for this to know every cancellation has landed.
+    private(set) var jobsCancelled = 0
     private let diskDirectory: URL?
 
     init(diskDirectory: URL? = ArtworkPipeline.defaultDiskDirectory()) {
@@ -269,6 +271,7 @@ actor ArtworkPipeline {
         guard let job = inFlight[key], job.id == jobID, job.waiters.remove(waiter) != nil, job.waiters.isEmpty else { return }
         job.task?.cancel()
         inFlight[key] = nil
+        jobsCancelled += 1
     }
 
     /// Decodes a cover at the size a screen is about to show it (e.g. the album header before its push).

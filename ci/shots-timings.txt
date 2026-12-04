@@ -1,0 +1,19 @@
+# Seconds per UI test, by class, for splitting a full screenshot run into shards (ci/ui-test-args.sh).
+# Measured on main, run 47240287432 (2026-12-04, passing tests only). A class missing here counts 30 s per test.
+# Only the balance between shards depends on these numbers: every class runs in exactly one shard either way.
+AIScreenshotTests 32
+ActiveJobsScreenshotTests 47
+BackupOnboardingScreenshotTests 21
+CloudStudioScreenshotTests 60
+FeaturesScreenshotTests 30
+GlassAccessibilityTests 31
+HiddenTabsTests 51
+HomeStatsScreenshotTests 30
+LibraryScreenshotTests 22
+LyricsScreenshotTests 30
+LyricsSingStatesTests 25
+LyricsSyncEntryTests 73
+LyricsSyncScreenshotTests 26
+PlayerScreenshotTests 26
+ScreenshotTests 24
+SettingsScreenshotTests 46

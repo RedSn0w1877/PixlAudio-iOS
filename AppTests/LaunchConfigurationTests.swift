@@ -140,15 +140,17 @@ final class StoreTests: XCTestCase {
         let songs = DemoLibrary.songs
         store.play(songs, startIndex: songs.count - 1)
         XCTAssertEqual(store.current, songs.last)
-        try await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertTrue(store.isPlaying)
+        // The store hears the engine through its event stream, a hop later: wait for the state itself (a fixed 50 ms
+        // sleep was too short on a busy runner now and then).
+        let playing = await waitUntil(timeout: 5) { store.isPlaying }
+        XCTAssertTrue(playing)
         store.setRepeatMode(.all)
         store.skipToNext()
-        try await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertEqual(store.current, songs.first)
+        let wrapped = await waitUntil(timeout: 5) { store.current == songs.first }
+        XCTAssertTrue(wrapped, "repeat all wraps to the first song")
         store.togglePlayPause()
-        try await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertFalse(store.isPlaying)
+        let paused = await waitUntil(timeout: 5) { !store.isPlaying }
+        XCTAssertTrue(paused)
         XCTAssertLessThanOrEqual(store.positionMs(), store.durationMs())
     }
 
