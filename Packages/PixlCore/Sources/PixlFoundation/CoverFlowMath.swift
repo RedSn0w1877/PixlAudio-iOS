@@ -1,43 +1,51 @@
 // Cover Flow (owner item 5, "iPod style carousel / shuffling screen"), the pure part. A port of Android's
-// `presentation/screens/coverflow/CoverFlowMath.kt` (branch cover-flow), every constant unchanged.
+// `presentation/screens/coverflow/CoverFlowMath.kt` (PR #78, coverflow-albums), every constant unchanged.
 //
 // Positions are fractional cover indexes: 0 = the first cover centred, 2.5 = halfway between the third and the fourth.
 // Every cover is drawn from d = index - position alone, so the carousel needs one number of state and no view update
-// per frame beyond the layers that read it. Sizes are fractions of the cover size S, so the same numbers serve portrait
-// and landscape. Tested by `CoverFlowMathTests` (Android's `CoverFlowMathTest`, test for test).
+// per frame beyond the layers that read it. Sizes are fractions of the cover size S, so the same numbers serve the
+// inline Albums page and the full-screen landscape view. Tested by `CoverFlowMathTests` (Android's `CoverFlowMathTest`,
+// test for test).
 //
-// Sign convention: d > 0 is right of centre, and `rotationY(d) > 0` for it. On Android (Compose `rotationY`) a positive
-// angle brings a layer's RIGHT edge towards the viewer, so a right-hand cover faces the centre (its inner, left edge
-// recedes), as on the iPod. SwiftUI's `rotation3DEffect` about +y turns the other way round: the app negates the angle.
+// The iPod motion (owner, 2026-12-04: "when it comes it should turn towards the middle, then move itself, hide itself,
+// making a stack to the left"): covers waiting on the right sit in a tight stack, each turned so its face points at
+// the middle; a cover only turns flat (and comes forward) within the last slot of travel before the centre, then turns
+// the other way and tucks into a tight left stack, mostly hidden behind its neighbours. The centre gap is wide, the
+// stacks are tight, the covers nearer the centre are drawn in front.
+//
+// Sign convention: d > 0 is right of centre. `rotationY` keeps Android's (Compose / RenderNode) sign: a positive angle
+// pushes a layer's RIGHT edge away from the viewer. A right-hand cover faces the middle when its inner (left) edge
+// recedes, so it gets a negative angle: `rotationY` returns -sign(d) x angle. Core Animation's positive turn about +y
+// also sends the right edge away, so the app uses the angle as it is (checked on rendered pixels by the app's
+// `CoverFlowFacingTests`, as Android's `CoverFlowFacingTest` does).
 
 import Foundation
 
 public enum CoverFlowMath {
     // MARK: Geometry (fractions of the cover size S)
 
-    /// Side covers turn this far about Y (degrees).
-    public static let sideAngle = 65.0
-    /// The first neighbour's centre sits this far from the middle (× S).
-    public static let firstOffset = 0.70
-    /// Every further cover in a stack sits this much further out (× S).
-    public static let stackStep = 0.24
-    /// Neighbours recede to this scale …
+    /// Side covers turn this far about Y (degrees), their faces towards the middle.
+    public static let sideAngle = 66.0
+    /// The first neighbour's centre sits this far from the middle (× S): the wide centre gap.
+    public static let firstOffset = 0.80
+    /// Every further cover in a stack sits this much further out (× S): the tight stack (22-30 % of a cover).
+    public static let stackStep = 0.22
+    /// Side covers sit back at this scale (all of a stack at the same depth, like the iPod).
     public static let sideScale = 0.84
-    /// … and each further one a little more.
-    public static let stackScaleStep = 0.015
+    /// Camera distance of the 3D layers in cover sizes (× S): close enough that a turned cover reads as a trapezoid
+    /// (its near edge taller), far enough that the near edge of a stack does not loom.
+    public static let cameraCovers = 2.6
     /// Covers fade out between these distances from the centre.
-    public static let fadeStart = 3.5
-    public static let fadeEnd = 4.5
-    /// Covers built each side of the centre (2 × 4 + 1 = 9 at once).
-    public static let window = 4
+    public static let fadeStart = 4.5
+    public static let fadeEnd = 5.5
+    /// Covers built each side of the centre (2 × 5 + 1 = 11 at once).
+    public static let window = 5
     /// Reflection under a cover: its height (× S), its gap (× S) and its top alpha.
     public static let reflectionHeight = 0.30
     public static let reflectionGap = 0.02
     public static let reflectionAlpha = 0.32
     /// Cover corner radius (× S).
     public static let corner = 0.07
-    /// Camera distance of the 3D layers, in points (Android: 14 × density px).
-    public static let cameraDistance = 14.0
     /// Reduce Motion: flat covers side by side, one every `flatStep` × S, neighbours at `flatSideScale`.
     public static let flatStep = 0.92
     public static let flatSideScale = 0.80
@@ -103,38 +111,49 @@ public enum CoverFlowMath {
     /// Kotlin's `roundToInt` (half up).
     @inline(__always) static func roundHalfUp(_ x: Double) -> Int { Int((x + 0.5).rounded(.down)) }
 
-    /// Ease-out on the first step, so a cover turns quickly as it leaves the centre.
-    @inline(__always) static func turn(_ t: Double) -> Double {
-        let c = clamp01(t)
-        return c * (2 - c)
+    /// How far a cover `a` = |d| covers from the middle has turned and sat back (0 flat, 1 a stack cover): smoothstep
+    /// over the last slot, so it turns only on its final approach and eases in and out of both ends.
+    public static func turn(_ a: Double) -> Double {
+        let c = clamp01(a)
+        return c * c * (3 - 2 * c)
     }
 
-    /// Rotation about Y (degrees, Android's sign) of a cover `d` covers from the centre.
+    /// Rotation about Y (degrees, Android's sign: positive pushes the right edge away) of a cover `d` covers from the
+    /// centre: its face towards the middle.
     public static func rotationY(_ d: Double, flat: Bool = false) -> Double {
         if flat { return 0 }
-        return sideAngle * turn(abs(d)) * sgn(d)
+        return -sideAngle * turn(abs(d)) * sgn(d)
     }
 
-    /// Horizontal offset of a cover's centre from the middle, in units of S.
+    /// Horizontal offset of a cover's centre from the middle, in units of S: linear across the wide centre gap (so a
+    /// cover glides through it at an even pace), then `stackStep` per cover in the stacks.
     public static func offsetX(_ d: Double, flat: Bool = false) -> Double {
         if flat { return d * flatStep }
         let a = abs(d)
-        let out = a <= 1 ? firstOffset * turn(a) : firstOffset + stackStep * (a - 1)
+        let out = a <= 1 ? firstOffset * a : firstOffset + stackStep * (a - 1)
         return out * sgn(d)
     }
 
-    /// Scale of a cover `d` covers from the centre.
+    /// Scale of a cover `d` covers from the centre (it comes forward as it turns flat).
     public static func scale(_ d: Double, flat: Bool = false) -> Double {
         let a = abs(d)
         if flat { return 1 - (1 - flatSideScale) * clamp01(a) }
-        return max(1 - (1 - sideScale) * turn(a) - stackScaleStep * max(a - 1, 0), 0.6)
+        return 1 - (1 - sideScale) * turn(a)
     }
 
     /// Opacity: 1 inside the window, fading to 0 at its edge.
     public static func alpha(_ d: Double) -> Double { clamp01(1 - (abs(d) - fadeStart) / (fadeEnd - fadeStart)) }
 
-    /// Draw order: the centre on top, then outwards.
-    public static func zIndex(_ index: Int, centre: Int) -> Double { -Double(abs(index - centre)) }
+    /// Draw order from d: the centre on top, and in each stack the covers nearer the centre in front (so every stack
+    /// cover hides most of the one behind it). Continuous, so a cover passing the middle swaps over smoothly.
+    public static func zIndex(_ d: Double) -> Double { -abs(d) }
+
+    /// Android's layer camera distance for a cover of `sizePx` (Compose's `cameraDistance` is in 72-per-inch units).
+    public static func cameraDistance(_ sizePx: Double) -> Double { cameraCovers * sizePx / 72 }
+
+    /// The same camera on iOS: its distance from the layer in points (`m34 = -1 / perspectiveDistance`), 2.6 S, so the
+    /// perspective is the same at every cover size.
+    public static func perspectiveDistance(_ size: Double) -> Double { cameraCovers * size }
 
     /// The cover nearest the centre at `position`.
     public static func centreIndex(_ position: Double, count: Int) -> Int {
