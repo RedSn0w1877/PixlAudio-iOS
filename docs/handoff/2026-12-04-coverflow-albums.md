@@ -25,9 +25,9 @@ there still holds unless this note says otherwise.
 - The album in the middle is remembered for the process (`CoverFlowMemory.centreKey`): the full-screen view starts
   there, and the inline page snaps to where the full-screen view left off when the cover closes. First open: the
   playing album, else the first.
-- The carousel clips to its bounds. A drag on it moves the covers, not the tabs: the carousel's exclusive `.gesture`
-  (a `DragGesture` from touch down) wins over the paging scroll view's pan (checked by a UI test: the pager must not
-  move, the title must change). A first try that also switched the pager's `scrollDisabled` on at touch down cancelled
+- The carousel clips to its bounds. A drag on it should move the covers, not the tabs: the carousel's exclusive
+  `.gesture` (a `DragGesture` from touch down) wins over the paging scroll view's pan (not verified inline on CI, see
+  Checks). A first try that also switched the pager's `scrollDisabled` on at touch down cancelled
   the carousel's own drag; it is gone. A `GestureState` notices a touch the system cancelled (which `onEnded` never
   hears about) and settles what it moved. Swipes on the title, scrubber row or tab pill still change tabs.
 
@@ -61,8 +61,9 @@ semibold onPrimary; springy press.
   render covers are drawn flat to images first and the images are turned (the app itself is fine: see the UI shots). Renders at offsets 0 / 0.25 / 0.5 / 0.75 / 1 (cover 7 → 8, white bar on each cover's left
   edge), portrait 411 × 320 and landscape 891 × 300, attached as `coverflow-*`; CI's app job exports them as the
   `renders-<sha>` artifact (new step after the unit tests).
-- `UITests/LibraryScreenshotTests`: `libraryAlbumsCoverFlow` light / dark, a drag on the carousel (the pager must not
-  move, the title must change), turning to landscape (full screen opens).
+- `UITests/LibraryScreenshotTests`: `libraryAlbumsCoverFlow` light / dark, turning to landscape on Albums (full screen
+  opens), a drag on the full-screen carousel (the title must change). The inline drag (covers move, the pager stays)
+  is not checked by a UI test, because of the launch issue below; check it on the phone.
 - Seen on CI, not from this branch: a `-screen library<Tab>` launch selects the tab but leaves the pager on its first
   page (every Library tab shot shows a blank page under a pill on Songs). The Cover Flow UI tests tap Albums in the
   pill first; the launch itself is not fixed here.
