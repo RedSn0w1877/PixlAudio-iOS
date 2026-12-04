@@ -40,6 +40,9 @@ env:
   XCODEGEN_VERSION: '2.46.0'
   XCODEGEN_SHA256: '4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806'
   SIM_IOS_MAJOR: '27'
+  # A full screenshot run (main, [shots], or a manual run without shots_only) is split into this many shards: the app
+  # job runs shard 1 after its unit tests, the shots job's matrix the others (keep its `shard` list at 2..N).
+  SHOTS_SHARDS: '4'
 
 # Runner time matters: only 5 macOS jobs run at once across everyone, so a push should hold as few macOS runners
 # for as short a time as possible (measurements: the ci-speed branch, runs 36899362105 → 36939967573).
@@ -106,6 +109,12 @@ jobs:
         contains(github.event.head_commit.message, '[shots]') ||
         contains(github.event.head_commit.message, '[shots:') ||
         (github.event_name == 'workflow_dispatch' && inputs.shots) }}
+      # Every UI test class (no [shots:...] filter, or main, which ignores it): this job takes shard 1 of
+      # SHOTS_SHARDS, the shots job the rest. Spelled out again on the shots and shots-merge jobs.
+      FULL_SHOTS: >-
+        ${{ github.ref == 'refs/heads/main' ||
+        (contains(github.event.head_commit.message, '[shots]') && !contains(github.event.head_commit.message, '[shots:')) ||
+        (github.event_name == 'workflow_dispatch' && inputs.shots && inputs.shots_only == '') }}
     steps:
       - uses: actions/checkout@v5
       - name: Check forbidden patterns
@@ -167,22 +176,23 @@ jobs:
         id: prepare
         if: ${{ !cancelled() && env.RUN_SHOTS == 'true' && steps.boot.outcome == 'success' }}
         run: bash ci/sim.sh prepare-shots
-      # A full run (main) costs ~20 s per UI test, ~13 s of it launching the app (automation session + idle wait):
-      # 202 tests took 55 min (run 36941876010); 276 tests took 100 min (run 37679882164, 2026-10-07: 93 min of
-      # passes plus 12 retried failures), which hit the old 100-minute limit just as the tests finished, so nothing
-      # was exported. 160 min leaves ~60 % headroom for the batch's new classes and for retries; branch runs
-      # ([shots:Class,...]) take a few minutes and are unaffected. Raise this limit, and the job's, as classes are
-      # added (per-class times: grep "Test Case .* passed" in build/shots.log of a main run).
+      # A full run costs ~20-50 s per UI test, ~13 s of it launching the app (automation session + idle wait). Run
+      # serially it outgrew every limit: 276 tests took 100 min (run 37679882164, 2026-10-07); by 2026-12-04 the
+      # ~430 tests needed ~225 min, and run 47240287432 hit this step's 160 minutes with a third of the classes
+      # still to go (no hang: 295 test runs, 27 of them retries of 9 tests failing on main). So a full run is split
+      # into SHOTS_SHARDS shards of ~55 min (ci/ui-test-args.sh, weights in ci/shots-timings.txt): this step runs
+      # shard 1, the shots job the others. Branch runs ([shots:Class,...]) run their classes here, unsharded.
       - name: Screenshot tests
         if: ${{ !cancelled() && env.RUN_SHOTS == 'true' && steps.prepare.outcome == 'success' }}
         timeout-minutes: 160
         env:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
           SHOTS_ONLY_INPUT: ${{ inputs.shots_only }}
+          SHOTS_SHARD: ${{ env.FULL_SHOTS == 'true' && format('1/{0}', env.SHOTS_SHARDS) || '' }}
         run: |
           set -o pipefail
-          # Which UI tests run: ci/ui-test-args.sh ([shots:A,B] or shots_only on branches; main runs every class;
-          # opt-in classes such as TransitionPerformanceTests only when named).
+          # Which UI tests run: ci/ui-test-args.sh ([shots:A,B] or shots_only on branches; main runs every class,
+          # sharded; opt-in classes such as TransitionPerformanceTests only when named).
           SELECTION=()
           while IFS= read -r arg; do SELECTION+=("$arg"); done < <(bash ci/ui-test-args.sh)
           xcodebuild test-without-building \
@@ -298,11 +308,12 @@ jobs:
         run: |
           cat build/build.log build/test.log build/shots.log > build/all.log 2>/dev/null || true
           bash ci/xcerrors.sh build/all.log build/UnitTests.xcresult build/Shots.xcresult
+      # A full run uploads its shard as shots-<sha>-shard1; shots-merge joins every shard into shots-<sha>.
       - name: Upload screenshots
         if: ${{ always() && env.RUN_SHOTS == 'true' }}
         uses: actions/upload-artifact@v4
         with:
-          name: shots-${{ github.sha }}
+          name: shots-${{ github.sha }}${{ env.FULL_SHOTS == 'true' && '-shard1' || '' }}
           path: |
             build/shots
             build/record
@@ -329,6 +340,129 @@ jobs:
             build/shots.log
           retention-days: 7
           if-no-files-found: ignore
+
+  shots:
+    # Shards 2..SHOTS_SHARDS of a full screenshot run, next to the app job (which runs shard 1 after its unit tests).
+    # Each builds for testing and boots its own simulator; with no unit tests to run through the first boot's
+    # rendering storm, it waits for that to settle (ci/sim.sh settle) before the screenshots.
+    name: shots (UI screenshots, shard ${{ matrix.shard }}, Xcode 27)
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      (contains(github.event.head_commit.message, '[shots]') && !contains(github.event.head_commit.message, '[shots:')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.shots && inputs.shots_only == '')
+    runs-on: xcode-27
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check forbidden patterns
+        run: bash ci/check-forbidden.sh
+      - name: Built-in cloud keys
+        env:
+          CLOUD_DEFAULTS_KEY: ${{ secrets.CLOUD_DEFAULTS_KEY }}
+        run: bash ci/write-cloud-defaults-key.sh
+      - name: Built-in Claude key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: bash ci/write-anthropic-key.sh
+      - name: Build identity
+        run: bash ci/write-build-identity.sh
+      - name: Tune the runner
+        run: bash ci/tune-runner.sh
+      - name: Select Xcode
+        run: bash ci/select-xcode.sh "$XCODE_VERSION"
+      - name: Pick simulator
+        run: bash ci/pick-sim.sh "$SIM_IOS_MAJOR"
+      - name: Install XcodeGen
+        run: bash ci/install-xcodegen.sh "$XCODEGEN_VERSION"
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build for testing
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild build-for-testing \
+            -project PixlAudio.xcodeproj -scheme PixlAudio \
+            -destination "id=$SIM_UDID" \
+            -derivedDataPath build/DerivedData \
+            2>&1 | bash ci/timestamp.sh | tee build/build.log | cut -c14- | xcbeautify --quieter
+      - name: Boot the simulator
+        timeout-minutes: 15
+        run: bash ci/sim.sh boot
+      - name: Let the simulator settle
+        timeout-minutes: 17
+        run: bash ci/sim.sh settle
+      - name: Prepare the simulator for screenshots
+        run: bash ci/sim.sh prepare-shots
+      - name: Screenshot tests
+        timeout-minutes: 120
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          SHOTS_ONLY_INPUT: ${{ inputs.shots_only }}
+          SHOTS_SHARD: ${{ matrix.shard }}/${{ env.SHOTS_SHARDS }}
+        run: |
+          set -o pipefail
+          SELECTION=()
+          while IFS= read -r arg; do SELECTION+=("$arg"); done < <(bash ci/ui-test-args.sh)
+          xcodebuild test-without-building \
+            -project PixlAudio.xcodeproj -scheme PixlAudio \
+            -destination "id=$SIM_UDID" \
+            -derivedDataPath build/DerivedData \
+            "${SELECTION[@]}" \
+            -retry-tests-on-failure -test-iterations 3 \
+            -collect-test-diagnostics never \
+            -resultBundlePath build/Shots.xcresult \
+            2>&1 | bash ci/timestamp.sh | tee build/shots.log | cut -c14- | xcbeautify --quieter
+          bash ci/check-ui-tests-ran.sh build/shots.log
+      - name: Export screenshots
+        if: always()
+        run: |
+          if [ -d build/Shots.xcresult ]; then bash ci/export-shots.sh build/Shots.xcresult build/shots; fi
+      - name: Summarise errors
+        if: failure()
+        run: |
+          cat build/build.log build/shots.log > build/all.log 2>/dev/null || true
+          bash ci/xcerrors.sh build/all.log build/Shots.xcresult
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ github.sha }}-shard${{ matrix.shard }}
+          path: build/shots
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Upload screenshot result bundle
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-xcresult-${{ github.sha }}-shard${{ matrix.shard }}
+          path: |
+            build/Shots.xcresult
+            build/shots.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  shots-merge:
+    # One shots-<sha> artifact with every shard's screenshots, as before the split (gh run download -n shots-<sha>).
+    name: shots (merge the shards)
+    needs: [app, shots]
+    if: >-
+      always() && (github.ref == 'refs/heads/main' ||
+      (contains(github.event.head_commit.message, '[shots]') && !contains(github.event.head_commit.message, '[shots:')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.shots && inputs.shots_only == ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          name: shots-${{ github.sha }}
+          pattern: shots-${{ github.sha }}-shard*
+          delete-merged: true
+          retention-days: 14
 
   ipa:
     name: ipa (unsigned archive)
