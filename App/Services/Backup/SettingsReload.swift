@@ -37,6 +37,7 @@ extension AppearanceSettings {
         sync(\.showScrollbar, self, f)
         sync(\.disableBlurAllOver, self, f)
         sync(\.carouselStyle, self, f)
+        sync(\.animatedCoversMode, self, f)
         sync(\.navBarStyle, self, f)
         sync(\.navBarCompactMode, self, f)
         sync(\.collagePattern, self, f)

@@ -18,6 +18,8 @@ nonisolated enum PreferenceKeys {
     static let showScrollbar = "show_scrollbar"
     static let carouselStyle = "carousel_style"
     static let playerAmbientStyle = "player_ambient_style"
+    /// Animated covers in the full player: `always` / `wifi_only` (default) / `off` (Android `live-canvas`).
+    static let animatedCoversMode = "animated_covers_mode"
     static let albumArtQuality = "album_art_quality"
     static let albumArtCacheLimitMb = "album_art_cache_limit_mb"
     static let collagePattern = "collage_pattern"
@@ -325,6 +327,10 @@ final class AppearanceSettings {
     }
     /// Android `CarouselStyle` (`no_peek` default, `one_peek`, `two_peek`).
     var carouselStyle: String { didSet { defaults.set(carouselStyle, forKey: PreferenceKeys.carouselStyle) } }
+    /// Settings › Appearance › Now playing › Animated covers (Android `AnimatedCoversMode`, `wifi_only` by default).
+    var animatedCoversMode: AnimatedCoversMode {
+        didSet { defaults.set(animatedCoversMode.storageKey, forKey: PreferenceKeys.animatedCoversMode) }
+    }
     /// Android `NavBarStyle` (`default`, `full_width`).
     var navBarStyle: String { didSet { defaults.set(navBarStyle, forKey: PreferenceKeys.navBarStyle) } }
     var navBarCompactMode: Bool { didSet { defaults.set(navBarCompactMode, forKey: PreferenceKeys.navBarCompactMode) } }
@@ -350,6 +356,7 @@ final class AppearanceSettings {
         self.defaults = defaults
         disableBlurAllOver = defaults.bool(PreferenceKeys.disableBlurAllOver, default: false)
         carouselStyle = defaults.string(PreferenceKeys.carouselStyle, default: "no_peek")
+        animatedCoversMode = AnimatedCoversMode.fromStorageKey(defaults.string(forKey: PreferenceKeys.animatedCoversMode))
         navBarStyle = defaults.string(PreferenceKeys.navBarStyle, default: "default")
         navBarCompactMode = defaults.bool(PreferenceKeys.navBarCompactMode, default: false)
         collagePattern = defaults.string(PreferenceKeys.collagePattern, default: "cosmic_swirl")
