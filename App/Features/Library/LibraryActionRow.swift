@@ -6,7 +6,9 @@ import SwiftUI
 /// 16 pt gutter. On the left the sort as a text button (40 pt, 20 pt corners, 8 / 12 pt padding, 20 dp sort icon,
 /// 6 pt gap, the current sort's name 14/20 medium) that opens Sort by as a small system menu; on the right a connected
 /// group of 44 × 40 pt buttons (20 / 6 pt corners, 2 pt apart): Locate (when the current song is off screen),
-/// Instrumental-only (Songs), List | Grid (Albums). Each group button is tinted glass; the selected one is `primary`.
+/// Instrumental-only (Songs), List | Grid | Cover Flow (Albums; Android PR #78). Each group button is tinted glass; the
+/// selected one is `primary`. While Albums shows Cover Flow there is no sort (it is always A to Z, its scrubber's
+/// letters).
 struct LibraryToolsRow: View {
     let tab: LibraryTab
     let showsLocate: Bool
@@ -19,12 +21,21 @@ struct LibraryToolsRow: View {
     @Environment(\.appTheme) private var theme
     @Environment(SettingsStore.self) private var settings
 
-    private enum Kind: Hashable { case locate, instrumental, list, grid }
+    private enum Kind: Hashable { case locate, instrumental, list, grid, coverFlow }
+
+    /// Albums in Cover Flow: the third view wins over list / grid while on.
+    private var isCoverFlow: Bool { tab == .albums && settings.library.isAlbumsCoverFlow }
 
     var body: some View {
         HStack(spacing: 0) {
-            sortButton
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if isCoverFlow {
+                    Color.clear.frame(height: 40)
+                } else {
+                    sortButton
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             let kinds = buttonKinds
             if !kinds.isEmpty {
                 Spacer().frame(width: 8)
@@ -47,7 +58,7 @@ struct LibraryToolsRow: View {
         var kinds: [Kind] = []
         if showsLocate { kinds.append(.locate) }
         if tab == .songs { kinds.append(.instrumental) }
-        if tab == .albums { kinds += [.list, .grid] }
+        if tab == .albums { kinds += [.list, .grid, .coverFlow] }
         return kinds
     }
 
@@ -79,19 +90,22 @@ struct LibraryToolsRow: View {
 
     private func groupButton(_ kind: Kind, position: GroupPosition) -> some View {
         let isListView = settings.library.isAlbumsListView
+        let isCoverFlow = self.isCoverFlow
         let selected: Bool = switch kind {
         case .locate: false
         case .instrumental: isInstrumentalizedOnly
-        case .list: isListView
-        case .grid: !isListView
+        case .list: isListView && !isCoverFlow
+        case .grid: !isListView && !isCoverFlow
+        case .coverFlow: isCoverFlow
         }
         return RedesignGroupButton(position: position, isSelected: selected, height: 40, inner: 6,
                                    horizontalPadding: 0, action: {
             switch kind {
             case .locate: onLocate()
             case .instrumental: onInstrumentalFilter()
-            case .list: withAnimation(PixlMotion.state) { settings.library.isAlbumsListView = true }
-            case .grid: withAnimation(PixlMotion.state) { settings.library.isAlbumsListView = false }
+            case .list: withAnimation(PixlMotion.state) { settings.library.setAlbumsListView(true) }
+            case .grid: withAnimation(PixlMotion.state) { settings.library.setAlbumsListView(false) }
+            case .coverFlow: withAnimation(PixlMotion.state) { settings.library.isAlbumsCoverFlow = true }
             }
         }) { tint in
             Image(systemName: symbol(kind))
@@ -109,6 +123,7 @@ struct LibraryToolsRow: View {
         case .instrumental: "mic.slash"
         case .list: "list.bullet"
         case .grid: "square.grid.2x2"
+        case .coverFlow: "rectangle.stack"
         }
     }
 
@@ -118,6 +133,7 @@ struct LibraryToolsRow: View {
         case .instrumental: isInstrumentalizedOnly ? "Showing instrumentals only" : "Show instrumentals only"
         case .list: "List view"
         case .grid: "Grid view"
+        case .coverFlow: LocalizedStringKey(CoverFlowStrings.viewMode)
         }
     }
 
@@ -127,6 +143,7 @@ struct LibraryToolsRow: View {
         case .instrumental: "library.instrumentalFilter"
         case .list: "library.view.list"
         case .grid: "library.view.grid"
+        case .coverFlow: "library.view.coverFlow"
         }
     }
 }

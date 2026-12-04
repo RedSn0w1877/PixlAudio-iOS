@@ -65,6 +65,8 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
 
     // Stage 7a: Library tabs, sheets and selection; playlist and genre detail states
     case libraryAlbums, libraryAlbumsList, libraryArtists, libraryPlaylists, libraryLiked
+    /// Library > Albums in Cover Flow mode (2026-12-04): the carousel inline under the tab pill.
+    case libraryAlbumsCoverFlow
     case librarySelection, librarySort, libraryReorderTabs, libraryMultiSelection, libraryCreatePlaylist
     case libraryAddToPlaylist, songOptionsInfo
     /// The creation sheet when the selected on-device model can't answer (its system switch is off).
@@ -123,7 +125,8 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
     case songTap
     /// Redesign batch 3: Endless Listening's introduction (a cover). The station itself plays in the normal player (2026-12-03).
     case endlessIntro
-    /// Cover Flow (2026-12-03): the carousel on the demo albums (a cover).
+    /// Cover Flow full screen (2026-12-03; since 2026-12-04 opened by turning the phone on Library > Albums): the
+    /// carousel on the demo albums (a cover).
     case coverFlow
     /// Ask Taizo with the scripted Claude (`DemoClaudeClient`, 2026-10-23): a streamed answer citing a page, then a
     /// 60-song playlist waiting for its Confirm tap.
@@ -177,7 +180,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
         case .home: return "screen.home"
         case .search, .searchResults: return "screen.search"
         case .library, .miniPlayer, .miniPlayerSpotifyConnect: return "screen.library"
-        case .libraryAlbums, .libraryAlbumsList, .libraryArtists, .libraryPlaylists, .libraryLiked,
+        case .libraryAlbums, .libraryAlbumsList, .libraryAlbumsCoverFlow, .libraryArtists, .libraryPlaylists, .libraryLiked,
              .librarySelection, .librarySort, .libraryReorderTabs, .libraryMultiSelection, .libraryCreatePlaylist,
              .libraryAddToPlaylist, .libraryCompactNav, .libraryCreatePlaylistOnDeviceOff:
             return "screen.library"
@@ -206,7 +209,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
              .nowPlayingSpotifyVolumeHUD, .lyricsSpotifyVolumeHUD:
             return nil
         case .equalizerSpotifyConnect: return .equalizer
-        case .libraryAlbums, .libraryAlbumsList, .libraryArtists, .libraryPlaylists, .libraryLiked,
+        case .libraryAlbums, .libraryAlbumsList, .libraryAlbumsCoverFlow, .libraryArtists, .libraryPlaylists, .libraryLiked,
              .librarySelection, .librarySort, .libraryReorderTabs, .libraryMultiSelection, .libraryCreatePlaylist,
              .libraryAddToPlaylist, .songOptionsInfo, .libraryCompactNav, .libraryCreatePlaylistOnDeviceOff:
             return nil
@@ -297,7 +300,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
         case .library, .miniPlayer, .miniPlayerAlone, .albumDetail, .artistDetail, .genreDetail, .playlistDetail,
              .playlistEditor, .miniPlayerSpotifyConnect:
             .library
-        case .libraryAlbums, .libraryAlbumsList, .libraryArtists, .libraryPlaylists, .libraryLiked,
+        case .libraryAlbums, .libraryAlbumsList, .libraryAlbumsCoverFlow, .libraryArtists, .libraryPlaylists, .libraryLiked,
              .librarySelection, .librarySort, .libraryReorderTabs, .libraryMultiSelection, .libraryCreatePlaylist,
              .libraryAddToPlaylist, .songOptionsInfo, .playlistEdit, .playlistAddSongs, .playlistOptions,
              .playlistReorder, .genreSort, .libraryCompactNav, .libraryCreatePlaylistOnDeviceOff, .genreQuickFill,

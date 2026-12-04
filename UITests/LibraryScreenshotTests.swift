@@ -16,7 +16,46 @@ final class LibraryScreenshotTests: XCTestCase {
     func testLibraryLikedDark() throws { try capture("libraryLiked", "dark", ready: "library.page.liked") }
     func testLibraryCompactNavLight() throws { try capture("libraryCompactNav", "light", ready: "library.page.albums") }
     func testLibraryCompactNavDark() throws { try capture("libraryCompactNav", "dark", ready: "library.page.albums") }
-    /// Cover Flow (2026-12-03): the carousel on the demo albums, and its middle cover flipped to the track list.
+    /// Cover Flow inline in Library > Albums (2026-12-04, Android PR #78): the third view of the tools row (List | Grid |
+    /// Cover Flow, no sort button), the carousel under the tab pill, the Shuffle pill beside the scrubber.
+    func testLibraryAlbumsCoverFlowLight() throws {
+        try capture("libraryAlbumsCoverFlow", "light", ready: "coverFlow.carousel")
+    }
+    func testLibraryAlbumsCoverFlowDark() throws {
+        try capture("libraryAlbumsCoverFlow", "dark", ready: "coverFlow.carousel")
+    }
+    /// A drag on the inline carousel moves the covers, not the Library tabs (the pager holds still under the finger).
+    func testLibraryAlbumsCoverFlowDragMovesTheCoversNotTheTabs() throws {
+        try capture("libraryAlbumsCoverFlow", "light", ready: "coverFlow.carousel", suffix: "-dragged") { app in
+            let carousel = app.descendants(matching: .any)["coverFlow.carousel"].firstMatch
+            let title = app.descendants(matching: .any)["coverFlow.title"].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 10), "the title under the carousel is missing")
+            Thread.sleep(forTimeInterval: 1.0)
+            let before = title.label
+            let left = carousel.frame.minX
+            let start = carousel.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.46))
+            let end = carousel.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.46))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertTrue(carousel.exists, "the carousel went away after a drag")
+            XCTAssertEqual(carousel.frame.minX, left, accuracy: 2, "the drag moved the Library pager, not the covers")
+            if !before.isEmpty {
+                XCTAssertNotEqual(title.label, before, "the drag did not move the covers")
+            }
+        }
+    }
+    /// Turning the phone on Library > Albums expands Cover Flow full screen; turning it back closes it.
+    func testLibraryAlbumsCoverFlowTurnsFullScreenInLandscape() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        try capture("libraryAlbumsCoverFlow", "dark", ready: "coverFlow.carousel", suffix: "-landscape") { app in
+            Thread.sleep(forTimeInterval: 1.0)
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertTrue(app.descendants(matching: .any)["screen.coverFlow"].firstMatch.waitForExistence(timeout: 10),
+                          "turning the phone on Albums did not open Cover Flow full screen")
+        }
+    }
+    /// Cover Flow full screen (2026-12-03): the carousel on the demo albums, and its middle cover flipped to the track
+    /// list.
     func testCoverFlowLight() throws { try capture("coverFlow", "light", ready: "coverFlow.carousel") }
     func testCoverFlowDark() throws { try capture("coverFlow", "dark", ready: "coverFlow.carousel") }
     func testCoverFlowFlippedLight() throws {

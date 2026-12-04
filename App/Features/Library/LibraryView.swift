@@ -8,9 +8,9 @@ import UIKit
 /// - a flat `surface` page; the header row ("Library" 36/44 bold, the tab's main action and Settings as 48 pt glass
 ///   squares) over one filter chip per tab plus the Edit chip (reorder sheet) — or, in compact navigation, the tab pill
 ///   over the pager dots;
-/// - the tools row (sort text button + menu, the connected Locate / Instrumental / List | Grid group — or the
-///   selection row) and the swipeable tab pages (Songs, Albums grid/list, Artists, Playlists, Liked); with no Spotify
-///   account linked and nothing in the library, a Connect Spotify state instead;
+/// - the tools row (sort text button + menu, the connected Locate / Instrumental / List | Grid | Cover Flow group — or
+///   the selection row) and the swipeable tab pages (Songs, Albums grid / list / Cover Flow, Artists, Playlists, Liked);
+///   with no Spotify account linked and nothing in the library, a Connect Spotify state instead;
 /// - long press multi-selection for songs, albums (max 6) and playlists, with the floating count pill and the
 ///   selection sheets; the sort menu, the reorder sheet and the playlist creation flow.
 struct LibraryView: View {
@@ -41,6 +41,8 @@ struct LibraryView: View {
     @State private var pagerScroll = ScrollPosition(idType: LibraryTab.self)
     /// The pill ↔ pager shared state (library-motion).
     @State private var pagerLink = LibraryPagerLink()
+    /// A finger on the inline Cover Flow holds the pager still (a drag moves the covers, not the tabs).
+    @State private var pagerHold = CoverFlowPagerHold()
 
     private var prefs: LibraryPreferences { LibraryPreferences.shared(isUITest: env.launch.isUITest) }
     private var tab: LibraryTab { selectedTab ?? prefs.tabOrder.first ?? .songs }
@@ -90,11 +92,13 @@ struct LibraryView: View {
             Text("Enter a name for the merged playlist. This will merge \(playlistSelection.count) selected playlists into one.")
         }
         .libraryToast()
-        // Cover Flow: turning the phone to landscape on Library opens it, like the iPod (Android: only on the turn
-        // itself, only on phones, and not under the open player).
+        // Cover Flow: turning the phone to landscape on Library > Albums expands it full screen, like the iPod (Android
+        // PR #78: only on the turn itself, only on phones, only on the Albums tab in any of its views, and not under
+        // the open player).
         .opensCoverFlowOnRotation(isEligible: {
             router.selection == .library && router.libraryPath.isEmpty && router.cover == nil && router.sheet == nil
-                && sheet == nil && !env.playerSheet.isExpanded && UIApplication.shared.applicationState == .active
+                && sheet == nil && tab == .albums && !env.playerSheet.isExpanded
+                && UIApplication.shared.applicationState == .active
         }, open: {
             router.present(AppCover.coverFlow(rotated: true))
         })
@@ -123,14 +127,6 @@ struct LibraryView: View {
                                      accessibilityLabel: tab == .playlists ? "Create new playlist" : "Shuffle Play",
                                      accent: true, action: mainAction)
                     .accessibilityIdentifier("library.mainAction")
-                if tab != .playlists {
-                    // Cover Flow (owner item 5, Android `LibraryRedesignHeader`): the iPod-style carousel, a neutral
-                    // square just before Settings. Not on Playlists, where Android's Import takes the room.
-                    RedesignHeaderButton(systemImage: "rectangle.stack", accessibilityLabel: "Open Cover Flow") {
-                        router.present(AppCover.coverFlow(rotated: false))
-                    }
-                    .accessibilityIdentifier("library.coverFlow")
-                }
                 RedesignHeaderButton(systemImage: "gearshape", accessibilityLabel: "Settings") {
                     router.push(.settings)
                 }
@@ -251,6 +247,7 @@ struct LibraryView: View {
             }
         }
         .scrollMotionBlur(axis: .horizontal)
+        .modifier(CoverFlowPagerHoldModifier(hold: pagerHold))
         .onAppear { scrollPagerToTab(prefs) }
         .onChange(of: didApplyLaunchState) { _, _ in scrollPagerToTab(prefs) }
         .onChange(of: prefs.tabOrder) { _, order in
@@ -317,10 +314,17 @@ struct LibraryView: View {
                              emptyFilter: .all, isLiked: true, isLoading: library.isLoading,
                              actions: actions)
         case .albums:
-            LibraryAlbumsPage(albums: model.lists.albums, isListView: settings.library.isAlbumsListView,
-                              selection: albumSelection, emptyFilter: .all,
-                              showsScrollbarGap: settings.appearance.showScrollbar, actions: actions,
-                              stagger: LibraryStagger.clock(for: .albums))
+            if settings.library.isAlbumsCoverFlow {
+                // Cover Flow inline (Android PR #78): under the header and the tab pill; 12 pt above the tab bar and
+                // the mini player, whose room is this page's safe area.
+                let hold = pagerHold
+                CoverFlowAlbumsPage(bottomPadding: 12, onTouch: { touching in hold.held = touching })
+            } else {
+                LibraryAlbumsPage(albums: model.lists.albums, isListView: settings.library.isAlbumsListView,
+                                  selection: albumSelection, emptyFilter: .all,
+                                  showsScrollbarGap: settings.appearance.showScrollbar, actions: actions,
+                                  stagger: LibraryStagger.clock(for: .albums))
+            }
         case .artists:
             LibraryArtistsPage(artists: model.lists.artists, emptyFilter: .all,
                                showsScrollbarGap: settings.appearance.showScrollbar, actions: actions,
@@ -438,10 +442,13 @@ struct LibraryView: View {
             switch screen {
             case .libraryAlbums:
                 selectedTab = .albums
-                settings.library.isAlbumsListView = false
+                settings.library.setAlbumsListView(false)
             case .libraryAlbumsList:
                 selectedTab = .albums
-                settings.library.isAlbumsListView = true
+                settings.library.setAlbumsListView(true)
+            case .libraryAlbumsCoverFlow:
+                selectedTab = .albums
+                settings.library.isAlbumsCoverFlow = true
             case .libraryArtists: selectedTab = .artists
             case .libraryPlaylists: selectedTab = .playlists
             case .libraryLiked: selectedTab = .liked

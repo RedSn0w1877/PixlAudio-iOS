@@ -4,7 +4,8 @@ import PixlFoundation
 import PixlLibrary
 import PixlModel
 
-/// What Cover Flow shows: the toggle chips (Android `CoverFlowKind`).
+/// What Cover Flow can show (Android `CoverFlowKind`). Since 2026-12-04 it is a view mode of Library > Albums and shows
+/// albums only (the Albums / Playlists / Artists chips are gone, as on Android); the other kinds stay for the model.
 nonisolated enum CoverFlowKind: String, CaseIterable, Hashable, Sendable {
     case albums, playlists, artists
 
@@ -58,7 +59,8 @@ nonisolated struct CoverFlowLandingNote: Hashable, Sendable {
 /// Cover Flow's copy (Android `strings_cover_flow.xml`): casual, sentence case.
 nonisolated enum CoverFlowStrings {
     static let title = "Cover Flow"
-    static let open = "Open Cover Flow"
+    /// Library > Albums view mode, next to List and Grid (Android `library_view_mode_cover_flow`).
+    static let viewMode = "Cover Flow"
     static let back = "Back"
     static let shuffle = "Shuffle"
     static let shuffleHint = "Shuffle: spin to something and play it"
@@ -86,7 +88,7 @@ nonisolated enum CoverFlowStrings {
     }
 }
 
-/// Cover Flow's data (Android `CoverFlowViewModel`): the albums, playlists or artists as covers (sorted A to Z, a
+/// Cover Flow's data (Android `CoverFlowViewModel`): the albums (or playlists / artists) as covers (sorted A to Z, a
 /// leading "The", "A" or "An" ignored, so the scrubber's letters mean something), the track list behind a flipped
 /// cover, and where the shuffle lands (the brain's two lanes, `CoverFlowPick`). Sorting and the brain's stats run off
 /// the main actor; the view reads `items` once per list.
