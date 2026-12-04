@@ -131,6 +131,8 @@ struct CoverFlowCarousel: View {
                     // Horizontal touch slop (Android's), then the carousel follows the finger.
                     guard abs(dx) > 8, abs(dx) >= abs(value.translation.height) else { return }
                     drag.dragging = true
+                    // Only the travel past the slop moves the carousel (Android's `overSlop`).
+                    drag.lastX = dx > 0 ? 8 : -8
                     controller.beginDrag()
                 }
                 controller.dragBy(-Double((dx - drag.lastX) / dragPoints))
