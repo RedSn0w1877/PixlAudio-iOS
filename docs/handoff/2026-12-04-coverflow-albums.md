@@ -55,13 +55,17 @@ semibold onPrimary; springy press.
 ## Checks
 
 - PixlCore `CoverFlowMathTests`: 17, Android's `CoverFlowMathTest` test for test (passes on Windows).
-- `AppTests/CoverFlowFacingTests`: renders the transform with `ImageRenderer` (or a window's `drawHierarchy` when the
-  renderer shows no perspective) and fails if a stack cover's inner edge is not the shorter (right and left stacks,
-  deep covers, flat middle). Renders at offsets 0 / 0.25 / 0.5 / 0.75 / 1 (cover 7 → 8, white bar on each cover's left
+- `AppTests/CoverFlowFacingTests`: renders the transform with `ImageRenderer` and fails if a stack cover's inner edge
+  is not the shorter (right and left stacks, deep covers, flat middle); CI measured 182 vs 230 px at d = ±1. Note:
+  `ImageRenderer` drops a projected view that clips and holds text, and a window's `drawHierarchy` drew nothing, so the
+  render covers are drawn flat to images first and the images are turned (the app itself is fine: see the UI shots). Renders at offsets 0 / 0.25 / 0.5 / 0.75 / 1 (cover 7 → 8, white bar on each cover's left
   edge), portrait 411 × 320 and landscape 891 × 300, attached as `coverflow-*`; CI's app job exports them as the
   `renders-<sha>` artifact (new step after the unit tests).
 - `UITests/LibraryScreenshotTests`: `libraryAlbumsCoverFlow` light / dark, a drag on the carousel (the pager must not
   move, the title must change), turning to landscape (full screen opens).
+- Seen on CI, not from this branch: a `-screen library<Tab>` launch selects the tab but leaves the pager on its first
+  page (every Library tab shot shows a blank page under a pill on Songs). The Cover Flow UI tests tap Albums in the
+  pill first; the launch itself is not fixed here.
 
 ## Not done / notes
 

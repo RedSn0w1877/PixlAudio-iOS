@@ -16,9 +16,10 @@ import XCTest
 ///   (891 × 300 pt). Attached as `coverflow-<portrait|landscape>-<offset>`; CI exports them to the `renders-<sha>`
 ///   artifact.
 ///
-/// Rendering: `ImageRenderer` first; if its picture shows no perspective at all (CI's first run: it drew turned covers
-/// not at all), the same view is drawn by a window (`drawHierarchy`), which goes through Core Animation as the screen
-/// does. The carousel renders always use the window, and check that the turned neighbours are there.
+/// Rendering: `ImageRenderer`. It draws a projected plain fill or image with its perspective, but drops a projected
+/// view that clips and holds text (CI, 2026-12-04), and a window's `drawHierarchy` drew nothing at all; so each render
+/// cover is first drawn flat to an image, and the images are turned. The carousel renders check that the turned
+/// neighbours are there.
 @MainActor
 final class CoverFlowFacingTests: XCTestCase {
     // MARK: Facing
@@ -65,21 +66,12 @@ final class CoverFlowFacingTests: XCTestCase {
         .frame(width: 600, height: 400)
         .environment(\.colorScheme, .dark)
 
-        var image = Self.renderWithImageRenderer(view, scale: 1)
-        var heights = try XCTUnwrap(Bitmap(image)).edgeHeights()
-        var path = "ImageRenderer"
-        if d != 0 && heights.0 == heights.1 {
-            // No perspective at all: draw it the way the screen does.
-            image = Self.renderInWindow(view, size: CGSize(width: 600, height: 400), scale: 1)
-            heights = try XCTUnwrap(Bitmap(image)).edgeHeights()
-            path = "window"
-        }
-        if let image {
-            let attachment = XCTAttachment(image: UIImage(cgImage: image))
-            attachment.name = "coverflow-facing-d\(d)-\(path)-\(heights.0)x\(heights.1)"
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
+        let image = try XCTUnwrap(Self.render(view, scale: 1))
+        let heights = try XCTUnwrap(Bitmap(image)).edgeHeights()
+        let attachment = XCTAttachment(image: UIImage(cgImage: image))
+        attachment.name = "coverflow-facing-d\(d)-\(heights.0)x\(heights.1)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
         return heights
     }
 
@@ -90,13 +82,17 @@ final class CoverFlowFacingTests: XCTestCase {
         let stages: [(String, CGSize, Bool)] = [("portrait", CGSize(width: 411, height: 320), false),
                                                  ("landscape", CGSize(width: 891, height: 300), true)]
         for (stageName, size, landscape) in stages {
+            // The covers, flat, as pictures (see the note on rendering).
+            let s = CoverFlowGeometry(area: size, landscape: landscape).size
+            let faces = try CoverFlowRenderStage.palette.indices.map { i in
+                try XCTUnwrap(Self.render(CoverFlowRenderStage.face(i, size: s), scale: 2, opaque: false))
+            }
             for (offsetName, offset) in offsets {
-                let stage = CoverFlowRenderStage(position: 7 + offset, size: size, landscape: landscape)
-                let rendered = try XCTUnwrap(Self.renderInWindow(stage, size: size, scale: 2),
+                let stage = CoverFlowRenderStage(position: 7 + offset, size: size, landscape: landscape, faces: faces)
+                let rendered = try XCTUnwrap(Self.render(stage, scale: 2),
                                              "\(stageName) \(offsetName) did not render")
                 if offset == 0 {
                     // The turned neighbours are drawn: the middle of each side cover is not background.
-                    let s = CoverFlowGeometry(area: size, landscape: landscape).size
                     let bitmap = try XCTUnwrap(Bitmap(rendered))
                     let y = Int(size.height * 0.46 * 2)
                     for side in [-1.0, 1.0] {
@@ -114,33 +110,11 @@ final class CoverFlowFacingTests: XCTestCase {
 
     // MARK: Rendering
 
-    private static func renderWithImageRenderer(_ view: some View, scale: CGFloat) -> CGImage? {
+    private static func render(_ view: some View, scale: CGFloat, opaque: Bool = true) -> CGImage? {
         let renderer = ImageRenderer(content: view)
         renderer.scale = scale
-        renderer.isOpaque = true
+        renderer.isOpaque = opaque
         return renderer.cgImage
-    }
-
-    private static func renderInWindow(_ view: some View, size: CGSize, scale: CGFloat) -> CGImage? {
-        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
-            return nil
-        }
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(origin: .zero, size: size)
-        let host = UIHostingController(rootView: view.frame(width: size.width, height: size.height))
-        host.view.frame = window.bounds
-        window.rootViewController = host
-        window.isHidden = false
-        window.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = scale
-        format.opaque = true
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        window.isHidden = true
-        return image.cgImage
     }
 }
 
@@ -198,8 +172,10 @@ private struct CoverFlowRenderStage: View {
     let position: Double
     let size: CGSize
     let landscape: Bool
+    /// Each cover drawn flat (`face`), at 2x.
+    let faces: [CGImage]
 
-    private static let palette: [Color] = [
+    static let palette: [Color] = [
         0xE53935, 0x8E24AA, 0x3949AB, 0x039BE5, 0x00897B, 0x7CB342, 0xFDD835, 0xFB8C00, 0x6D4C41, 0x546E7A,
         0xD81B60, 0x5E35B1, 0x1E88E5, 0x00ACC1, 0x43A047, 0xC0CA33,
     ].map { Color(red: Double(($0 >> 16) & 0xFF) / 255, green: Double(($0 >> 8) & 0xFF) / 255,
@@ -208,27 +184,33 @@ private struct CoverFlowRenderStage: View {
     var body: some View {
         let s = CoverFlowGeometry(area: size, landscape: landscape).size
         let shift = size.height * 0.46 - size.height / 2
+        // Drawn back to front in `CoverFlowMath.zIndex` order (the carousel sorts with `zIndex`; plain order here).
+        let order = Self.palette.indices
+            .filter { abs(Double($0) - position) <= Double(CoverFlowMath.window) + 0.5 }
+            .sorted { CoverFlowMath.zIndex(Double($0) - position) < CoverFlowMath.zIndex(Double($1) - position) }
         ZStack {
             Color(red: 20.0 / 255, green: 18.0 / 255, blue: 24.0 / 255)
-            ForEach(Self.palette.indices, id: \.self) { i in
-                let d = Double(i) - position
-                if abs(d) <= Double(CoverFlowMath.window) + 0.5 {
-                    cover(i, size: s)
-                        .coverFlowTransform(CoverFlowPose(d: d, flat: false), size: s, cardHeight: s)
-                        .offset(y: shift)
+            ZStack {
+                ForEach(order, id: \.self) { i in
+                    let d = Double(i) - position
+                    Image(decorative: faces[i], scale: 2)
+                        .resizable()
+                        .frame(width: s, height: s)
                         .opacity(CoverFlowMath.alpha(d))
-                        .zIndex(CoverFlowMath.zIndex(d))
+                        .coverFlowTransform(CoverFlowPose(d: d, flat: false), size: s, cardHeight: s)
                 }
             }
+            .offset(y: shift)
         }
         .frame(width: size.width, height: size.height)
         .clipped()
         .environment(\.colorScheme, .dark)
     }
 
-    private func cover(_ i: Int, size s: CGFloat) -> some View {
+    /// Cover `i` flat: its colour, a white bar on its LEFT edge and its number, rounded.
+    static func face(_ i: Int, size s: CGFloat) -> some View {
         ZStack(alignment: .leading) {
-            Self.palette[i]
+            palette[i]
             Color.white.frame(width: s * 0.10)
             Text("\(i)")
                 .font(.system(size: 56, weight: .regular))
