@@ -3,6 +3,8 @@ import SwiftUI
 /// App entry point. Builds the `AppEnvironment` once and hands its stores to the view tree.
 @main
 struct PixlAudioApp: App {
+    /// Only for the orientations of the moment: portrait, landscape too while Cover Flow is up (`InterfaceOrientationLock`).
+    @UIApplicationDelegateAdaptor(PixlAppDelegate.self) private var appDelegate
     @State private var environment = AppEnvironment(launch: .current)
     @Environment(\.scenePhase) private var scenePhase
 

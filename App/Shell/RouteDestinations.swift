@@ -102,6 +102,7 @@ struct CoverDestination: View {
             case .backupExport: BackupExportCover()
             case .endlessIntro: EndlessIntroView()
             case .songTap: SongTapView()
+            case .coverFlow(let rotated): CoverFlowView(openedByRotation: rotated)
             }
         }
         // The Connect volume pop-up over the lyrics screen and the other covers.

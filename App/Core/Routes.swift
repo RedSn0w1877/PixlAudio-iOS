@@ -306,6 +306,9 @@ nonisolated enum AppCover: Hashable, Sendable, Identifiable {
     case endlessIntro
     /// Song Tap (2026-11-20, Android `Screen.SongTap`): send the song that is playing to a phone nearby, or take one.
     case songTap
+    /// Cover Flow (2026-12-03, Android `Screen.CoverFlow`): the iPod-style carousel and shuffle, from Library's header
+    /// button or by turning the phone on Library (`rotated`: then turning it back closes it).
+    case coverFlow(rotated: Bool)
 
     var id: String {
         switch self {
@@ -319,6 +322,12 @@ nonisolated enum AppCover: Hashable, Sendable, Identifiable {
         case .backupExport: "backupExport"
         case .endlessIntro: "endlessIntro"
         case .songTap: "songTap"
+        case .coverFlow: "coverFlow"
         }
+    }
+
+    var isCoverFlow: Bool {
+        if case .coverFlow = self { return true }
+        return false
     }
 }
