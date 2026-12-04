@@ -96,8 +96,10 @@ for the current state: what's merged, what's waiting on the owner's phone, and w
   (the job summary lists `file:line: error` lines). `main` must stay green; merge only after CI passes; tag
   `stage-NN`.
 - CI (`.github/workflows/ci.yml`): `core` (macos-26, `swift test`), `app` (xcode-27: forbidden-pattern check,
-  XcodeGen, build-for-testing, unit tests on an iOS 27 iPhone simulator), `shots` (UI screenshot tests, light +
-  dark → artifact `shots-<sha>`; runs on `main` and when the commit message contains `[shots]`), `ipa` (unsigned
+  XcodeGen, build-for-testing, unit tests on an iOS 27 iPhone simulator, then `[shots:A,B]` classes on the same
+  simulator), screenshots (UI screenshot tests, light + dark → artifact `shots-<sha>`; a full run — `main`, `[shots]`
+  or a manual run without `shots_only` — is split into 4 shards: shard 1 in `app`, 2-4 in the `shots` matrix job,
+  joined by `shots-merge`; the split is printed by `ci/ui-test-args.sh`), `ipa` (unsigned
   archive → artifact `PixlAudio-unsigned-ipa`; runs on `main`, tags, and `[ipa]`). Batch changes per push.
 - Look at screenshots: `gh run download <id> -n shots-<sha> -D shots/`, then open the PNGs.
 - `fallback-xcode26.yml` keeps the project building with Xcode 26.6 on `macos-26` (weekly/manual).
