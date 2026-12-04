@@ -35,6 +35,23 @@ final class ArtworkPipelineTests: XCTestCase {
     }
 }
 
+/// Holds test loads open until the test lets them go.
+private actor DecodeLatch {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        for continuation in waiting { continuation.resume() }
+        waiting = []
+    }
+}
+
 /// Cancellation and the decode limit (docs/performance.md): a cover nobody waits for any more is not decoded.
 final class ArtworkPipelineCancellationTests: XCTestCase {
     private func pngData() -> Data {
@@ -47,11 +64,16 @@ final class ArtworkPipelineCancellationTests: XCTestCase {
     }
 
     /// A fling: 60 covers asked for, then their views go. Only the decodes that already held a slot run.
+    ///
+    /// The loads that hold a slot are held open by a latch until every cancellation has reached the pipeline. With an
+    /// 80 ms sleep instead, a slot freed before a slow runner delivered the cancellations went to a job that was still
+    /// wanted on paper, and more of them "ran" than the limit allows now and then.
     func testCancelledRequestsDoNotAllDecode() async throws {
         let png = pngData()
+        let latch = DecodeLatch()
         let saved = ArtworkPipeline.embeddedArtworkLoader
         ArtworkPipeline.embeddedArtworkLoader = { _ in
-            try? await Task.sleep(for: .milliseconds(80))
+            await latch.wait()
             return png
         }
         defer { ArtworkPipeline.embeddedArtworkLoader = saved }
@@ -62,10 +84,19 @@ final class ArtworkPipelineCancellationTests: XCTestCase {
             tasks.append(Task { await pipeline.image(source, pixelSize: 180) })
         }
         for task in tasks { task.cancel() }
+        // Every view has gone once the pipeline has cancelled all 60 jobs (each through its own hop).
+        let deadline = Date().addingTimeInterval(20)
+        var cancelled = await pipeline.jobsCancelled
+        while cancelled < 60, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            cancelled = await pipeline.jobsCancelled
+        }
+        XCTAssertEqual(cancelled, 60, "every job was cancelled")
+        await latch.open()
         for task in tasks { _ = await task.value }
         let ran = await pipeline.decodesRun
         print("measured [artwork.cancelledBurst.decodesRun] \(ran) of 60")
-        XCTAssertLessThanOrEqual(ran, ArtworkPipeline.maxConcurrentDecodes + 3, "cancelled requests were decoded anyway")
+        XCTAssertLessThanOrEqual(ran, ArtworkPipeline.maxConcurrentDecodes, "cancelled requests were decoded anyway")
 
         // The cancelled jobs did not poison the cover: asking again decodes it.
         let again = await pipeline.image(.embedded(URL(string: "file:///fling/0.mp3")!), pixelSize: 180)

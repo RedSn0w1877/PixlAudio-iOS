@@ -189,22 +189,40 @@ final class DualDeckEngineTests: XCTestCase {
                         startIndex: 0, startPositionMs: 0, playWhenReady: true)
         try await waitForAudio(engine)
         let outgoing = try XCTUnwrap(engine.activeItem)
-        XCTAssertNotNil(engine.plannedCrossfade, "a crossfade is planned instead of a gapless hand-over")
+        let plan = try XCTUnwrap(engine.plannedCrossfade, "a crossfade is planned instead of a gapless hand-over")
+        XCTAssertEqual(plan.fadeMs, 1000)
         XCTAssertTrue(engine.active.upcoming.isEmpty)
+        // Read at the swap itself, not by polling afterwards (a poll on a busy runner can come after a short fade).
+        var overlappedAtSwap: Bool?
+        engine.onItemTransition = { [weak engine] new, _, automatic in
+            if automatic, new?.id == "f:b" { overlappedAtSwap = engine?.isTransitionRunning }
+        }
 
         let fired = await waitUntil(timeout: 8) { engine.queue.currentIndex == 1 }
         XCTAssertTrue(fired)
         let incoming = try XCTUnwrap(engine.activeItem)
         XCTAssertFalse(incoming === outgoing)
-        XCTAssertTrue(engine.isTransitionRunning, "both decks overlap")
+        XCTAssertEqual(overlappedAtSwap, true, "both decks overlap")
         let finished = await waitUntil(timeout: 4) { !engine.isTransitionRunning }
         XCTAssertTrue(finished)
         XCTAssertTrue(engine.idle.items.isEmpty, "the outgoing deck is emptied after the fade")
 
+        // The countdown wakes on the main actor. On a busy runner (the unit tests share the CI simulator's post-boot
+        // storm) it wakes 100-150 ms after the transition point, and Android's fire decision then fades for the time left
+        // instead of the planned second (0.855 s against 1 ± 0.1 failed most runs). So the fade is checked against the
+        // position it really fired at, which the engine records, not against the wall clock.
+        let fire = try XCTUnwrap(engine.lastCrossfadeFire, "the countdown fired")
+        XCTAssertEqual(fire.transitionPointMs, plan.transitionPointMs)
+        XCTAssertGreaterThanOrEqual(fire.positionMs, plan.transitionPointMs, "never before the transition point")
+        XCTAssertEqual(Int64(fire.durationMs), min(plan.fadeMs, fire.trackDurationMs - fire.positionMs),
+                       "the planned fade, or the time left when the countdown woke late")
+        print("measured [crossfade.fireLateMs] \(fire.positionMs - plan.transitionPointMs)")
+
         let rate = outgoing.tap.sampleRate.load()
         let outRamp = try XCTUnwrap(outgoing.tap.ramp.read(), "the outgoing curve stays recorded on its tap")
         XCTAssertEqual(outRamp.role, .outgoing)
-        XCTAssertEqual(outRamp.duration, 1, accuracy: 0.1)
+        XCTAssertEqual(outRamp.duration, Double(max(Int64(fire.durationMs), CrossfadeRun.minimumDurationMs)) / 1000,
+                       accuracy: 0.0005)
         let inRamp = CrossfadeRamp(role: .incoming, curve: .linear, startTime: 0, duration: outRamp.duration, scale: 1)
 
         func check(_ item: DeckItem, _ ramp: CrossfadeRamp, label: String) throws -> Int {

@@ -68,6 +68,8 @@ final class DualDeckEngine: PlaybackEngine {
     }
     var fadeMonitorTask: Task<Void, Never>?
     var nextPlanId = 0
+    /// Where the last crossfade actually fired and the fade it chose (diagnostics and tests; nothing reads it back).
+    var lastCrossfadeFire: CrossfadeFire?
 
     // MARK: Settings (PlaybackServices keeps these in sync with SettingsStore)
     var crossfadeEnabled = false { didSet { if oldValue != crossfadeEnabled { rescheduleNext() } } }
