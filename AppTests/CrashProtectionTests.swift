@@ -373,7 +373,9 @@ final class CrashProtectionTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(150))
         studio.handleMemoryWarning()
         XCTAssertEqual(studio.state(.instrumental, songId: waiting.id)?.phase, .cancelled, "a waiting job stops at once")
-        try await Task.sleep(for: .milliseconds(400))
+        // The running job stops at its next cancellation point: wait for it (a fixed 400 ms was too short on a busy
+        // CI runner, run 47322377841) rather than for the clock.
+        _ = await waitUntil(timeout: 10) { studio.activeCount == 0 }
         XCTAssertEqual(studio.activeCount, 0, "the running one stopped too")
         XCTAssertFalse(HeavyJobGovernor.shared.isBusy)
     }

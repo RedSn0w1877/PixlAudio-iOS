@@ -76,7 +76,10 @@ final class SettingsScreenshotTests: XCTestCase {
         }
         XCTAssertTrue(toggle.waitForExistence(timeout: 5), "the Prepare songs ahead switch is missing")
         let before = "\(toggle.value ?? "nil") at \(toggle.frame)"
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        // The row is one combined element, but its system switch is still a child element: tap that, at its centre
+        // (a tap at 93 % of the row's width left it off on CI, run 47322377841).
+        let control = toggle.switches.firstMatch
+        if control.exists { control.tap() } else { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
         let predicate = NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@",
                                     "settings.slider.Monthly budget", "Monthly budget")
         let budget = app.descendants(matching: .any).matching(predicate).firstMatch

@@ -70,22 +70,23 @@ final class LibraryScreenshotTests: XCTestCase {
     func testArtistDetailMenuLight() throws {
         try capture("artistDetail", "light", ready: "screen.artistDetail", suffix: "-menu") { app in
             // The page's id reaches its header buttons as soon as the push starts, and a tap during the push is
-            // dropped: wait until ⋯ has stopped moving, and tap it again if the first tap opened nothing.
+            // dropped: wait until ⋯ has stopped moving.
             let more = app.buttons.matching(NSPredicate(format: "label == %@", "More options")).firstMatch
             XCTAssertTrue(more.waitForExistence(timeout: 10), "More options is missing on artistDetail")
             Self.waitUntilSettled(more)
-            // A button or, as the system may report a menu's rows, a menu item.
-            let choose = app.descendants(matching: .any).matching(NSPredicate(
-                format: "(elementType == %d OR elementType == %d) AND label BEGINSWITH %@",
-                XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.menuItem.rawValue, "Choose"))
-                .firstMatch
+            // Any element type: how the system's liquid menu reports its rows isn't pinned (button, menu item or cell).
+            let choose = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH %@", "Choose")).firstMatch
             more.tap()
-            if !choose.waitForExistence(timeout: 5) {
-                Thread.sleep(forTimeInterval: 1.0)
-                if !choose.exists { more.tap() }
+            let found = choose.waitForExistence(timeout: 8)
+            if !found {
+                // One tap only: a second one would land on the open menu's dismiss region and close it.
+                let shot = XCTAttachment(screenshot: app.screenshot())
+                shot.name = "artistMenu-failed"
+                shot.lifetime = .keepAlways
+                self.add(shot)
+                self.attachTree(app, "artistMenu-tree")
             }
-            let found = choose.waitForExistence(timeout: 5)
-            if !found { self.attachTree(app, "artistMenu-tree") }
             XCTAssertTrue(found, "the artist image action is missing from the menu")
         }
     }

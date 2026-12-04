@@ -124,19 +124,19 @@ final class SpatialScreenshotTests: XCTestCase {
         // (the animated-cover player, 2026-12-03, settles later): a tap then hits the moving sheet and no menu opens.
         // Wait until it sits in the top bar and has stopped moving.
         waitUntilSettled(more, app)
-        // A button or, as the system may report a menu's rows, a menu item.
-        let row = app.descendants(matching: .any).matching(NSPredicate(
-            format: "(elementType == %d OR elementType == %d) AND label BEGINSWITH %@",
-            XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.menuItem.rawValue, "Spatial audio"))
-            .firstMatch
+        // Any element type: how the system's liquid menu reports its rows isn't pinned (button, menu item or cell).
+        let row = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Spatial audio")).firstMatch
         more.tap()
-        if !row.waitForExistence(timeout: 5) {
-            // A tap the menu swallowed while its button still animated: once more, then the row must be there.
-            Thread.sleep(forTimeInterval: 1.0)
-            if !row.exists { more.tap() }
+        let found = row.waitForExistence(timeout: 8)
+        if !found {
+            // One tap only: a second one would land on the open menu's dismiss region and close it.
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "spatialMenu-failed"
+            shot.lifetime = .keepAlways
+            add(shot)
+            attachTree(app, "spatialMenu-tree")
         }
-        let found = row.waitForExistence(timeout: 5)
-        if !found { attachTree(app, "spatialMenu-tree") }
         XCTAssertTrue(found, "the menu has no Spatial audio row")
         Thread.sleep(forTimeInterval: 0.8)
         return row
