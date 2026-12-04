@@ -405,6 +405,7 @@ Owner decisions on the approved `iOSPlaylist` mockup (they override it where the
 | TAIS Studio "Make an instrumental" card (was "Remaster Song"; Experimental, song sheet), on-device models panel (iOS only) | inside `ExperimentalSettingsView` / `SongOptionsSheet` | `TaisStudioProgressCard`, `OnDeviceModelsPanel` (Features/Tais) | 14 |
 | Lyrics screen instrumental card + the toolbar's Sing segment (replaced the floating instrumental toggle, owner 2026-10-07) | inside `LyricsView` | `InstrumentalRenderAction` (Features/Tais), `LyricsSingSegment` (Features/Lyrics/LyricsChrome) | 14, lyrics page |
 | Backup export / restore | `AppCover.backupExport`, `.backupImport` | `BackupExportCover`, `BackupImportCover` (Features/Backup) | 15 |
+| Cover Flow (Library header button, or turn the phone on Library) | `AppCover.coverFlow(rotated:)` | `CoverFlowView` (Features/CoverFlow) | cover-flow |
 | Plus / license debug, nav-bar corner radius | — (dropped: everything unlocked; Material-only setting) | — | — |
 
 Stage 7d notes: settings rows are glass shapes inside a group clipped to 24 pt (the Compose `clip` on the

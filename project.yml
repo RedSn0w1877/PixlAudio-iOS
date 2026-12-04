@@ -87,7 +87,8 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UIApplicationSupportsIndirectInputEvents: true
         UIRequiredDeviceCapabilities: [arm64]
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Portrait; landscape only while Cover Flow is up (the app delegate narrows it: InterfaceOrientationLock).
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # 120 Hz ProMotion for custom animations (lyrics, scrubbing).
         CADisableMinimumFrameDurationOnPhone: true
         # Background playback + background library sync.

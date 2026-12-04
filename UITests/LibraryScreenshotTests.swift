@@ -16,6 +16,17 @@ final class LibraryScreenshotTests: XCTestCase {
     func testLibraryLikedDark() throws { try capture("libraryLiked", "dark", ready: "library.page.liked") }
     func testLibraryCompactNavLight() throws { try capture("libraryCompactNav", "light", ready: "library.page.albums") }
     func testLibraryCompactNavDark() throws { try capture("libraryCompactNav", "dark", ready: "library.page.albums") }
+    /// Cover Flow (2026-12-03): the carousel on the demo albums, and its middle cover flipped to the track list.
+    func testCoverFlowLight() throws { try capture("coverFlow", "light", ready: "coverFlow.carousel") }
+    func testCoverFlowDark() throws { try capture("coverFlow", "dark", ready: "coverFlow.carousel") }
+    func testCoverFlowFlippedLight() throws {
+        try capture("coverFlow", "light", ready: "coverFlow.carousel", suffix: "-flipped") { app in
+            let carousel = app.descendants(matching: .any)["coverFlow.carousel"].firstMatch
+            // The middle cover's centre sits at 46 % of the carousel's height.
+            carousel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46)).tap()
+            XCTAssertTrue(app.descendants(matching: .any)["coverFlow.flipBack"].firstMatch.waitForExistence(timeout: 5))
+        }
+    }
 
     // MARK: Library sheets and selection
 

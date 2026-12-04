@@ -123,6 +123,8 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
     case songTap
     /// Redesign batch 3: Endless Listening's introduction (a cover). The station itself plays in the normal player (2026-12-03).
     case endlessIntro
+    /// Cover Flow (2026-12-03): the carousel on the demo albums (a cover).
+    case coverFlow
     /// Ask Taizo with the scripted Claude (`DemoClaudeClient`, 2026-10-23): a streamed answer citing a page, then a
     /// 60-song playlist waiting for its Confirm tap.
     case taisChatCloud
@@ -284,6 +286,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
         case .howPicksWork, .whyThisSong: return nil
         case .songTap: return nil
         case .endlessIntro: return nil
+        case .coverFlow: return nil
         }
     }
 
@@ -380,6 +383,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
         case .aiPlaylistLab: .aiPlaylistLab
         case .songTap: .songTap
         case .endlessIntro: .endlessIntro
+        case .coverFlow: .coverFlow(rotated: false)
         case .backupRestorePlan, .backupImportReport: .backupImport
         default: nil
         }

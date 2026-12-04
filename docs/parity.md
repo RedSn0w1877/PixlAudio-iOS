@@ -273,6 +273,30 @@ and the track are Liquid Glass. Pure maths in PixlFoundation (`PillMotion`, `Spr
 | Springy press | `SpringyPressButtonStyle` (0.88, 800 / 0.45) on `RedesignHeaderButton` (Library, Search, Taizo, Endless) and the Edit button | `motion/SpringyPress.kt` |
 | Not ported | `motion_long_frame` / `motion_frames` metrics (iOS has no PerformanceMetrics report; `FrameCheck` is ported and tested); shared-element cover growth (not built on Android either) | `PerformanceMetrics.kt` |
 
+## Cover Flow (2026-12-03, branch `cover-flow`; Android `handoff/2026-12-03-cover-flow.md`)
+
+Owner item 5 ("iPod style carousel / shuffling screen"), ported value for value; the buttons, chips, the Shuffle pill,
+the letter bubble and the flipped card's panel are Liquid Glass. Pure maths in PixlFoundation (`CoverFlowMath`), the
+brain's landing pick in PixlLibrary (`CoverFlowPick`, `BrainEngine.coverFlowStats`). Notes:
+`docs/handoff/2026-12-03-cover-flow.md`.
+
+| Part | iOS | Android |
+|---|---|---|
+| Entry | `AppCover.coverFlow(rotated:)` (full screen: no tab bar, no mini player); Library header: 48 pt neutral glass square (`rectangle.stack`, "Open Cover Flow") before Settings, every tab but Playlists | `Screen.CoverFlow`, `LibraryRedesignHeader` |
+| Rotate to open | the app turns to landscape only while Cover Flow is up (`InterfaceOrientationLock`, app delegate); Library watches the device turning to landscape (only the turn, phones only, not under the open player, a sheet or another screen) and opens it; opened that way, turning back to portrait closes it | `LibraryScreen` `LaunchedEffect(libraryLandscape)` |
+| Layout | portrait: 48 pt row (Back, "Cover Flow" 28/34, play / pause), chips, carousel (S = min(0.66 W, 0.62 H), cover middle at 46 %), title 26/32 bold fit wide-to-narrow on one line (`FitWidthTitle`, expanded → compressed), subtitle 16/22, note 13/18 primary, scrubber, 64 pt Shuffle; landscape: one top row with the chips, S = min(0.30 W, 0.66 H), title 22/28, scrubber + 48 pt Shuffle in one row | `CoverFlowScreen` |
+| 3D | `projectionEffect` per cover: 65° × turn(t) facing the centre (outer edge forward), x 0.70 / +0.24 per stack step, scale 0.84 / −0.015, fade 3.5 → 4.5, camera 14 × 72 pt, centre on top; 9 covers built, keyed by item | `CoverFlowMath`, `graphicsLayer` |
+| Reflections | mirrored cover under itself (0.02 S gap, 0.30 S, 32 % → 0 mask); off with Reduce Motion and under 3 GB of memory | `Reflection` |
+| Feel | drag 0.50 S per cover, edge resistance 35 % up to 0.45; fling = decay retimed onto a cover, handover at 0.30 to 420 / 0.62; taps (side cover = spring there, middle = flip); touch catches any motion; Compose springs (`FloatSpringSpec`) on one display link | `CoverFlowController` |
+| Haptics | selection tick per middle-cover change (≤ 1 per 28 ms), rigid tap on flip, light impact on Shuffle, medium impact on landing | `HapticFeedbackType` |
+| Motion blur | the library-motion shader on the whole carousel, 2600 → 8000 pt/s, ≤ bucket 3; spins and hard flings only; never with Reduce Motion | `rememberMotionBlur` |
+| Flip | 0 → 180° (260 / 0.78), back never mirrored, grows to ≤ 1.22, neighbours and title to 18 %; back = glass panel: header (flip back), Play (primary) / Shuffle (secondaryContainer) fills, track rows; tap outside or Back flips it round | `CoverBack` |
+| Scrubber | 4 pt track, 4 × 20 thumb (28 while scrubbing), 44 pt touch, stiff chase (1400 / 1), 56 pt glass letter bubble; A–Z by title without The / A / An, "#" for the rest | `Scrubber` |
+| Shuffle | wind-up under 14 covers, quartic run 0.80–1.60 s, landing bounce 260 / 0.38, a touch cancels; lands by the brain's two lanes (nu, familiar / discovery scores) with its note, else sqrt(song count); plays the item shuffled | `CoverFlowPick`, `CoverFlowViewModel` |
+| VoiceOver | each cover a button (middle: flip, adjustable, "3 of 120", Next / Previous cover; side: move here), carousel scroll action, adjustable scrubber, escape = Back | semantics |
+| Reduce Motion | flat covers (0.92 S apart, 0.80), 260 ms tweens, flip = 220 ms cross-fade, spin = 320 ms slide, no reflections, no blur | `readReduceMotion` |
+| Not built (as Android) | a shared-element growth from the Library grid; a queue named after the item (iOS queues carry no name) | — |
+
 ## Animated covers + player cover card (2026-12-03, branch `live-canvas`; Android `handoff/2026-12-03-live-canvas.md`)
 
 Owner: "properly implement a live canvas pipeline, and remove the colorful blur near the bottom, and bring the song cover

@@ -90,6 +90,14 @@ struct LibraryView: View {
             Text("Enter a name for the merged playlist. This will merge \(playlistSelection.count) selected playlists into one.")
         }
         .libraryToast()
+        // Cover Flow: turning the phone to landscape on Library opens it, like the iPod (Android: only on the turn
+        // itself, only on phones, and not under the open player).
+        .opensCoverFlowOnRotation(isEligible: {
+            router.selection == .library && router.libraryPath.isEmpty && router.cover == nil && router.sheet == nil
+                && sheet == nil && !env.playerSheet.isExpanded && UIApplication.shared.applicationState == .active
+        }, open: {
+            router.present(AppCover.coverFlow(rotated: true))
+        })
         .accessibilityIdentifier("screen.library")
     }
 
@@ -115,6 +123,14 @@ struct LibraryView: View {
                                      accessibilityLabel: tab == .playlists ? "Create new playlist" : "Shuffle Play",
                                      accent: true, action: mainAction)
                     .accessibilityIdentifier("library.mainAction")
+                if tab != .playlists {
+                    // Cover Flow (owner item 5, Android `LibraryRedesignHeader`): the iPod-style carousel, a neutral
+                    // square just before Settings. Not on Playlists, where Android's Import takes the room.
+                    RedesignHeaderButton(systemImage: "rectangle.stack", accessibilityLabel: "Open Cover Flow") {
+                        router.present(AppCover.coverFlow(rotated: false))
+                    }
+                    .accessibilityIdentifier("library.coverFlow")
+                }
                 RedesignHeaderButton(systemImage: "gearshape", accessibilityLabel: "Settings") {
                     router.push(.settings)
                 }
