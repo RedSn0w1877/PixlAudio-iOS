@@ -146,15 +146,7 @@ struct AnimatedCoverLayer: View {
         let current = controller.playable.flatMap { $0.songId == songId && $0.mayStream ? $0 : nil }
         let shouldPlay = environmentOk && active && scenePhase == .active && current != nil
         // Developer mode: a found cover that this device won't play says why (only on a change).
-        let deviceBlock: AnimatedCoverController.DeviceBlock? = if current == nil {
-            nil
-        } else if lowPower {
-            .lowPower
-        } else if reduceMotion {
-            .reduceMotion
-        } else {
-            nil
-        }
+        let deviceBlock = Self.deviceBlock(found: current != nil, lowPower: lowPower, reduceMotion: reduceMotion)
         ZStack {
             if keepPlayer {
                 CoverVideoView(url: current?.playURL, songId: songId, playing: shouldPlay,
@@ -189,6 +181,13 @@ struct AnimatedCoverLayer: View {
     private nonisolated struct PlayKey: Hashable {
         var shouldPlay: Bool
         var environmentOk: Bool
+    }
+
+    private static func deviceBlock(found: Bool, lowPower: Bool,
+                                    reduceMotion: Bool) -> AnimatedCoverController.DeviceBlock? {
+        guard found else { return nil }
+        if lowPower { return .lowPower }
+        return reduceMotion ? .reduceMotion : nil
     }
 
     private nonisolated struct DeviceKey: Equatable {
