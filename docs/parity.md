@@ -272,3 +272,25 @@ and the track are Liquid Glass. Pure maths in PixlFoundation (`PillMotion`, `Spr
 | Row entrance | first 12 rows of Songs, Albums (list and grid), Artists: 20 pt rise + fade, 32 ms apart, 280 ms cubic ease-out, once per tab per launch, only when the page is on screen; Playlists, Liked, Folders alone | `motion/FirstAppearanceStagger.kt` |
 | Springy press | `SpringyPressButtonStyle` (0.88, 800 / 0.45) on `RedesignHeaderButton` (Library, Search, Taizo, Endless) and the Edit button | `motion/SpringyPress.kt` |
 | Not ported | `motion_long_frame` / `motion_frames` metrics (iOS has no PerformanceMetrics report; `FrameCheck` is ported and tested); shared-element cover growth (not built on Android either) | `PerformanceMetrics.kt` |
+
+## Animated covers + player cover card (2026-12-03, branch `live-canvas`; Android `handoff/2026-12-03-live-canvas.md`)
+
+Owner: "properly implement a live canvas pipeline, and remove the colorful blur near the bottom, and bring the song cover
+down halfway". The pipeline is pure Swift in PixlNet (`Canvas/`), tested against Android's recorded replies; the card's
+geometry is PixlFoundation `PlayerCoverLayout`. Notes: `docs/handoff/2026-12-03-live-canvas.md`.
+
+| Part | iOS | Android |
+|---|---|---|
+| Lookup | `CatalogCanvasSource`: one `songs?filter[isrc]=…&include=albums&extend[albums]=editorialVideo` request (storefront `us`, `Origin` with the web token), non-compilation album first, tall before square, `https` media hosts only; 401/403 = new token and one retry, 404 = no match | `CatalogCanvasSource.kt` |
+| Token | `CatalogTokenProvider` (actor): configured token (Info.plist `PixlCatalogToken`, unset) first, else the web player's `AMPWebPlay` JWT scraped from its `index` bundle, kept in memory and `UserDefaults` (`catalog_web_token`, `_exp`) until 300 s before `exp`, dropped on 401/403; one scrape at a time | `CatalogTokenProvider.kt` |
+| Chain + cache | `CanvasResolver` (actor): cache, then each source; hits 30 d, misses 7 d, failures never stored and resting 2 min in memory, clock skew > 1 d = stale, pruned once per launch, one request per ISRC at a time. Rows in `Caches/animated_covers/answers.json` (`FileCanvasCacheStore`), not SwiftData (no schema migration, see handoff) | `CanvasResolver.kt`, Room `animated_cover_cache` |
+| Rendition | `HlsVariantPicker`: cheapest H.264 whose short side covers the card (screen short side − 2 × 24 pt, in pixels), else the largest; HEVC only without H.264 | `HlsVariantPicker.kt` |
+| Video cache | `CanvasVideoCache` (actor): the variant fetched as ONE fragmented MP4 (`HlsMediaPlaylist`: the catalog's renditions are byte ranges of one `.mp4`) into `Caches/animated_covers/videos`, 150 MB LRU; fetched only when the card wants to play it or for the next song's prefetch; anything else streams as HLS uncached | Media3 `SimpleCache` 150 MB + `HlsDownloader` |
+| Setting | Settings › Appearance › Now playing › Animated covers: Always / Wi-Fi only (default) / Off (`animated_covers_mode`), after Player background | same place and key |
+| Gating | `CanvasGate`, Android's table; Wi-Fi only = Wi-Fi/wired without Low Data Mode or hotspot; Data Saver = Low Data Mode; battery saver = Low Power Mode; remove animations = Reduce Motion | `CanvasGate.kt` |
+| State + prefetch | `AnimatedCoverController` (app-scoped, `AppEnvironment.animatedCovers`), driven by `RootView`'s task keyed on the song and the setting; next song looked up, and its video fetched on an unmetered network without Low Power Mode | `AnimatedCoverStateHolder.kt` |
+| Player layout | Cover = 32 pt rounded card in the free space between the top bar and the title (24 pt sides, ≥ 16 pt gaps, `verticalBias` 0.5); no full-bleed hero, no blur; Blended cover background not drawn; the card's `surfaceContainerHigh` fill = clear glass | `PlayerCoverLayout.kt`, `PlayerCoverCard.kt`, `FullPlayerContent.kt` |
+| Card gestures | sideways pan (dx / 3, ≤ ¼ width, fades to 0.4), 64 pt commits (left = next), tap = album, double tap = like + heart, long press = quick actions, VoiceOver actions | `FullPlayerHeroGestureArea` |
+| Video | muted `AVQueuePlayer` + `AVPlayerLooper` in an `AVPlayerLayer` (aspect fill), no display-sleep hold, invisible until `isReadyForDisplay`, then a 0.45 s fade; plays only while expanded, not under lyrics / sync editor, app active, setting on, no Low Power Mode / Reduce Motion; released 15 s after it stops; any error = the still stays | `ExoPlayer` on a `TextureView` |
+| Developer | Developer › Maintenance › "Animated cover" under "Tempo and loudness": status · source · shape · rendition · cache hit / looked up now · video on disk · detail | `AnimatedCoverDiagnosticsRow.kt` |
+| Not built (as Android) | title/artist search for songs without an ISRC; lock-screen animated artwork; a server kill switch | — |

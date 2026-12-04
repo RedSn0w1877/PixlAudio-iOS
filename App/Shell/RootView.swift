@@ -1,6 +1,7 @@
 import Combine
 import PixlFoundation
 import PixlModel
+import PixlNet
 import SwiftUI
 import UIKit
 
@@ -93,6 +94,15 @@ struct RootView: View {
         }
         .task(id: playback.current?.id) {
             await themeStore.update(for: playback.current)
+        }
+        // Animated covers follow the playing song and the setting (a change cancels the last run); the next song in the
+        // queue is read when the run starts, so a queue edit doesn't reset the cover that is showing.
+        .task(id: AnimatedCoverFollowKey(songId: playback.current?.id, mode: settings.appearance.animatedCoversMode)) {
+            let next = playback.currentIndex.flatMap { index in
+                playback.queue.indices.contains(index + 1) ? playback.queue[index + 1] : nil
+            }
+            await environment.animatedCovers.follow(current: playback.current, next: next,
+                                                    mode: settings.appearance.animatedCoversMode)
         }
         .onChange(of: router.selection, initial: true) { _, tab in
             if !builtTabs.contains(tab) { builtTabs.insert(tab) }
@@ -288,4 +298,10 @@ nonisolated enum HiddenTabPrebuild {
     static func order(selected: RootTab, built: Set<RootTab>) -> [RootTab] {
         [RootTab.home, .library, .search].filter { $0 != selected && !built.contains($0) }
     }
+}
+
+/// What the shell's animated-cover task is keyed on: the playing song and the setting.
+private nonisolated struct AnimatedCoverFollowKey: Hashable {
+    var songId: String?
+    var mode: AnimatedCoversMode
 }

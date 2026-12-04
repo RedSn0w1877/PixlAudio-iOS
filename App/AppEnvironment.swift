@@ -1,6 +1,7 @@
 import Observation
 import PixlLibrary
 import PixlModel
+import PixlNet
 import SwiftData
 import SwiftUI
 
@@ -66,6 +67,9 @@ final class AppEnvironment {
     /// Music brain stage 5 (docs/brain-spec.md, 3.3): tempo and loudness measured from the song that plays (Developer mode's
     /// "Tempo and loudness" row reads its status). Nil in UI tests.
     let audioMeasurer: AudioMeasurer?
+    /// Animated covers (Android `live-canvas`, 2026-12-03): the playing song's looping cover video for the full player's
+    /// card, the next song's prefetch, and Developer mode's "Animated cover" row. Looks nothing up in UI tests.
+    let animatedCovers: AnimatedCoverController
     /// What the listener does to the music brain by hand (docs/brain-spec.md, 8.3, 8.5): "Start station", "Not for
     /// me" and its bar, the Familiar / Blend / Discover switch, a Home row's card.
     let brainActions: BrainActions
@@ -366,6 +370,26 @@ final class AppEnvironment {
                                     playCounts: playCounts, engine: realPlayback?.engine, autoplay: autoplayController)
         let endlessState = EndlessState(defaults: isUITest ? nil : UserDefaults.standard, brain: brain)
         endless = endlessState
+        // Animated covers: built here, idle until a song plays (`RootView` follows the playing song). One ephemeral
+        // session without cookies for the catalog, the token scrape and the videos; nothing about the listener is sent.
+        do {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.httpShouldSetCookies = false
+            configuration.httpCookieAcceptPolicy = .never
+            configuration.urlCache = nil
+            let http = URLSessionHTTPClient(session: URLSession(configuration: configuration))
+            let configuredToken = (Bundle.main.object(forInfoDictionaryKey: "PixlCatalogToken") as? String) ?? ""
+            let tokens = CatalogTokenProvider(http: http,
+                                              store: DefaultsCanvasTokenStore(defaults: isUITest ? nil : .standard),
+                                              configuredToken: configuredToken)
+            let resolver = CanvasResolver(sources: [CatalogCanvasSource(http: http, tokens: tokens)],
+                                          cache: FileCanvasCacheStore(url: isUITest ? nil : FileCanvasCacheStore.defaultURL()))
+            let videoCache = CanvasVideoCache(http: http, directory: isUITest ? nil : CanvasVideoCache.defaultDirectory())
+            let isrcPersistence = persistence
+            animatedCovers = AnimatedCoverController(resolver: resolver, videoCache: videoCache,
+                                                     isrcOf: { song in await SongISRC.isrc(for: song, persistence: isrcPersistence) },
+                                                     enabled: !isUITest)
+        }
         // The spoken host (Endless Listening, milestone E2): created here, watches nothing until its switch is on (`start()` below).
         if let realPlayback {
             endlessState.voice = HostVoiceController(endless: endlessState, brain: brain, playback: playback, engine: realPlayback.engine)
