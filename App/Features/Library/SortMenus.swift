@@ -57,7 +57,7 @@ struct LibrarySortMenuContent: View {
         if tab == .albums {
             Section("View") {
                 Picker("View", selection: Binding(get: { settings.library.isAlbumsListView },
-                                                  set: { settings.library.isAlbumsListView = $0 })) {
+                                                  set: { settings.library.setAlbumsListView($0) })) {
                     Label("Grid", systemImage: "square.grid.2x2").tag(false)
                     Label("List", systemImage: "list.bullet").tag(true)
                 }

@@ -1,7 +1,8 @@
 import Testing
 @testable import PixlFoundation
 
-/// Android `CoverFlowMathTest` (branch cover-flow), test for test: same inputs and tolerances, positions in Double.
+/// Android `CoverFlowMathTest` (PR #78, coverflow-albums), test for test: same inputs and tolerances, positions in
+/// Double.
 @Suite struct CoverFlowMathTests {
     private typealias M = CoverFlowMath
 
@@ -12,23 +13,56 @@ import Testing
         #expect(close(M.offsetX(0), 0))
         #expect(close(M.scale(0), 1))
         #expect(close(M.alpha(0), 1))
-        #expect(M.zIndex(5, centre: 5) == 0)
-        #expect(M.zIndex(6, centre: 5) < M.zIndex(5, centre: 5))
+        #expect(M.zIndex(0) == 0)
+        #expect(M.zIndex(1) < M.zIndex(0))
+        #expect(M.zIndex(-1) < M.zIndex(0))
     }
 
-    @Test func neighboursTurnTowardsTheCentreRecedeAndStack() {
-        #expect(close(M.rotationY(1), M.sideAngle, 1e-4))
-        #expect(close(M.rotationY(-1), -M.sideAngle, 1e-4))
-        #expect(close(M.rotationY(3), M.sideAngle, 1e-4))
+    /// Android's sign: positive pushes a layer's right edge away; a right-hand cover faces the middle when its left edge
+    /// recedes, so it turns negative. The app's `CoverFlowFacingTests` checks the look on rendered pixels.
+    @Test func stackCoversFaceTheMiddleTheRightStackTurnsNegativeTheLeftPositive() {
+        #expect(close(M.rotationY(1), -M.sideAngle, 1e-4))
+        #expect(close(M.rotationY(-1), M.sideAngle, 1e-4))
+        #expect(close(M.rotationY(3), -M.sideAngle, 1e-4))
+        #expect(close(M.rotationY(-4.2), M.sideAngle, 1e-4))
+    }
+
+    @Test func aCoverOnlyTurnsWithinTheLastSlotBeforeTheMiddleEasingInAndOut() {
+        #expect(M.turn(0) == 0)
+        #expect(close(M.turn(0.5), 0.5))
+        #expect(M.turn(1) == 1)
+        #expect(M.turn(2.5) == 1)
+        // Smoothstep: flat-ish at both ends of the slot.
+        #expect(M.turn(0.1) < 0.05)
+        #expect(M.turn(0.9) > 0.95)
+        var last = -1.0
+        var a = 0.0
+        while a <= 1.5 {
+            let t = M.turn(a)
+            #expect(t >= last)
+            last = t
+            a += 0.02
+        }
+        // Beyond one slot every stack cover holds the same angle and depth.
+        #expect(close(M.rotationY(1), M.rotationY(2.6)))
+        #expect(close(M.scale(1), M.sideScale, 1e-4))
+        #expect(close(M.scale(3.7), M.sideScale, 1e-4))
+    }
+
+    @Test func aWideCentreGapThenTightStacks() {
         #expect(close(M.offsetX(1), M.firstOffset, 1e-4))
         #expect(close(M.offsetX(3), M.firstOffset + 2 * M.stackStep, 1e-4))
         #expect(close(M.offsetX(-2), -M.offsetX(2)))
-        #expect(close(M.scale(1), M.sideScale, 1e-4))
-        #expect(M.scale(3) < M.scale(1))
-        // Monotonic while leaving the centre.
+        // Side spacing 22-30 % of a cover; the centre gap at least twice that.
+        #expect((0.22...0.30).contains(M.stackStep))
+        #expect(M.firstOffset >= 2 * M.stackStep)
+        // The first neighbour clears the middle cover (its half, plus a little).
+        #expect(M.firstOffset > 0.5 + 0.1)
+        // Linear (an even glide) across the gap, monotonic everywhere.
+        #expect(close(M.offsetX(0.5), M.firstOffset * 0.5))
         var last = -1.0
         var d = 0.0
-        while d <= 4 {
+        while d <= 5 {
             let x = M.offsetX(d)
             #expect(x >= last)
             last = x
@@ -36,10 +70,27 @@ import Testing
         }
     }
 
+    @Test func nearerTheMiddleDrawsInFrontInBothStacks() {
+        #expect(M.zIndex(1) > M.zIndex(2))
+        #expect(M.zIndex(-1) > M.zIndex(-2))
+        #expect(M.zIndex(-2.25) > M.zIndex(-3.25))
+        // A cover passing the middle: the one arriving goes on top at the halfway point.
+        #expect(M.zIndex(0.4) > M.zIndex(-0.6))
+        #expect(M.zIndex(0.6) < M.zIndex(-0.4))
+    }
+
+    @Test func theCameraScalesWithTheCover() {
+        #expect(close(2 * M.cameraDistance(300), M.cameraDistance(600), 1e-4))
+        #expect(close(M.cameraDistance(720), M.cameraCovers * 720 / 72, 1e-4))
+        // iOS: the same camera in points, 2.6 S.
+        #expect(close(M.perspectiveDistance(200), 520, 1e-9))
+        #expect(close(2 * M.perspectiveDistance(150), M.perspectiveDistance(300), 1e-9))
+    }
+
     @Test func coversFadeOutAtTheWindowEdge() {
-        #expect(M.alpha(3) == 1)
-        #expect(close(M.alpha(4), 0.5))
-        #expect(M.alpha(4.5) == 0)
+        #expect(M.alpha(4) == 1)
+        #expect(close(M.alpha(5), 0.5))
+        #expect(M.alpha(5.5) == 0)
     }
 
     @Test func reduceMotionLaysTheCoversFlatSideBySide() {
@@ -54,10 +105,10 @@ import Testing
         #expect(M.centreIndex(-0.4, count: 10) == 0)
         #expect(M.centreIndex(9.4, count: 10) == 9)
         #expect(M.windowStart(2) == 0)
-        #expect(M.windowEnd(2, count: 100) == 6)
+        #expect(M.windowEnd(2, count: 100) == 7)
         #expect(M.windowEnd(8, count: 10) == 9)
-        // At most 9 built.
-        #expect(M.windowEnd(50, count: 100) - M.windowStart(50) + 1 == 9)
+        // At most 11 built.
+        #expect(M.windowEnd(50, count: 100) - M.windowStart(50) + 1 == 11)
     }
 
     @Test func tapsLandOnTheCentreInsideItsWidthElseOnTheNearestSideCover() {

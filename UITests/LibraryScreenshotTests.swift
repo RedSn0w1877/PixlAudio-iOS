@@ -16,7 +16,43 @@ final class LibraryScreenshotTests: XCTestCase {
     func testLibraryLikedDark() throws { try capture("libraryLiked", "dark", ready: "library.page.liked") }
     func testLibraryCompactNavLight() throws { try capture("libraryCompactNav", "light", ready: "library.page.albums") }
     func testLibraryCompactNavDark() throws { try capture("libraryCompactNav", "dark", ready: "library.page.albums") }
-    /// Cover Flow (2026-12-03): the carousel on the demo albums, and its middle cover flipped to the track list.
+    /// Cover Flow inline in Library > Albums (2026-12-04, Android PR #78): the third view of the tools row (List | Grid |
+    /// Cover Flow, no sort button), the carousel under the tab pill, the Shuffle pill beside the scrubber.
+    func testLibraryAlbumsCoverFlowLight() throws {
+        try capture("libraryAlbumsCoverFlow", "light", ready: "coverFlow.carousel") { app in self.showAlbumsPage(app) }
+    }
+    func testLibraryAlbumsCoverFlowDark() throws {
+        try capture("libraryAlbumsCoverFlow", "dark", ready: "coverFlow.carousel") { app in self.showAlbumsPage(app) }
+    }
+    /// A drag on the carousel moves the covers (full screen: on CI a `-screen library…` launch leaves Library's pager
+    /// on its first page, so the inline page is off screen there; see the 2026-12-04 handoff).
+    func testCoverFlowDragMovesTheCovers() throws {
+        try capture("coverFlow", "light", ready: "coverFlow.carousel", suffix: "-dragged") { app in
+            let carousel = app.descendants(matching: .any)["coverFlow.carousel"].firstMatch
+            let title = app.descendants(matching: .any)["coverFlow.title"].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 10), "the title under the carousel is missing")
+            Thread.sleep(forTimeInterval: 1.0)
+            let before = title.label
+            let start = carousel.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.46))
+            let end = carousel.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.46))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertTrue(carousel.exists, "the carousel went away after a drag")
+            XCTAssertNotEqual(title.label, before, "the drag did not move the covers")
+        }
+    }
+    /// Turning the phone on Library > Albums expands Cover Flow full screen; turning it back closes it.
+    func testLibraryAlbumsCoverFlowTurnsFullScreenInLandscape() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        try capture("libraryAlbumsCoverFlow", "dark", ready: "coverFlow.carousel", suffix: "-landscape") { app in
+            self.showAlbumsPage(app)
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertTrue(app.descendants(matching: .any)["screen.coverFlow"].firstMatch.waitForExistence(timeout: 10),
+                          "turning the phone on Albums did not open Cover Flow full screen")
+        }
+    }
+    /// Cover Flow full screen (2026-12-03): the carousel on the demo albums, and its middle cover flipped to the track
+    /// list.
     func testCoverFlowLight() throws { try capture("coverFlow", "light", ready: "coverFlow.carousel") }
     func testCoverFlowDark() throws { try capture("coverFlow", "dark", ready: "coverFlow.carousel") }
     func testCoverFlowFlippedLight() throws {
@@ -135,6 +171,14 @@ final class LibraryScreenshotTests: XCTestCase {
     func testPlaylistEditDark() throws { try capture("playlistEdit", "dark", ready: "screen.playlistEditor") }
 
     // MARK: - Helper
+
+    /// A `-screen library…` launch selects the tab but can leave the pager on its first page (seen on CI with every
+    /// Library tab shot, not only Cover Flow): tap the tab in the pill so the Albums page is the one on screen.
+    private func showAlbumsPage(_ app: XCUIApplication) {
+        let albums = app.buttons.matching(NSPredicate(format: "label == %@", "Albums")).firstMatch
+        if albums.waitForExistence(timeout: 5) && albums.isHittable { albums.tap() }
+        Thread.sleep(forTimeInterval: 1.5)
+    }
 
     private func capture(_ screen: String, _ appearance: String, ready: String, tap: String? = nil, suffix: String = "",
                          interact: ((XCUIApplication) -> Void)? = nil) throws {

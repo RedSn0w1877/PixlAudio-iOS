@@ -4,23 +4,73 @@ import PixlModel
 import SwiftUI
 import UIKit
 
-/// Cover Flow (owner item 5, Android `CoverFlowScreen`, branch cover-flow): the iPod classic's carousel, ported with
-/// Liquid Glass. Every number lives in `CoverFlowMath` (geometry, springs, timings) or below (layout pt);
-/// docs/handoff/2026-12-03-cover-flow.md lists them all.
+/// Cover Flow (owner item 5, Android `CoverFlowScreen`, PR #78 coverflow-albums): the iPod classic's carousel, ported
+/// with Liquid Glass. Since 2026-12-04 it is a view mode of Library > Albums (owner: "the cover flow needs to be
+/// integrated in the albums section"): the third button of the Albums tools row (List | Grid | Cover Flow), drawn
+/// inline under the Library header and the tab pill (`CoverFlowAlbumsPage`). Turning the phone to landscape on the
+/// Albums tab expands it full screen (`CoverFlowView`, a full-screen cover); turning it back closes it. Albums only.
+/// Every number lives in `CoverFlowMath` (geometry, springs, timings) or below (layout pt);
+/// docs/handoff/2026-12-04-coverflow-albums.md lists them all.
 ///
-///  portrait   status bar + 8; 48 pt row (16 pt gutter): Back (48 pt glass circle), 12, "Cover Flow" 28/34 bold,
-///             play / pause (48 pt glass circle) while something is loaded. 12; chips Albums / Playlists / Artists
-///             (36 pt, 8 apart). The carousel fills the rest: S = min(0.66 W, 0.62 H), the cover's middle at 46 % of
-///             the area. Under it: title 26/32 bold (fit wide-to-narrow on one line), subtitle 16/22, the brain's note
-///             13/18 primary; 8; the scrubber (44 pt touch); 12; Shuffle (64 pt glass pill tinted primary, 26 pt icon,
-///             18/24 semibold, min 200 wide); home indicator + 16.
-///  landscape  one 48 pt top row (back, title, chips, play / pause); S = min(0.30 W, 0.66 H); title 22/28; the scrubber
-///             and a 48 pt Shuffle pill share the bottom row.
-///
-/// Presented as a full-screen cover: no tab bar, no mini player (a play / pause sits in the top row instead).
+///  inline     the carousel fills the page: S = min(0.50 W, 0.60 H), the cover's middle at 46 % of the area. Under it:
+///             title 22/28 bold (fit wide-to-narrow on one line), subtitle 14/20, the brain's note 13/18 primary; 4;
+///             one row (16 pt gutter): the scrubber (flexible), 12, a 48 pt Shuffle pill; then 12 above the tab bar
+///             and mini player (their room is the page's safe area, `BottomBarsClearance`).
+///  full       landscape: status bar + 8; one 48 pt top row (Back, "Cover Flow", play / pause); S = min(0.30 W, 0.66 H);
+///             the same title block and bottom row; home indicator + 8.
+
+/// The album in the middle when Cover Flow was last on screen (Android `CoverFlowMemory`), so the inline page and the
+/// full-screen view pick up where the other left off (for the process; a restart starts at the playing album again).
+enum CoverFlowMemory {
+    static var centreKey: String?
+}
+
+/// Full screen, opened by turning the phone to landscape on Library > Albums; turning it back closes it. Presented as a
+/// full-screen cover: no tab bar, no mini player (a play / pause sits in the top row instead).
 struct CoverFlowView: View {
-    /// Opened by turning the phone on Library: turning it back to portrait closes it.
+    /// Opened by turning the phone on Library > Albums: turning it back to portrait closes it.
     let openedByRotation: Bool
+
+    @Environment(Router.self) private var router
+    @Environment(\.appTheme) private var theme
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var landscape: Bool { verticalSizeClass == .compact }
+
+    var body: some View {
+        CoverFlowAlbums(fullScreen: true, bottomPadding: 0, onExit: close)
+            .background(theme.surface.ignoresSafeArea())
+            .onAppear { InterfaceOrientationLock.coverFlowAppeared(rotated: openedByRotation) }
+            .onDisappear { InterfaceOrientationLock.coverFlowDisappeared() }
+            .onChange(of: landscape) { wasLandscape, isLandscape in
+                // Opened by turning the phone: turning it back closes it, like the iPod.
+                if openedByRotation && wasLandscape && !isLandscape { close() }
+            }
+            // A container, so the id doesn't replace the carousel's and the buttons' own.
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("screen.coverFlow")
+    }
+
+    private func close() {
+        if router.cover?.isCoverFlow == true { router.dismissCover() }
+    }
+}
+
+/// Library > Albums in Cover Flow mode: the carousel inline in the page, above the tab bar and the mini player.
+struct CoverFlowAlbumsPage: View {
+    /// Room under the Shuffle row (Android: nav bar + mini player + 12; here the bars' room is the safe area).
+    let bottomPadding: CGFloat
+
+    var body: some View {
+        CoverFlowAlbums(fullScreen: false, bottomPadding: bottomPadding, onExit: nil)
+    }
+}
+
+/// The carousel, its title block and its bottom row: inline (`fullScreen` false) or full screen (with the top row).
+private struct CoverFlowAlbums: View {
+    let fullScreen: Bool
+    let bottomPadding: CGFloat
+    let onExit: (() -> Void)?
 
     @Environment(AppEnvironment.self) private var env
     @Environment(LibraryStore.self) private var library
@@ -35,7 +85,7 @@ struct CoverFlowView: View {
     @State private var flip = CoverFlowFlip(reduceMotion: UIAccessibility.isReduceMotionEnabled)
     @State private var actions = CoverFlowActions()
     @State private var note: CoverFlowLandingNote?
-    @State private var positionedKind: CoverFlowKind?
+    @State private var positioned = false
     /// Reflections are off with Reduce Motion and on phones short of memory (Android `isLowRamDevice`).
     private let reflections = !UIAccessibility.isReduceMotionEnabled && ProcessInfo.processInfo.physicalMemory >= 3 << 30
 
@@ -44,19 +94,16 @@ struct CoverFlowView: View {
     var body: some View {
         let landscape = self.landscape
         VStack(spacing: 0) {
-            Spacer().frame(height: 8)
-            topRow(landscape: landscape)
-            if !landscape {
-                Spacer().frame(height: 12)
-                chips
-                    .padding(.horizontal, Redesign.gutter)
+            if fullScreen {
+                Spacer().frame(height: 8)
+                topRow
             }
             GeometryReader { proxy in
                 let geometry = CoverFlowGeometry(area: proxy.size, landscape: landscape)
                 if model.items.isEmpty {
                     if !model.loading {
-                        Text(model.kind.emptyText)
-                            .pixlFont(.custom(size: 16, lineHeight: 22))
+                        Text(CoverFlowKind.albums.emptyText)
+                            .pixlFont(.custom(size: 14, lineHeight: 20))
                             .foregroundStyle(theme.onSurfaceVariant)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -66,52 +113,41 @@ struct CoverFlowView: View {
                         .accessibilityIdentifier("coverFlow.carousel")
                 }
             }
-            CoverFlowTitleBlock(model: model, controller: controller, note: note, landscape: landscape)
+            CoverFlowTitleBlock(model: model, controller: controller, note: note)
                 .padding(.horizontal, Redesign.gutter)
                 .modifier(FlipDimmed(flip: flip))
-            Spacer().frame(height: landscape ? 4 : 8)
-            if landscape {
-                HStack(spacing: 16) {
-                    CoverFlowScrubber(model: model, controller: controller, enabled: !flip.isFlipped)
-                    shuffleButton(compact: true)
-                }
-                .padding(.horizontal, Redesign.gutter)
-                Spacer().frame(height: 8)
-            } else {
+            Spacer().frame(height: 4)
+            HStack(spacing: 12) {
                 CoverFlowScrubber(model: model, controller: controller, enabled: !flip.isFlipped)
-                    .padding(.horizontal, Redesign.gutter)
-                Spacer().frame(height: 12)
-                shuffleButton(compact: false)
-                Spacer().frame(height: 16)
+                shuffleButton
             }
+            .padding(.horizontal, Redesign.gutter)
+            Spacer().frame(height: fullScreen ? 8 : bottomPadding)
         }
-        .background(theme.surface.ignoresSafeArea())
         .environment(model)
         .onAppear {
             configureActions()
-            InterfaceOrientationLock.coverFlowAppeared(rotated: openedByRotation)
-            model.load(model.kind, library: library, brain: env.brain, brainEngine: settings.ai.brainEngine)
+            model.load(.albums, library: library, brain: env.brain, brainEngine: settings.ai.brainEngine)
         }
         .onDisappear {
             controller.stop()
             flip.reset()
-            InterfaceOrientationLock.coverFlowDisappeared()
         }
         .onChange(of: library.revision) { _, _ in
-            model.load(model.kind, library: library, brain: env.brain, brainEngine: settings.ai.brainEngine)
+            model.load(.albums, library: library, brain: env.brain, brainEngine: settings.ai.brainEngine)
         }
         .onChange(of: model.itemsRevision) { _, _ in positionAfterLoad() }
-        .onChange(of: landscape) { wasLandscape, isLandscape in
-            // Opened by turning the phone: turning it back closes it, like the iPod.
-            if openedByRotation && wasLandscape && !isLandscape { close() }
+        .onChange(of: controller.centre) { _, centre in remember(centre) }
+        .onChange(of: router.cover?.isCoverFlow == true) { _, coverOpen in
+            // Inline: the full-screen view (over this page) went away, so pick up the album it left in the middle.
+            if !fullScreen && !coverOpen { restoreFromMemory() }
         }
         .accessibilityAction(.escape) { back() }
-        .accessibilityIdentifier("screen.coverFlow")
     }
 
-    // MARK: Top row and chips
+    // MARK: Top row (full screen only)
 
-    private func topRow(landscape: Bool) -> some View {
+    private var topRow: some View {
         HStack(spacing: 0) {
             GlassCircleButton(systemImage: "arrow.left", accessibilityLabel: LocalizedStringKey(CoverFlowStrings.back),
                               size: Redesign.headerButtonSize, iconSize: 20,
@@ -124,13 +160,7 @@ struct CoverFlowView: View {
                 .foregroundStyle(theme.onSurface)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
-            if landscape {
-                Spacer().frame(width: 16)
-                chips
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Spacer(minLength: 0)
-            }
+            Spacer(minLength: 0)
             if playback.hasItem {
                 Spacer().frame(width: 8)
                 GlassCircleButton(systemImage: playback.isPlaying ? "pause.fill" : "play.fill",
@@ -146,41 +176,30 @@ struct CoverFlowView: View {
         .padding(.horizontal, Redesign.gutter)
     }
 
-    private var chips: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(CoverFlowKind.allCases, id: \.self) { kind in
-                    RedesignFilterChip(label: kind.title, isSelected: kind == model.kind) { select(kind) }
-                        .accessibilityIdentifier("coverFlow.kind.\(kind.rawValue)")
-                }
-            }
-        }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-    }
-
     // MARK: Shuffle
 
-    private func shuffleButton(compact: Bool) -> some View {
+    /// Android `ShuffleButton`: 48 pt tall, 24 pt corners, 18 pt sides, primary; 22 pt icon, 8, "Shuffle" 16/22
+    /// semibold onPrimary; springy press. A glass pill tinted primary (prominent).
+    private var shuffleButton: some View {
         let enabled = !flip.isFlipped && !model.items.isEmpty
-        let shape = RoundedRectangle(cornerRadius: compact ? 24 : 32, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         return Button(action: shuffle) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "shuffle")
-                    .font(.system(size: compact ? 18 : 21, weight: .semibold))
-                    .frame(width: compact ? 22 : 26, height: compact ? 22 : 26)
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 22, height: 22)
                 Text(CoverFlowStrings.shuffle)
-                    .pixlFont(.custom(size: 18, weight: .semibold, lineHeight: 24))
+                    .pixlFont(.custom(size: 16, weight: .semibold, lineHeight: 22))
                     .lineLimit(1)
             }
             .foregroundStyle(theme.onPrimary)
-            .padding(.horizontal, compact ? 18 : 28)
-            .frame(minWidth: compact ? nil : 200)
-            .frame(height: compact ? 48 : 64)
+            .padding(.horizontal, 18)
+            .frame(height: 48)
             .contentShape(shape)
             .pixlGlass(in: shape, tint: theme.primary.opacity(GlassTint.prominent), interactive: true)
         }
         .buttonStyle(SpringyPressButtonStyle())
+        .fixedSize()
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.5)
         .accessibilityLabel(CoverFlowStrings.shuffleHint)
@@ -243,39 +262,51 @@ struct CoverFlowView: View {
         flip.close { model.closeBack() }
     }
 
-    private func select(_ kind: CoverFlowKind) {
-        guard kind != model.kind else { return }
-        flip.reset()
-        note = nil
-        controller.stop()
-        model.load(kind, library: library, brain: env.brain, brainEngine: settings.ai.brainEngine)
-    }
+    // MARK: Where it starts
 
-    /// Where a list starts: the playing album / artist when there is one, else the first; a shorter list clamps.
+    /// The album last in the middle (inline or full screen), else the playing album, else the first; a shorter list
+    /// clamps.
     private func positionAfterLoad() {
         let items = model.items
         controller.count = items.count
         guard !items.isEmpty else { return }
-        if positionedKind != model.kind {
-            positionedKind = model.kind
-            let song = playback.current
-            let start: Int = switch model.kind {
-            case .albums: song.flatMap { s in items.firstIndex { $0.id == String(s.albumId) } } ?? 0
-            case .artists: song.flatMap { s in items.firstIndex { $0.id == String(s.artistId) } } ?? 0
-            case .playlists: 0
-            }
-            controller.snapTo(start)
+        if !positioned {
+            positioned = true
+            controller.snapTo(startIndex(items))
+            remember(controller.centre)
         } else if controller.position > Double(items.count - 1) {
             controller.snapTo(items.count - 1)
         }
     }
 
-    private func back() {
-        if flip.isFlipped { closeFlip() } else { close() }
+    private func startIndex(_ items: [CoverFlowItem]) -> Int {
+        if let key = CoverFlowMemory.centreKey, let remembered = items.firstIndex(where: { $0.key == key }) {
+            return remembered
+        }
+        if let song = playback.current, let playing = items.firstIndex(where: { $0.id == String(song.albumId) }) {
+            return playing
+        }
+        return 0
     }
 
-    private func close() {
-        if router.cover?.isCoverFlow == true { router.dismissCover() }
+    /// Remembers the album in the middle, for the other view (inline or full screen).
+    private func remember(_ centre: Int) {
+        guard positioned, model.items.indices.contains(centre) else { return }
+        CoverFlowMemory.centreKey = model.items[centre].key
+    }
+
+    private func restoreFromMemory() {
+        let items = model.items
+        guard positioned, !items.isEmpty, let key = CoverFlowMemory.centreKey,
+              let index = items.firstIndex(where: { $0.key == key }), index != controller.centre else { return }
+        flip.reset()
+        model.closeBack()
+        note = nil
+        controller.snapTo(index)
+    }
+
+    private func back() {
+        if flip.isFlipped { closeFlip() } else { onExit?() }
     }
 }
 
@@ -285,7 +316,6 @@ private struct CoverFlowTitleBlock: View {
     let model: CoverFlowModel
     let controller: CoverFlowController
     let note: CoverFlowLandingNote?
-    let landscape: Bool
 
     @Environment(\.appTheme) private var theme
 
@@ -296,14 +326,13 @@ private struct CoverFlowTitleBlock: View {
             if items.indices.contains(c) {
                 let item = items[c]
                 FitWidthTitle(text: item.title,
-                              face: ExpressiveFace(size: landscape ? 22 : 26, weight: .bold, width: .expanded,
-                                                   tracking: landscape ? -0.2 : -0.3),
+                              face: ExpressiveFace(size: 22, weight: .bold, width: .expanded, tracking: -0.2),
                               narrowest: .compressed, lines: 1, alignment: .center)
                     .foregroundStyle(theme.onSurface)
-                    .frame(minHeight: landscape ? 28 : 32)
+                    .frame(minHeight: 28)
                     .accessibilityIdentifier("coverFlow.title")
                 Text(item.displaySubtitle)
-                    .pixlFont(.custom(size: 16, lineHeight: 22))
+                    .pixlFont(.custom(size: 14, lineHeight: 20))
                     .foregroundStyle(theme.onSurfaceVariant)
                     .lineLimit(1)
                     .multilineTextAlignment(.center)
