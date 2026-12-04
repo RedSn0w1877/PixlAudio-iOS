@@ -87,7 +87,8 @@ final class ScreenshotTests: XCTestCase {
         field.tap()
         field.typeText("love")
         XCTAssertTrue(field.isHittable, "the field went under the keyboard")
-        attachScreenshot(app, "tabBarSearchField-light")
+        // Mid-test: `attachScreenshot` ends the app, and the Home circle is checked below (it read a terminated app).
+        attachScreenshot(app, "tabBarSearchField-light", terminate: false)
         let home = app.descendants(matching: .any)["navBar.home"].firstMatch
         XCTAssertTrue(home.waitForExistence(timeout: 5), "the Home circle is missing on Search")
         home.tap()
@@ -95,6 +96,7 @@ final class ScreenshotTests: XCTestCase {
                       "the Home circle did not go home")
         XCTAssertTrue(app.descendants(matching: .any)["navBar.library"].firstMatch.waitForExistence(timeout: 5),
                       "the bar did not flip back to the tab segments")
+        app.terminate()
     }
 
     /// Scrolling Home down minimizes the bar (symbols only, narrow, lower); scrolling back up restores it.
@@ -128,14 +130,14 @@ final class ScreenshotTests: XCTestCase {
         return app
     }
 
-    private func attachScreenshot(_ app: XCUIApplication, _ name: String) {
+    private func attachScreenshot(_ app: XCUIApplication, _ name: String, terminate: Bool = true) {
         // Let the pill settle and the next tab's artwork and glass render.
         Thread.sleep(forTimeInterval: 1.5)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
-        app.terminate()
+        if terminate { app.terminate() }
     }
 
     private static let readyIdentifiers: [String: String] = [

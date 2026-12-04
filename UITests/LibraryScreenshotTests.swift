@@ -68,9 +68,25 @@ final class LibraryScreenshotTests: XCTestCase {
     }
     /// The ⋯ menu: the artist image actions (Android's pencil) and Block artist.
     func testArtistDetailMenuLight() throws {
-        try capture("artistDetail", "light", ready: "screen.artistDetail", tap: "More options", suffix: "-menu") { app in
-            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Choose")).firstMatch
-                              .waitForExistence(timeout: 10), "the artist image action is missing from the menu")
+        try capture("artistDetail", "light", ready: "screen.artistDetail", suffix: "-menu") { app in
+            // The page's id reaches its header buttons as soon as the push starts, and a tap during the push is
+            // dropped: wait until ⋯ has stopped moving, and tap it again if the first tap opened nothing.
+            let more = app.buttons.matching(NSPredicate(format: "label == %@", "More options")).firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 10), "More options is missing on artistDetail")
+            Self.waitUntilSettled(more)
+            // A button or, as the system may report a menu's rows, a menu item.
+            let choose = app.descendants(matching: .any).matching(NSPredicate(
+                format: "(elementType == %d OR elementType == %d) AND label BEGINSWITH %@",
+                XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.menuItem.rawValue, "Choose"))
+                .firstMatch
+            more.tap()
+            if !choose.waitForExistence(timeout: 5) {
+                Thread.sleep(forTimeInterval: 1.0)
+                if !choose.exists { more.tap() }
+            }
+            let found = choose.waitForExistence(timeout: 5)
+            if !found { self.attachTree(app, "artistMenu-tree") }
+            XCTAssertTrue(found, "the artist image action is missing from the menu")
         }
     }
     func testGenreDetailLight() throws { try capture("genreDetail", "light", ready: "screen.genreDetail") }
@@ -135,6 +151,27 @@ final class LibraryScreenshotTests: XCTestCase {
     func testPlaylistEditDark() throws { try capture("playlistEdit", "dark", ready: "screen.playlistEditor") }
 
     // MARK: - Helper
+
+    /// Waits (≤ 10 s) until `element`'s frame holds still for 0.5 s.
+    private static func waitUntilSettled(_ element: XCUIElement) {
+        let deadline = Date().addingTimeInterval(10)
+        var last = CGRect.null
+        var stableSince = Date()
+        while Date() < deadline {
+            let frame = element.frame
+            if frame != last { last = frame; stableSince = Date() }
+            if Date().timeIntervalSince(stableSince) >= 0.5 { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+    }
+
+    /// The accessibility tree as a text attachment, for a failure CI can't show otherwise.
+    private func attachTree(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(string: app.debugDescription)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 
     private func capture(_ screen: String, _ appearance: String, ready: String, tap: String? = nil, suffix: String = "",
                          interact: ((XCUIApplication) -> Void)? = nil) throws {

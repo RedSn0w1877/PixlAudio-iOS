@@ -75,11 +75,26 @@ final class SettingsScreenshotTests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.0)
         }
         XCTAssertTrue(toggle.waitForExistence(timeout: 5), "the Prepare songs ahead switch is missing")
+        let before = "\(toggle.value ?? "nil") at \(toggle.frame)"
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         let predicate = NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@",
                                     "settings.slider.Monthly budget", "Monthly budget")
         let budget = app.descendants(matching: .any).matching(predicate).firstMatch
-        XCTAssertTrue(budget.waitForExistence(timeout: 8), "the Monthly budget did not appear after turning the switch on")
+        let shown = budget.waitForExistence(timeout: 8)
+        if !shown {
+            // What CI can't show otherwise: the page and its accessibility tree at the failure.
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "singPrepareAhead-failed"
+            shot.lifetime = .keepAlways
+            XCTContext.runActivity(named: "diagnostics") { $0.add(shot) }
+            let tree = XCTAttachment(string: "switch before the tap: \(before), after: \(toggle.value ?? "nil")\n\n"
+                                     + app.debugDescription)
+            tree.name = "singPrepareAhead-tree"
+            tree.lifetime = .keepAlways
+            XCTContext.runActivity(named: "diagnostics tree") { $0.add(tree) }
+        }
+        XCTAssertTrue(shown, "the Monthly budget did not appear after turning the switch on (switch \(before) -> "
+                      + "\(toggle.value ?? "nil"))")
     }
 
     /// Scrolls until the whole downloaded model's row is above the mini player (it sits in the Advanced block, under

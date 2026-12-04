@@ -106,6 +106,9 @@ struct CoverFlowView: View {
             if openedByRotation && wasLandscape && !isLandscape { close() }
         }
         .accessibilityAction(.escape) { back() }
+        // A container, so the screen id doesn't replace its controls' own (`coverFlow.carousel`, `coverFlow.back`,
+        // `coverFlow.flipBack`): set on a plain stack it was copied onto every child (CI run 47299689878).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.coverFlow")
     }
 

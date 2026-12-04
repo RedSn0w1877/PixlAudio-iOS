@@ -120,11 +120,48 @@ final class SpatialScreenshotTests: XCTestCase {
         let more = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "player.more",
                                                     "More options")).firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 20), "the player's ⋯ menu is missing")
+        // The ⋯ exists as soon as the player is in the tree, still below the screen while the sheet expands on launch
+        // (the animated-cover player, 2026-12-03, settles later): a tap then hits the moving sheet and no menu opens.
+        // Wait until it sits in the top bar and has stopped moving.
+        waitUntilSettled(more, app)
+        // A button or, as the system may report a menu's rows, a menu item.
+        let row = app.descendants(matching: .any).matching(NSPredicate(
+            format: "(elementType == %d OR elementType == %d) AND label BEGINSWITH %@",
+            XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.menuItem.rawValue, "Spatial audio"))
+            .firstMatch
         more.tap()
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Spatial audio")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "the menu has no Spatial audio row")
+        if !row.waitForExistence(timeout: 5) {
+            // A tap the menu swallowed while its button still animated: once more, then the row must be there.
+            Thread.sleep(forTimeInterval: 1.0)
+            if !row.exists { more.tap() }
+        }
+        let found = row.waitForExistence(timeout: 5)
+        if !found { attachTree(app, "spatialMenu-tree") }
+        XCTAssertTrue(found, "the menu has no Spatial audio row")
         Thread.sleep(forTimeInterval: 0.8)
         return row
+    }
+
+    /// Waits (≤ 10 s) until `element` is in the top half of the screen and its frame holds still for 0.5 s.
+    private func waitUntilSettled(_ element: XCUIElement, _ app: XCUIApplication) {
+        let screen = app.windows.firstMatch.frame
+        let deadline = Date().addingTimeInterval(10)
+        var last = CGRect.null
+        var stableSince = Date()
+        while Date() < deadline {
+            let frame = element.frame
+            if frame != last { last = frame; stableSince = Date() }
+            if frame.minY >= 0, frame.maxY < screen.midY, Date().timeIntervalSince(stableSince) >= 0.5 { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+    }
+
+    /// The accessibility tree as a text attachment, for a failure CI can't show otherwise.
+    private func attachTree(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(string: app.debugDescription)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// The row's subtitle: in its label or value, or as its own text (how a menu item's subtitle reaches
