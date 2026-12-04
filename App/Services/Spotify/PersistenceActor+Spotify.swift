@@ -252,6 +252,23 @@ extension PersistenceActor: SpotifyLibraryStore {
         try songRecords(spotifyId: spotifyId).first.map(Self.value)
     }
 
+    /// The track's ISRCs over all its rows (Android `getIsrcs([id])`): the same track can sit in several playlists, and a
+    /// row imported from an album page has no ISRC while its Liked Songs twin does.
+    func spotifyIsrcs(spotifyId: String) throws -> [String] {
+        try songRecords(spotifyId: spotifyId).compactMap(\.isrc).filter { !$0.isEmpty }
+    }
+
+    /// Fills in a track's ISRC where its rows have none (a strict catalog match, `CanvasIsrcFinder`; Android
+    /// `setIsrcWhereMissing`). Rows that already carry one are never touched.
+    func setIsrcWhereMissing(spotifyId: String, isrc: String) throws {
+        var changed = false
+        for record in try songRecords(spotifyId: spotifyId) where record.isrc?.isEmpty ?? true {
+            record.isrc = isrc
+            changed = true
+        }
+        if changed { try modelContext.save() }
+    }
+
     // MARK: Unified library
 
     /// Writes the unified Spotify rows as a diff (`incrementalSyncMusicData`): `sp:` songs inserted / updated /

@@ -7,9 +7,13 @@ import Foundation
 /// switching, and the same variant the prefetch cached).
 ///
 /// Rule: among H.264 (`avc1`, decodes everywhere) renditions, the cheapest one whose shorter side covers
-/// `targetShortSidePx` (the card's width in pixels): sharp, and no bigger than needed. When none is that large, the
-/// largest there is. HEVC is used only when a playlist has no H.264 at all.
+/// `targetShortSidePx` (the drawn short side in pixels): sharp, and no bigger than needed. When none is that large, the
+/// cheapest of the largest (short sides within `sameSizeTolerance` count as equal). HEVC is used only when a playlist
+/// has no H.264 at all.
 public enum HlsVariantPicker {
+    /// Short sides this close (fraction) count as the same size when nothing is sharp enough.
+    public static let sameSizeTolerance = 0.02
+
     public struct Variant: Sendable, Hashable {
         public var url: String
         public var width: Int
@@ -65,8 +69,13 @@ public enum HlsVariantPicker {
         if !sharp.isEmpty {
             return sharp.min { ($0.shortSide, $0.bandwidth) < ($1.shortSide, $1.bandwidth) }
         }
-        // The largest; among equals the cheapest (Kotlin `maxWith(shortSide, then -bandwidth)`).
-        return pool.max { ($0.shortSide, -$0.bandwidth) < ($1.shortSide, -$1.bandwidth) }
+        // None is sharp enough (the full-bleed player wants ~1800 px): the cheapest of the largest. "Largest" allows
+        // `sameSizeTolerance`, so a 1080x1440 at 14 Mbps never wins over a 1078x1438 at 4 Mbps (seen live 2026-12-04).
+        // Kotlin `filter { shortSide >= largest * (1 - tol) }.minWith(bandwidth, then -shortSide)`; Float maths there.
+        guard let largest = pool.map(\.shortSide).max() else { return nil }
+        let floor = Float(largest) * (1 - Float(sameSizeTolerance))
+        return pool.filter { Float($0.shortSide) >= floor }
+            .min { ($0.bandwidth, -$0.shortSide) < ($1.bandwidth, -$1.shortSide) }
     }
 }
 

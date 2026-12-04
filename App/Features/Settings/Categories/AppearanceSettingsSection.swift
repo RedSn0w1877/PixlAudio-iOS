@@ -78,8 +78,9 @@ struct AppearanceSettingsSection: View {
                                  selectedKey: appearance.animatedCoversMode.storageKey, systemImage: "play.rectangle") {
                     appearance.animatedCoversMode = AnimatedCoversMode.fromStorageKey($0)
                 }
-                // No "Carousel style" row: the player's cover is one card (`PlayerCoverCard`), where neighbours can't
-                // peek in. `carouselStyle` stays stored for backups.
+                // No "Carousel style" row: the player's cover is one picture (full bleed in portrait,
+                // `PlayerFullBleedCover`; a card in landscape, `PlayerCoverCard`), where neighbours can't peek in.
+                // `carouselStyle` stays stored for backups. Player background applies to landscape only now.
             }
             SettingsSubsection(title: L10n.settingsSectionHome) {
                 ThemeSelectorRow(label: L10n.settingsCollagePatternTitle,

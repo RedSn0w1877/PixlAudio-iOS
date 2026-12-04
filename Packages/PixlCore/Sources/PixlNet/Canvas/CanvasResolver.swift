@@ -13,6 +13,9 @@ public actor CanvasResolver {
     private let nowMs: @Sendable () -> Int64
     private var inFlight: [String: Task<CanvasResolution, Never>] = [:]
     private var failedAt: [String: Int64] = [:]
+    /// The message of each resting ISRC's last failure, so the rest still says what went wrong (Developer mode).
+    private var failedWhy: [String: String] = [:]
+    static let retryLabel = "2 min"
 
     public init(sources: [any CanvasSource], cache: any CanvasCacheStore,
                 nowMs: @escaping @Sendable () -> Int64 = { currentTimeMillis() }) {
@@ -37,7 +40,8 @@ public actor CanvasResolver {
         }
         if let hit = await cached(isrc) { return hit }
         if let at = failedAt[isrc], nowMs() - at < CanvasCachePolicy.failureBackoffMs {
-            return CanvasResolution(isrc: isrc, lookup: .failed("resting after a failure"), cacheHit: false)
+            let why = failedWhy[isrc] ?? "a failure"
+            return CanvasResolution(isrc: isrc, lookup: .failed("\(why) (resting \(Self.retryLabel))"), cacheHit: false)
         }
         if let running = inFlight[isrc] { return await running.value }
         let task = Task { await self.lookupAndStore(isrc) }
@@ -89,6 +93,7 @@ public actor CanvasResolver {
         }
         if let failure {
             failedAt[isrc] = nowMs()
+            failedWhy[isrc] = failure
             return CanvasResolution(isrc: isrc, lookup: .failed(failure), cacheHit: false)
         }
         let miss = CanvasLookup.notFound(notFound ?? .noMatch)
