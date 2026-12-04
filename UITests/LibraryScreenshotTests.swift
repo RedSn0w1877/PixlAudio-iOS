@@ -104,9 +104,29 @@ final class LibraryScreenshotTests: XCTestCase {
     }
     /// The ⋯ menu: the artist image actions (Android's pencil) and Block artist.
     func testArtistDetailMenuLight() throws {
-        try capture("artistDetail", "light", ready: "screen.artistDetail", tap: "More options", suffix: "-menu") { app in
-            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Choose")).firstMatch
-                              .waitForExistence(timeout: 10), "the artist image action is missing from the menu")
+        try capture("artistDetail", "light", ready: "screen.artistDetail", suffix: "-menu") { app in
+            // The page's id reaches its header buttons as soon as the push starts, and a tap during the push is
+            // dropped: wait until ⋯ has stopped moving.
+            // The page's ⋯, not the collapsed full player's (also "More options", below the screen and still in the
+            // tree): the first match was that one, so the tap landed on the mini player (CI run 47335872650).
+            let mores = app.buttons.matching(NSPredicate(format: "label == %@", "More options"))
+            XCTAssertTrue(mores.firstMatch.waitForExistence(timeout: 10), "More options is missing on artistDetail")
+            let more = mores.allElementsBoundByIndex.min { $0.frame.minY < $1.frame.minY } ?? mores.firstMatch
+            Self.waitUntilSettled(more)
+            // Any element type: how the system's liquid menu reports its rows isn't pinned (button, menu item or cell).
+            let choose = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH %@", "Choose")).firstMatch
+            more.tap()
+            let found = choose.waitForExistence(timeout: 8)
+            if !found {
+                // One tap only: a second one would land on the open menu's dismiss region and close it.
+                let shot = XCTAttachment(screenshot: app.screenshot())
+                shot.name = "artistMenu-failed"
+                shot.lifetime = .keepAlways
+                self.add(shot)
+                self.attachTree(app, "artistMenu-tree")
+            }
+            XCTAssertTrue(found, "the artist image action is missing from the menu")
         }
     }
     func testGenreDetailLight() throws { try capture("genreDetail", "light", ready: "screen.genreDetail") }
@@ -171,6 +191,27 @@ final class LibraryScreenshotTests: XCTestCase {
     func testPlaylistEditDark() throws { try capture("playlistEdit", "dark", ready: "screen.playlistEditor") }
 
     // MARK: - Helper
+
+    /// Waits (≤ 10 s) until `element`'s frame holds still for 0.5 s.
+    private static func waitUntilSettled(_ element: XCUIElement) {
+        let deadline = Date().addingTimeInterval(10)
+        var last = CGRect.null
+        var stableSince = Date()
+        while Date() < deadline {
+            let frame = element.frame
+            if frame != last { last = frame; stableSince = Date() }
+            if Date().timeIntervalSince(stableSince) >= 0.5 { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+    }
+
+    /// The accessibility tree as a text attachment, for a failure CI can't show otherwise.
+    private func attachTree(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(string: app.debugDescription)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 
     /// A `-screen library…` launch selects the tab but can leave the pager on its first page (seen on CI with every
     /// Library tab shot, not only Cover Flow): tap the tab in the pill so the Albums page is the one on screen.

@@ -166,6 +166,9 @@ struct HomeHeaderButtons: View {
                 .contextMenu {
                     Button("Cancel all", systemImage: "xmark.circle", role: .destructive) { jobs.cancelAll() }
                 }
+                // The badge is hidden from VoiceOver, so the count is the value ("5 active jobs"), as on the capsule
+                // this circle replaced (`ActiveJobsButton`).
+                .accessibilityValue(Text(verbatim: ActiveJobBoard.accessibilityValue(count: count)))
                 .accessibilityIdentifier("home.jobs")
                 .transition(.scale(scale: 0.85).combined(with: .opacity))
         }

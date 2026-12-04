@@ -53,21 +53,25 @@ final class AIScreenshotTests: XCTestCase {
     func testTaisChatLight() throws { try capture("taisChat", "light") }
     func testTaisChatDark() throws { try capture("taisChat", "dark") }
 
+    /// A phrase of the scripted provider's chat answer (`DemoAiClient.chatReply`). Since the grounding check (music
+    /// brain 4, 2026-11-20) the scripted answer names no artist, so it no longer says "Daft Punk".
+    private static let chatReplyText = "disco-funk"
+
     func testTaisChatConversationLight() throws {
-        try capture("taisChatConversation", "light", name: "taisChat-conversation", wait: "Daft Punk")
+        try capture("taisChatConversation", "light", name: "taisChat-conversation", wait: Self.chatReplyText)
     }
 
     func testTaisChatConversationDark() throws {
-        try capture("taisChatConversation", "dark", name: "taisChat-conversation", wait: "Daft Punk")
+        try capture("taisChatConversation", "dark", name: "taisChat-conversation", wait: Self.chatReplyText)
     }
 
     /// The conversation scrolled back to Taizo's queue card (artwork stack, count, Play / Add to Queue, the songs).
     func testTaisChatQueueCardLight() throws {
-        try capture("taisChatConversation", "light", name: "taisChat-queueCard", swipesDown: 1, wait: "Daft Punk")
+        try capture("taisChatConversation", "light", name: "taisChat-queueCard", swipesDown: 1, wait: Self.chatReplyText)
     }
 
     func testTaisChatQueueCardDark() throws {
-        try capture("taisChatConversation", "dark", name: "taisChat-queueCard", swipesDown: 1, wait: "Daft Punk")
+        try capture("taisChatConversation", "dark", name: "taisChat-queueCard", swipesDown: 1, wait: Self.chatReplyText)
     }
 
     /// A prompt being typed: the composer's send button lights up in the accent.
@@ -124,7 +128,8 @@ final class AIScreenshotTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         if let text {
             let predicate = NSPredicate(format: "label CONTAINS %@", text)
-            let match = app.staticTexts.containing(predicate).firstMatch
+            // The text itself (a reply bubble is one static text without children) or an element that holds it.
+            let match = app.descendants(matching: .any).matching(predicate).firstMatch
             // Redesign 2: the taller header and input pills leave less of the chat on screen, and the list is lazy, so an
             // earlier card may sit above the fold: scroll back up a little until it shows.
             var found = match.waitForExistence(timeout: 15)

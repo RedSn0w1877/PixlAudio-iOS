@@ -72,6 +72,7 @@ struct PlayerSheetHost: View {
         ZStack(alignment: .topLeading) {
             FullPlayerLayer(screenSize: screen.size, safeArea: safeArea, collapsedMinX: collapsedMinX)
             MiniPlayerLayer(song: song)
+                .modifier(SheetFlingBlur())
         }
     }
 
@@ -199,7 +200,11 @@ struct PlayerSheetMorph: ViewModifier, Animatable {
         let glassAlpha = min(max(1 - f * 4, 0), 1)
         let blurBucket = sampleBlur(y: y, progress: f)
         content
-            .motionBlur(bucket: blurBucket, axis: .vertical)
+            // Not a `.motionBlur` around the whole card: a `layerEffect` (even disabled at rest) takes UIKit-backed
+            // views out of the live hierarchy — the ⋯ menu's button lost its frame and no tap opened the menu (CI run
+            // 47322377841), and the animated cover's video is a platform view too. The card's SwiftUI-only parts
+            // read the bucket and blur themselves (`SheetFlingBlur`).
+            .environment(\.playerSheetBlurBucket, blurBucket)
             .frame(width: width, height: height, alignment: .topLeading)
             .clipShape(shape)
             .background {
@@ -362,6 +367,22 @@ private struct FullPlayerLayer: View {
                 }
                 .onAppear { sheet.fullPlayerDidAppear() }
         }
+    }
+}
+
+extension EnvironmentValues {
+    /// The player card's vertical motion-blur bucket while it is flung open or closed (0 at rest), set by
+    /// `PlayerSheetMorph` for the parts of the card that blur.
+    @Entry var playerSheetBlurBucket = 0
+}
+
+/// The card's fling blur on one SwiftUI-only part of it (the mini player; the full player's title, seek bar and
+/// controls). Its own modifier: a bucket change re-runs this body only, a handful of times per fling.
+struct SheetFlingBlur: ViewModifier {
+    @Environment(\.playerSheetBlurBucket) private var bucket
+
+    func body(content: Content) -> some View {
+        content.motionBlur(bucket: bucket, axis: .vertical)
     }
 }
 

@@ -82,6 +82,10 @@ struct NowPlayingView: View {
                 }
             }
             .playerSectionFade(start: 0.08)
+            // The fling blur (`SheetFlingBlur`) covers the song block and the controls, SwiftUI only. The top bar holds
+            // the ⋯ menu (a UIKit-backed button) and the full-bleed cover behind everything the animated cover's video
+            // (a platform view): a layer effect around either takes them out of the live hierarchy, so they stay sharp,
+            // and so do the cover's gesture area and the scrims.
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
                     PlayerMetadataRow(song: song, onBase: onBase)
@@ -98,6 +102,7 @@ struct NowPlayingView: View {
                     .playerSectionFade(start: 0.42)
             }
             .padding(.bottom, safeArea.bottom)
+            .modifier(SheetFlingBlur())
             .background(alignment: .bottom) {
                 // The scrim behind the song block: clear 140 pt above the title row, then darker to the bottom edge.
                 if !landscape {

@@ -47,11 +47,16 @@ final class GlassAccessibilityTests: XCTestCase {
         more.tap()
         let clear = app.buttons.matching(NSPredicate(format: "label == %@", "Clear queue")).firstMatch
         XCTAssertTrue(clear.waitForExistence(timeout: 10), "Clear queue is not a button")
-        let save = app.buttons.matching(NSPredicate(format: "label == %@", "Save as playlist")).firstMatch
-        XCTAssertTrue(save.waitForExistence(timeout: 10), "Save as playlist is not a button")
+        // Redesign 2 put a second "Save as playlist" in the header (`queue.save`, hidden from accessibility while the
+        // menu is open). The menu's pill is the one at the bottom; let its glass morph settle before tapping it.
+        Thread.sleep(forTimeInterval: 1.0)
+        let saves = app.buttons.matching(NSPredicate(format: "label == %@", "Save as playlist"))
+        XCTAssertTrue(saves.firstMatch.waitForExistence(timeout: 10), "Save as playlist is not a button")
+        let save = saves.allElementsBoundByIndex.max { $0.frame.midY < $1.frame.midY } ?? saves.firstMatch
         save.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["sheet.saveQueue"].firstMatch.waitForExistence(timeout: 15),
-                      "Save as playlist did not open from the menu")
+        let opened = app.descendants(matching: .any)["sheet.saveQueue"].firstMatch.waitForExistence(timeout: 15)
+        if !opened { attachTree(app, "queueSaveMenu-tree") }
+        XCTAssertTrue(opened, "Save as playlist did not open from the menu")
     }
 
     /// The album header's circles: Back is a button with its label.
@@ -77,6 +82,14 @@ final class GlassAccessibilityTests: XCTestCase {
         XCTAssertEqual(sing.value as? String, "Vocals on", "Sing does not report its state")
         let translate = app.buttons.matching(NSPredicate(format: "label == %@", "Translate")).firstMatch
         XCTAssertFalse((translate.value as? String ?? "").isEmpty, "Translate does not report its state")
+    }
+
+    /// The accessibility tree as a text attachment, for a failure CI can't show otherwise.
+    private func attachTree(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(string: app.debugDescription)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     private func launch(_ screen: String, ready: String) -> XCUIApplication {

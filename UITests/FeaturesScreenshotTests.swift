@@ -158,12 +158,18 @@ final class FeaturesScreenshotTests: XCTestCase {
         let up = origin.withOffset(CGVector(dx: box.midX, dy: box.minY + box.height * 0.55))
         up.press(forDuration: 0.05, thenDragTo: up.withOffset(CGVector(dx: 0, dy: -distance)),
                  withVelocity: .default, thenHoldForDuration: 0.3)
+        Thread.sleep(forTimeInterval: 0.5)
+        let afterUp = target.exists ? target.frame.minY : top - distance
         if overflows {
-            XCTAssertTrue(!target.exists || target.frame.minY < top - 20,
-                          "a drag up that started on a row did not scroll the list (row at \(target.frame.minY), was \(top))")
+            XCTAssertTrue(!target.exists || afterUp < top - 20,
+                          "a drag up that started on a row did not scroll the list (row at \(afterUp), was \(top))")
         }
+        // Back down by what the list actually moved, not by the whole drag: five songs scroll less than half the
+        // screen (the row stops at the end of the list), and the rest of a longer drag would pull the page past its
+        // top, which opens Find in playlist (`PullToFind`) and moves the rows under its field.
+        let moved = max(top - afterUp, 0)
         let down = origin.withOffset(CGVector(dx: box.midX, dy: box.minY + box.height * 0.2))
-        down.press(forDuration: 0.05, thenDragTo: down.withOffset(CGVector(dx: 0, dy: distance)),
+        down.press(forDuration: 0.05, thenDragTo: down.withOffset(CGVector(dx: 0, dy: moved)),
                    withVelocity: .default, thenHoldForDuration: 0.3)
         let deadline = Date().addingTimeInterval(5)
         var back = false
@@ -171,8 +177,9 @@ final class FeaturesScreenshotTests: XCTestCase {
             back = target.exists && abs(target.frame.minY - top) < 2
             if !back { Thread.sleep(forTimeInterval: 0.25) }
         } while !back && Date() < deadline
+        if !back { attach(app, "swipeToQueue-scrolledBack-light") }
         XCTAssertTrue(back, "a drag down that started on a row did not scroll the list back (row at "
-                       + "\(target.exists ? "\(target.frame.minY)" : "none"), was \(top))")
+                       + "\(target.exists ? "\(target.frame.minY)" : "none"), was \(top), after the drag up \(afterUp))")
         app.terminate()
     }
 
