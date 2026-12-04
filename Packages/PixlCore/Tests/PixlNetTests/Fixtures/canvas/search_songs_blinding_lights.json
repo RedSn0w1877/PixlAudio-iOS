@@ -1,0 +1,153 @@
+{
+ "results": {
+  "songs": {
+   "href": "/v1/catalog/us/search?limit=10&term=The+Weeknd+Blinding+Lights&types=songs",
+   "next": "/v1/catalog/us/search?offset=10&term=The+Weeknd+Blinding+Lights&types=songs",
+   "data": [
+    {
+     "id": "1488408568",
+     "type": "songs",
+     "href": "/v1/catalog/us/songs/1488408568",
+     "attributes": {
+      "albumName": "Blinding Lights - Single",
+      "artistName": "The Weeknd",
+      "durationInMillis": 201570,
+      "isrc": "USUG11904206",
+      "name": "Blinding Lights",
+      "releaseDate": "2019-11-29"
+     }
+    },
+    {
+     "id": "1542842761",
+     "type": "songs",
+     "href": "/v1/catalog/us/songs/1542842761",
+     "attributes": {
+      "albumName": "Blinding Lights (Remix) - Single",
+      "artistName": "The Weeknd & ROSALÍA",
+      "durationInMillis": 216123,
+      "isrc": "USUG12004507",
+      "name": "Blinding Lights (Remix)",
+      "releaseDate": "2020-12-04"
+     }
+    },
+    {
+     "id": "1676308593",
+     "type": "songs",
+     "href": "/v1/catalog/us/songs/1676308593",
+     "attributes": {
+      "albumName": "Live At SoFi Stadium",
+      "artistName": "The Weeknd",
+      "durationInMillis": 253365,
+      "isrc": "USUG12301675",
+      "name": "Blinding Lights (Live)",
+      "releaseDate": "2023-03-03"
+     }
+    },
+    {
+     "id": "1499378607",
+     "type": "songs",
+     "href": "/v1/catalog/us/songs/1499378607",
+     "attributes": {
+      "albumName": "After Hours",
+      "artistName": "The Weeknd",
+      "durationInMillis": 200046,
+      "isrc": "USUG11904206",
+      "name": "Blinding Lights",
+      "releaseDate": "2019-11-29"
+     }
+    },
+    {
+     "id": "1531551391",
+     "type": "songs",
+     "href": "/v1/catalog/us/songs/1531551391",
+     "attributes": {
+      "albumName": "Blinding Lights (Instrumental) - Single",
+      "artistName": "The Weeknd",
+      "durationInMillis": 202104,
+      "isrc": "USUG12003586",
+      "name": "Blinding Lights (Instrumental)",
+      "releaseDate": "2020-09-11"
+     }
+    },
+    {
+     "id": "1505683988",
+     "type": "songs",
+     "href": "/v1/catalog/us/songs/1505683988",
+     "attributes": {
+      "albumName": "After Hours (Deluxe)",
+      "artistName": "The Weeknd",
+      "durationInMillis": 200046,
+      "isrc": "USUG11904206",
+      "name": "Blinding Lights",
+      "releaseDate": "2019-11-29"
+     }
+    },
+    {
+     "id": "1531552249",
+     "type": "songs",
+     "href": "/v1/catalog/us/songs/1531552249",
+     "attributes": {
+      "albumName": "Blinding Lights - EP",
+      "artistName": "The Weeknd",
+      "durationInMillis": 200046,
+      "isrc": "USUG11904206",
+      "name": "Blinding Lights",
+      "releaseDate": "2019-11-29"
+     }
+    },
+    {
+     "id": "1499386265",
+     "type": "songs",
+     "href": "/v1/catalog/us/songs/1499386265",
+     "attributes": {
+      "albumName": "After Hours",
+      "artistName": "The Weeknd",
+      "durationInMillis": 200046,
+      "isrc": "USUG11904206",
+      "name": "Blinding Lights",
+      "releaseDate": "2019-11-29"
+     }
+    },
+    {
+     "id": "1615128020",
+     "type": "songs",
+     "href": "/v1/catalog/us/songs/1615128020",
+     "attributes": {
+      "albumName": "After Hours (Deluxe Video Album)",
+      "artistName": "The Weeknd",
+      "durationInMillis": 200046,
+      "isrc": "USUG11904206",
+      "name": "Blinding Lights",
+      "releaseDate": "2019-11-29"
+     }
+    },
+    {
+     "id": "1552373716",
+     "type": "songs",
+     "href": "/v1/catalog/us/songs/1552373716",
+     "attributes": {
+      "albumName": "The Highlights (Deluxe Video Album)",
+      "artistName": "The Weeknd",
+      "durationInMillis": 200046,
+      "isrc": "USUG11904206",
+      "name": "Blinding Lights",
+      "releaseDate": "2019-11-29"
+     }
+    }
+   ]
+  }
+ },
+ "meta": {
+  "results": {
+   "order": [
+    "songs"
+   ],
+   "rawOrder": [
+    "songs"
+   ]
+  },
+  "metrics": {
+   "dataSetId": "1adefffa-095a-4aec-a6d1-0a53100ab38b"
+  }
+ }
+}

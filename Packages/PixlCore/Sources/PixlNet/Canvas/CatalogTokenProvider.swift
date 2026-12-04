@@ -65,7 +65,17 @@ public actor CatalogTokenProvider {
     private var configuredRejected = false
     private var cached: StoredCanvasToken?
     private var loadedFromStore = false
-    private var scraping: Task<StoredCanvasToken?, Never>?
+    private var scraping: Task<Scrape, Never>?
+
+    /// Why the last web-token fetch gave nothing ("page HTTP 403", "no web token in bundle", an error kind...), for
+    /// Developer mode; nil after a fetch that worked (Android `lastFailure`).
+    public private(set) var lastFailure: String?
+
+    /// A scrape's outcome: the token, or a short reason naming the step that failed.
+    enum Scrape: Sendable {
+        case token(StoredCanvasToken)
+        case failure(String)
+    }
 
     public init(http: any HTTPClient, store: any CanvasTokenStore, configuredToken: String,
                 nowSec: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970) }) {
@@ -90,7 +100,7 @@ public actor CatalogTokenProvider {
         if let current = cached, current.expiresAtSec - Self.refreshMarginSec > nowSec() {
             return CatalogToken(value: current.token, kind: .web)
         }
-        let task: Task<StoredCanvasToken?, Never>
+        let task: Task<Scrape, Never>
         if let running = scraping {
             task = running
         } else {
@@ -98,9 +108,17 @@ public actor CatalogTokenProvider {
             task = Task { await Self.scrape(http: http, nowSec: now) }
             scraping = task
         }
-        let fresh = await task.value
+        let outcome = await task.value
         if scraping == task { scraping = nil }
-        guard let fresh else { return nil }
+        let fresh: StoredCanvasToken
+        switch outcome {
+        case .token(let token):
+            fresh = token
+            lastFailure = nil
+        case .failure(let why):
+            lastFailure = why
+            return nil
+        }
         if cached != fresh {
             cached = fresh
             store.save(fresh)
@@ -121,14 +139,23 @@ public actor CatalogTokenProvider {
         }
     }
 
-    private static func scrape(http: any HTTPClient, nowSec: Int64) async -> StoredCanvasToken? {
-        guard let page = try? await http.send(HTTPRequest(url: webPlayerPage, headers: browserHeaders,
-                                                          timeout: requestTimeoutSeconds)),
-              page.isSuccessful, let bundlePath = findBundlePath(page.text),
-              let bundle = try? await http.send(HTTPRequest(url: webPlayerOrigin + bundlePath, headers: browserHeaders,
-                                                            timeout: requestTimeoutSeconds)),
-              bundle.isSuccessful else { return nil }
-        return pickWebToken(bundle.text, nowSec: nowSec)
+    /// Never throws: a failure is a short reason saying which step failed (Android `scrapeOrReason`).
+    static func scrape(http: any HTTPClient, nowSec: Int64) async -> Scrape {
+        do {
+            let page = try await http.send(HTTPRequest(url: webPlayerPage, headers: browserHeaders,
+                                                       timeout: requestTimeoutSeconds))
+            guard page.isSuccessful else { return .failure("page HTTP \(page.statusCode)") }
+            guard let bundlePath = findBundlePath(page.text) else { return .failure("no script bundle in page") }
+            let bundle = try await http.send(HTTPRequest(url: webPlayerOrigin + bundlePath, headers: browserHeaders,
+                                                         timeout: requestTimeoutSeconds))
+            guard bundle.isSuccessful else { return .failure("bundle HTTP \(bundle.statusCode)") }
+            guard let token = pickWebToken(bundle.text, nowSec: nowSec) else { return .failure("no web token in bundle") }
+            return .token(token)
+        } catch let error as HTTPTransportError {
+            return .failure(error.kind)
+        } catch {
+            return .failure(String(describing: type(of: error)))
+        }
     }
 
     /// The web player's main script bundle path in its HTML, e.g. `/assets/index~abc.js`.

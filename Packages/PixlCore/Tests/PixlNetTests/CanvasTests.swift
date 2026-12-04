@@ -216,8 +216,14 @@ extension FixtureHTTPClient {
         #expect((await r.resolve(Self.isrc)).lookup.isFailed)
         #expect(await store.rows.isEmpty)
 
-        _ = await r.resolve(Self.isrc)
+        let resting = await r.resolve(Self.isrc)
         #expect(source.calls == 1) // resting
+        // The rest still says what went wrong (Developer mode shows it).
+        guard case .failed(let message) = resting.lookup else {
+            Issue.record("expected a failure, got \(resting.lookup)")
+            return
+        }
+        #expect(message.hasPrefix("HTTP 503"), "\(message)")
 
         clock.now += CanvasCachePolicy.failureBackoffMs
         source.answer = .found(cover)
@@ -580,6 +586,22 @@ extension FixtureHTTPClient {
         let pick = try #require(HlsVariantPicker.pick(variants, targetShortSidePx: 4000))
         #expect(pick.width == 1078)
         #expect(pick.bandwidth == 4_016_538)
+    }
+
+    @Test func fullBleedSizeA2PxLargerRenditionAt3xTheBitrateDoesntWin() throws {
+        // Seen live on 2026-12-04: 1078x1438 at 4 Mbps and 1080x1440 at 14 Mbps, nothing near 1800 px.
+        let master = """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=14244543,CODECS="avc1.640028",RESOLUTION=1080x1440
+            big.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=4016538,CODECS="avc1.640028",RESOLUTION=1078x1438
+            same.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=2812386,CODECS="avc1.640028",RESOLUTION=830x1106
+            small.m3u8
+            """
+        let parsed = HlsVariantPicker.parse(master, masterUrl: "https://mvod.itunes.apple.com/a/master.m3u8")
+        let pick = try #require(HlsVariantPicker.pick(parsed, targetShortSidePx: 1800))
+        #expect(pick.width == 1078 && pick.bandwidth == 4_016_538)
     }
 
     @Test func hevcOnlyWhenThereIsNoH264AndRelativeUrisResolveAgainstTheMaster() throws {
