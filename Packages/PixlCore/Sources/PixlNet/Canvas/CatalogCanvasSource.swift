@@ -23,6 +23,8 @@ import PixlFoundation
 public struct CatalogCanvasSource: CanvasSource {
     public static let sourceId = "catalog"
     public static let defaultStorefront = "us"
+    /// Failures about the token start with this, so Developer mode can name the step (Android `TOKEN_PREFIX`).
+    public static let tokenPrefix = "token: "
     static let webHost = "https://amp-api.music.apple.com"
     static let officialHost = "https://api.music.apple.com"
     static let requestTimeoutSeconds: Double = 12
@@ -48,7 +50,7 @@ public struct CatalogCanvasSource: CanvasSource {
     }
 
     public func lookup(isrc: String) async throws -> CanvasLookup {
-        guard let first = await tokens.token() else { return .failed("no catalog token") }
+        guard let first = await tokens.token() else { return await noToken() }
         let firstResult = await lookup(isrc, with: first)
         // The official host may leave motion art out; ask the web host before calling it "none".
         if first.kind == .configured {
@@ -59,7 +61,7 @@ public struct CatalogCanvasSource: CanvasSource {
             case .answer(let lookup): return lookup
             }
             if refused { await tokens.invalidate(first) }
-            guard let web = await tokens.token(preferWeb: true) else { return .failed("no catalog token") }
+            guard let web = await tokens.token(preferWeb: true) else { return await noToken() }
             return await retryOnce(isrc, with: web)
         }
         switch firstResult {
@@ -67,7 +69,7 @@ public struct CatalogCanvasSource: CanvasSource {
             return lookup
         case .unauthorized:
             await tokens.invalidate(first)
-            guard let fresh = await tokens.token(preferWeb: true) else { return .failed("token refused") }
+            guard let fresh = await tokens.token(preferWeb: true) else { return await noToken() }
             return await retryOnce(isrc, with: fresh)
         }
     }
@@ -78,8 +80,13 @@ public struct CatalogCanvasSource: CanvasSource {
             return lookup
         case .unauthorized:
             await tokens.invalidate(token)
-            return .failed("token refused")
+            return .failed(Self.tokenPrefix + "refused twice")
         }
+    }
+
+    /// No token could be had: the provider's reason for it (page HTTP 403, no web token in bundle...).
+    private func noToken() async -> CanvasLookup {
+        .failed(Self.tokenPrefix + (await tokens.lastFailure ?? "none"))
     }
 
     private func lookup(_ isrc: String, with token: CatalogToken) async -> Attempt {

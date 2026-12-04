@@ -5,11 +5,15 @@ import SwiftUI
 
 /// The full player (Android `FullPlayerContent`, portrait), drawn inside the player sheet's card
 /// (`PlayerSheetHost`) over the album's `primaryContainer`. New UI (owner decisions, 2026-11-16; mockup `iOSPlayer`):
-/// - the cover (live-canvas, 2026-12-03; owner: "remove the colorful blur near the bottom, and bring the song cover down
-///   halfway"): a rounded card (32 pt corners, `PlayerCoverCard`) in the free space between the top bar and the title,
-///   24 pt from the sides, centred by `PlayerCoverLayout.verticalBias`, with no blur anywhere; it plays the song's
-///   animated cover when there is one (`AnimatedCoverController`). Swipe to skip, tap for the album, double-tap to like
-///   and the long-press quick actions live on the card. The blended-cover background is no longer drawn here;
+/// - the cover (player-fullbleed, 2026-12-04; owner: "remove the blur ... just seamlessly continue the song cover instead
+///   of faking it with blurred colors"): in portrait it fills the whole player edge to edge, the top bar included,
+///   aspect fill and centre-cropped (`PlayerFullBleedCover`), and plays the song's animated cover when there is one
+///   (`AnimatedCoverController`). No card, no blurred copy, no colour band, no ambient background: only two neutral dark
+///   scrims for legibility (`PlayerFullBleedScrim`), one under the top bar and one rising behind the song block, whose
+///   text (title, artist, seek bar, times) takes the album's light tone (tone 90) in both themes. Swipe to skip, tap for
+///   the album, double-tap to like and the long-press quick actions live on the picture between the top bar and the
+///   title (`PlayerFullBleedGestureArea`). Landscape is unchanged: the rounded card (`PlayerCoverCard`) in the free
+///   space between the top bar and the title, over the picked ambient style;
 /// - at the top, the top bar (64 pt): the collapse circle (42 pt), and on the right the output pill (the output's icon,
 ///   plus the device's name for any output other than this phone) joined to the ⋯ menu (`PlayerMoreMenu`: Spatial
 ///   audio, Sing, Ask Taizo and the song's actions), 6 pt apart;
@@ -25,8 +29,8 @@ struct NowPlayingView: View {
     /// The screen width the player is laid out at (0 = unknown): seeds the transport with its final width, so a fresh
     /// build lays out once instead of measuring first.
     var width: CGFloat
-    /// The screen height the player is laid out at (0 = unknown). Unused since the cover became a card (it measures the
-    /// free space it is given); kept so the sheet's call stays the same.
+    /// The screen height the player is laid out at (0 = unknown). With `width`, tells portrait (the full-bleed cover)
+    /// from landscape (the cover card).
     var height: CGFloat
 
     init(safeArea: EdgeInsets = EdgeInsets(), width: CGFloat = 0, height: CGFloat = 0) {
@@ -42,6 +46,8 @@ struct NowPlayingView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.playerTheme) private var theme
+    /// The full-bleed cover's sideways drag, shared by the gesture band (writes) and the picture (reads).
+    @State private var coverDrag = PlayerCoverDrag()
 
     var body: some View {
         if let song = playback.current {
@@ -53,45 +59,83 @@ struct NowPlayingView: View {
 
     private func content(_ song: Song) -> some View {
         let isVisible = env.playerSheet.isExpanded || env.playerSheet.isDragging
-        // Android `FullPlayerHeroPortraitContent` (live-canvas, 2026-12-03): the song block (title, seek bar, transport,
-        // pills) sits at the bottom as before; the cover card takes the free space between the top bar and the title
-        // (`PlayerCoverLayout`).
+        let landscape = width > height && height > 0
+        // Portrait: the song block sits on the dark scrim over the cover, so its text is the album's light tone in both
+        // themes (dark: onPrimaryContainer, light: primaryContainer, the same tone 90 of the album palette). Controls keep
+        // their album colours. Landscape keeps the plain background and its usual colour.
+        let onBase = landscape || theme.isDark ? theme.onPrimaryContainer : theme.primaryContainer
+        // Android `FullPlayerHeroPortraitContent` (player-fullbleed, 2026-12-04): the song block (title, seek bar,
+        // transport, pills) sits at the bottom as before; the picture between the top bar and the title takes the
+        // cover's gestures, the cover itself fills the whole player behind everything.
         return VStack(spacing: 0) {
             PlayerTopBar(song: song)
                 .padding(.top, safeArea.top)
                 .playerSectionFade(start: 0)
-            coverSlot(song)
-                .playerSectionFade(start: 0.08)
+            Group {
+                if landscape {
+                    coverSlot(song)
+                } else {
+                    PlayerFullBleedGestureArea(song: song, drag: coverDrag,
+                                               onAlbumTap: { openAlbum($0) },
+                                               onSkip: { next in if next { playback.skipToNext() } else { playback.skipToPrevious() } },
+                                               onToggleLike: { toggleLike(song) })
+                }
+            }
+            .playerSectionFade(start: 0.08)
             // The fling blur (`SheetFlingBlur`) covers the song block and the controls, SwiftUI only. The top bar holds
-            // the ⋯ menu (a UIKit-backed button) and the cover card the animated cover's video: a layer effect around
-            // either takes them out of the live hierarchy, so they stay sharp.
+            // the ⋯ menu (a UIKit-backed button) and the full-bleed cover behind everything the animated cover's video
+            // (a platform view): a layer effect around either takes them out of the live hierarchy, so they stay sharp,
+            // and so do the cover's gesture area and the scrims.
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
-                    PlayerMetadataRow(song: song)
+                    PlayerMetadataRow(song: song, onBase: onBase)
                         .playerSectionFade(start: 0.20, slide: 24)
                     PlayerSeekBar(song: song, isPlaying: playback.isPlaying, isActive: isVisible,
                                   clock: playback.clock,
                                   onSeek: { playback.seek(toMs: $0) },
-                                  onScrubbingChange: { env.playerSheet.isScrubbing = $0 })
+                                  onScrubbingChange: { env.playerSheet.isScrubbing = $0 },
+                                  onBase: onBase)
                         .playerSectionFade(start: 0.08)
                 }
                 .padding(.horizontal, 24)
                 controls(song)
                     .playerSectionFade(start: 0.42)
             }
+            .padding(.bottom, safeArea.bottom)
             .modifier(SheetFlingBlur())
+            .background(alignment: .bottom) {
+                // The scrim behind the song block: clear 140 pt above the title row, then darker to the bottom edge.
+                if !landscape {
+                    PlayerFullBleedScrim(top: false, darkTheme: theme.isDark)
+                        .padding(.top, -PlayerFullBleed.bottomScrimLead)
+                        .playerSectionFade(start: 0.08)
+                }
+            }
         }
-        .padding(.bottom, safeArea.bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
-            // The blended (blurred) cover is no longer drawn behind the player (owner, 2026-12-03: "remove the colorful
-            // blur near the bottom"); the other ambient styles are explicit picks and stay.
-            PlayerAmbientBackground(song: song, style: Self.ambientStyle(settings.playback.playerAmbientStyle),
-                                    isPlaying: playback.isPlaying, isVisible: isVisible)
-                .contentShape(.rect)
-                .onTapGesture {
-                    if settings.behavior.tapBackgroundClosesPlayer { env.playerSheet.collapse() }
+            ZStack(alignment: .top) {
+                if landscape {
+                    // The blended (blurred) cover is not drawn behind the player (owner, 2026-12-03: "remove the
+                    // colorful blur near the bottom"); the other ambient styles are explicit picks and stay.
+                    PlayerAmbientBackground(song: song, style: Self.ambientStyle(settings.playback.playerAmbientStyle),
+                                            isPlaying: playback.isPlaying, isVisible: isVisible)
+                } else {
+                    GeometryReader { proxy in
+                        PlayerFullBleedCover(song: song, size: proxy.size,
+                                             videoActive: env.playerSheet.isExpanded && !isCovered, drag: coverDrag)
+                    }
+                    .playerSectionFade(start: 0.08)
+                    // The scrim under the top bar: from the top edge to 48 pt below the bar.
+                    PlayerFullBleedScrim(top: true, darkTheme: theme.isDark)
+                        .frame(height: safeArea.top + Self.topBarHeight + PlayerFullBleed.topScrimExtra)
+                        .playerSectionFade(start: 0.08)
                 }
+            }
+            .contentShape(.rect)
+            .onTapGesture {
+                if settings.behavior.tapBackgroundClosesPlayer { env.playerSheet.collapse() }
+            }
         }
         .environment(\.appTheme, theme)
         // The full player is built ahead of its first expand: compile the lyrics shader then, while nothing moves.
@@ -105,14 +149,18 @@ struct NowPlayingView: View {
         .accessibilityAction(.escape) { env.playerSheet.collapse() }
     }
 
+    /// The top bar's height (`PlayerTopBar`, Android's `TopAppBar`).
+    static let topBarHeight: CGFloat = 64
+
     /// The portrait player's ambient style: Blended cover draws nothing now (Android `drawAmbient`).
     static func ambientStyle(_ storageKey: String) -> PlayerAmbientStyle {
         let style = PlayerAmbientStyle(storageKey: storageKey)
         return style == .blendedCover ? .off : style
     }
 
-    /// The free space between the top bar and the title, with the cover card placed in it by `PlayerCoverLayout` (24 pt
-    /// sides, at least 16 pt above and below, centred by `verticalBias`). Measured once per size; nothing moves per frame.
+    /// Landscape: the free space between the top bar and the title, with the cover card placed in it by
+    /// `PlayerCoverLayout` (24 pt sides, at least 16 pt above and below, centred by `verticalBias`). Measured once per
+    /// size; nothing moves per frame.
     private func coverSlot(_ song: Song) -> some View {
         GeometryReader { proxy in
             let p = PlayerCoverLayout.place(width: Int(proxy.size.width), top: 0, bottom: Int(proxy.size.height),
@@ -240,7 +288,7 @@ private struct PlayerTopBar: View {
             // 146 pt) instead of splitting the free width with the Spacer and truncating at half of it.
             .layoutPriority(1)
         }
-        .frame(height: 64)
+        .frame(height: NowPlayingView.topBarHeight)
     }
 
     /// The output pill (Android's cast button): the output's icon, plus its name for any output other than this
@@ -339,6 +387,9 @@ private struct PlayerToggles: View {
 /// expanded down to compressed), re-measured only when the song or the width changes.
 private struct PlayerMetadataRow: View {
     let song: Song
+    /// The title's and artist's colour: the album's light tone on the full-bleed scrim (portrait), else
+    /// `onPrimaryContainer`.
+    let onBase: Color
 
     @Environment(AppEnvironment.self) private var env
     @Environment(PlaybackStore.self) private var playback
@@ -349,10 +400,10 @@ private struct PlayerMetadataRow: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 FitWidthTitle(text: song.title, face: .playerTitle, narrowest: .compressed, lines: 1)
-                    .foregroundStyle(theme.onPrimaryContainer)
+                    .foregroundStyle(onBase)
                 Text(song.displayArtist)
                     .pixlFont(.custom(size: 18, weight: .medium, lineHeight: 24))
-                    .foregroundStyle(theme.onPrimaryContainer.opacity(0.7))
+                    .foregroundStyle(onBase.opacity(0.7))
                     .lineLimit(1)
                     .contentShape(.rect)
                     .onTapGesture { openArtist() }
@@ -360,7 +411,7 @@ private struct PlayerMetadataRow: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint("Opens the artist")
                 // The note, and "Ask the host" with it (Endless Listening: only while that station is the queue).
-                PlayerSetNoteLine(color: theme.onPrimaryContainer.opacity(0.7),
+                PlayerSetNoteLine(color: onBase.opacity(0.7),
                                   onAskHost: env.brain.autoplay.isEndless ? { router.present(AppSheet.askHost) } : nil)
             }
             .padding(.vertical, 4)

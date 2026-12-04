@@ -77,11 +77,12 @@ struct LibrarySortSheet: View {
                 if tab == .albums {
                     sectionTitle("View")
                     HStack(spacing: 8) {
+                        // Grid / List only (Android: the sort sheet doesn't offer Cover Flow; choosing one turns it off).
                         viewModeButton("Grid", systemImage: "square.grid.2x2.fill", active: !settings.library.isAlbumsListView) {
-                            settings.library.isAlbumsListView = false
+                            settings.library.setAlbumsListView(false)
                         }
                         viewModeButton("List", systemImage: "list.bullet", active: settings.library.isAlbumsListView) {
-                            settings.library.isAlbumsListView = true
+                            settings.library.setAlbumsListView(true)
                         }
                     }
                     .frame(height: 48)

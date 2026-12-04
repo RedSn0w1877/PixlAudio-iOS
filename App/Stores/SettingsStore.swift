@@ -70,6 +70,8 @@ nonisolated enum PreferenceKeys {
     static let libraryTabsOrder = "library_tabs_order"
     static let libraryNavigationMode = "library_navigation_mode"
     static let isAlbumsListView = "is_albums_list_view"
+    /// Albums in Cover Flow (wins over list / grid while on; list / grid is kept for when it is off).
+    static let isAlbumsCoverFlow = "is_albums_cover_flow"
     static let isGenreGridView = "is_genre_grid_view"
     static let isFoldersPlaylistView = "is_folders_playlist_view"
     static let isFolderFilterActive = "is_folder_filter_active"
@@ -534,6 +536,13 @@ final class LibrarySettings {
         didSet { defaults.set(lastLibraryTabIndex, forKey: PreferenceKeys.lastLibraryTabIndex) }
     }
     var isAlbumsListView: Bool { didSet { defaults.set(isAlbumsListView, forKey: PreferenceKeys.isAlbumsListView) } }
+    /// Library > Albums shows Cover Flow (Android `is_albums_cover_flow`; wins over `isAlbumsListView`).
+    var isAlbumsCoverFlow: Bool { didSet { defaults.set(isAlbumsCoverFlow, forKey: PreferenceKeys.isAlbumsCoverFlow) } }
+    /// List or grid (Android `setAlbumsListView`: it turns Cover Flow off).
+    func setAlbumsListView(_ isList: Bool) {
+        isAlbumsListView = isList
+        if isAlbumsCoverFlow { isAlbumsCoverFlow = false }
+    }
     var isGenreGridView: Bool { didSet { defaults.set(isGenreGridView, forKey: PreferenceKeys.isGenreGridView) } }
     var hideLocalMedia: Bool { didSet { defaults.set(hideLocalMedia, forKey: PreferenceKeys.hideLocalMedia) } }
     /// Android `album_art_cache_limit_mb` (default 200, 50…1500).
@@ -578,6 +587,7 @@ final class LibrarySettings {
         groupByAlbumArtist = defaults.bool(PreferenceKeys.groupByAlbumArtist, default: false)
         lastLibraryTabIndex = defaults.int(PreferenceKeys.lastLibraryTabIndex, default: 0)
         isAlbumsListView = defaults.bool(PreferenceKeys.isAlbumsListView, default: false)
+        isAlbumsCoverFlow = defaults.bool(PreferenceKeys.isAlbumsCoverFlow, default: false)
         isGenreGridView = defaults.bool(PreferenceKeys.isGenreGridView, default: true)
         hideLocalMedia = defaults.bool(PreferenceKeys.hideLocalMedia, default: false)
     }

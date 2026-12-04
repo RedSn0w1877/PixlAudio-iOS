@@ -54,10 +54,4 @@ import Testing
         #expect(PlayerCoverLayout.commitDirection(63.9) == 0)
         #expect(PlayerCoverLayout.commitDirection(-10) == 0)
     }
-
-    /// The rendition must be as sharp as the card: screen short side minus the gutters, in pixels.
-    @Test func targetShortSideIsTheCardWidthInPixels() {
-        #expect(PlayerCoverLayout.targetShortSidePx(screenWidth: 402, screenHeight: 874, scale: 3) == (402 - 48) * 3)
-        #expect(PlayerCoverLayout.targetShortSidePx(screenWidth: 0, screenHeight: 0, scale: 3) == 1)
-    }
 }

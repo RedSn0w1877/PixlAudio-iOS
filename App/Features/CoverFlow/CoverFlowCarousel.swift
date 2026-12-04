@@ -4,13 +4,15 @@ import QuartzCore
 import SwiftUI
 import UIKit
 
-// The carousel of Cover Flow (Android `CoverFlowScreen.Carousel`): the window of 9 covers around the middle, each
-// turned, moved and scaled from d = index - position alone, their soft reflections, the flip to the track list, and the
-// touch handling (drag, fling, tap a side cover, tap the middle one to flip it).
+// The carousel of Cover Flow (Android `CoverFlowScreen.Carousel`): the window of 11 covers around the middle, each
+// turned, moved and scaled from d = index - position alone (`coverFlowTransform`, the iPod motion of 2026-12-04), their
+// soft reflections, the flip to the track list, and the touch handling (drag, fling, tap a side cover, tap the middle
+// one to flip it). The area clips to its bounds, so inline in Library > Albums the pager's neighbouring pages never
+// show the stacks.
 //
 // Performance: the carousel reads only `controller.centre` (the window changes when the middle cover does); each cover
-// layer reads `controller.position` and applies transforms to a card whose inputs don't change, so a frame re-runs nine
-// tiny bodies and no artwork or text. The 3D is one `projectionEffect` per cover with Android's camera (14 × 72 pt
+// layer reads `controller.position` and applies transforms to a card whose inputs don't change, so a frame re-runs
+// eleven tiny bodies and no artwork or text. The 3D is one `projectionEffect` per cover with Android's camera (2.6 S
 // away, perspective centred on the cover).
 
 /// Where everything sits in the carousel area (Android: the `BoxWithConstraints` maths).
@@ -26,10 +28,11 @@ nonisolated struct CoverFlowGeometry: Equatable, Sendable {
     var areaWidth: CGFloat
     var areaHeight: CGFloat
 
+    /// S = min(0.30 W, 0.66 H) in landscape (full screen), min(0.50 W, 0.60 H) in portrait (inline in Albums).
     init(area: CGSize, landscape: Bool) {
         areaWidth = area.width
         areaHeight = area.height
-        let s = landscape ? min(area.width * 0.30, area.height * 0.66) : min(area.width * 0.66, area.height * 0.62)
+        let s = landscape ? min(area.width * 0.30, area.height * 0.66) : min(area.width * 0.50, area.height * 0.60)
         size = max(s, 1)
         cardHeight = size * CGFloat(1 + CoverFlowMath.reflectionGap + CoverFlowMath.reflectionHeight)
         shiftY = area.height * 0.46 - area.height / 2 + cardHeight / 2 - size / 2
@@ -40,20 +43,50 @@ nonisolated struct CoverFlowGeometry: Equatable, Sendable {
     var coverCentreY: CGFloat { areaHeight * 0.46 }
 }
 
-/// Android's camera: 14 (× density) RenderNode units = 14 × 72 dp from the layer.
-private let cameraDistance = CGFloat(CoverFlowMath.cameraDistance * 72)
+/// How Android's `rotationY` maps onto Core Animation's turn about +y. Both push a layer's RIGHT edge away for a
+/// positive angle (Android: checked on rendered frames by `CoverFlowFacingTest`; here by `CoverFlowFacingTests`, which
+/// fails if a stack cover's inner edge does not recede), so the angle goes over as it is. The 2026-12-03 port negated
+/// it, on the belief that Compose's positive turn brings the right edge forward.
+let coverFlowCoreAnimationTurn = 1.0
 
-/// A turn of `degrees` about the vertical axis through `pivot`, seen from `cameraDistance` (Android `rotationY` with
-/// its camera; positive turns the RIGHT edge towards the viewer, Compose's sign).
-private func coverProjection(degrees: Double, pivot: CGPoint) -> ProjectionTransform {
+/// A turn of `degrees` (Android's sign) about the vertical axis through `pivot`, seen from 2.6 S away (Android's
+/// `cameraDistance = 2.6 S px / 72`, in RenderNode's 72-per-inch units: the same perspective at every cover size).
+func coverFlowProjection(degrees: Double, size: CGFloat, pivot: CGPoint) -> ProjectionTransform {
     if degrees == 0 { return ProjectionTransform() }
     var perspective = CATransform3DIdentity
-    perspective.m34 = -1 / cameraDistance
-    // Core Animation's positive turn about +y sends the right edge away; Compose's brings it forward.
-    let turn = CATransform3DRotate(perspective, CGFloat(-degrees * .pi / 180), 0, 1, 0)
+    perspective.m34 = -1 / CGFloat(CoverFlowMath.perspectiveDistance(Double(max(size, 1))))
+    let turn = CATransform3DRotate(perspective, CGFloat(coverFlowCoreAnimationTurn * degrees * .pi / 180), 0, 1, 0)
     let toPivot = CATransform3DMakeTranslation(-pivot.x, -pivot.y, 0)
     let back = CATransform3DMakeTranslation(pivot.x, pivot.y, 0)
     return ProjectionTransform(CATransform3DConcat(CATransform3DConcat(toPivot, turn), back))
+}
+
+/// A cover `d` covers from the middle (d > 0 right of it): its offset (× S), scale, turn (face towards the middle,
+/// Android's sign) and fade. Android `coverFlowTransform`; shared with `CoverFlowFacingTests`, which renders it.
+nonisolated struct CoverFlowPose: Equatable, Sendable {
+    var offsetX: Double
+    var scale: Double
+    var rotation: Double
+    var opacity: Double
+
+    init(d: Double, flat: Bool) {
+        offsetX = CoverFlowMath.offsetX(d, flat: flat)
+        scale = CoverFlowMath.scale(d, flat: flat)
+        rotation = CoverFlowMath.rotationY(d, flat: flat)
+        opacity = CoverFlowMath.alpha(d)
+    }
+}
+
+extension View {
+    /// Moves, scales and turns a cover card (`size` wide, `cardHeight` tall, the cover on top) like Android's
+    /// `graphicsLayer`: scale and turn about the cover's centre, then the sideways offset. Opacity is the caller's.
+    func coverFlowTransform(_ pose: CoverFlowPose, size: CGFloat, cardHeight: CGFloat) -> some View {
+        let pivot = UnitPoint(x: 0.5, y: 0.5 * size / max(cardHeight, 1))
+        return scaleEffect(CGFloat(pose.scale), anchor: pivot)
+            .projectionEffect(coverFlowProjection(degrees: pose.rotation, size: size,
+                                                  pivot: CGPoint(x: size / 2, y: size / 2)))
+            .offset(x: CGFloat(pose.offsetX) * size)
+    }
 }
 
 /// What the covers' buttons do; a reference, so a card that holds it never differs from frame to frame.
@@ -72,6 +105,9 @@ struct CoverFlowCarousel: View {
     let reflections: Bool
 
     @State private var drag = DragTracking()
+    /// A finger is on the carousel; resets by itself when the system cancels the touch (inline, Library's paging
+    /// scroll view may take it), which `onEnded` never hears about.
+    @GestureState private var touching = false
 
     /// The touch in progress (Android's `awaitEachGesture` locals).
     private struct DragTracking {
@@ -104,8 +140,20 @@ struct CoverFlowCarousel: View {
             }
         }
         .frame(width: geometry.areaWidth, height: geometry.areaHeight)
+        .clipped()
         .contentShape(Rectangle())
         .gesture(dragGesture, including: flip.isFlipped ? .subviews : .all)
+        .onChange(of: touching) { _, isTouching in
+            guard !isTouching else { return }
+            // A touch the system cancelled never reaches `onEnded`: settle what it moved (after `onEnded`, had it run).
+            Task { @MainActor in
+                guard drag.active else { return }
+                let tracking = drag
+                drag = DragTracking()
+                if tracking.dragging { controller.endDrag() }
+                controller.settleNearest()
+            }
+        }
         .motionBlur(bucket: controller.blurBucket, axis: .horizontal)
         .accessibilityElement(children: .contain)
         .accessibilityScrollAction { edge in
@@ -119,6 +167,7 @@ struct CoverFlowCarousel: View {
 
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .updating($touching) { _, state, _ in state = true }
             .onChanged { value in
                 let dragPoints = geometry.size * CGFloat(CoverFlowMath.dragStep)
                 if !drag.active {
@@ -178,48 +227,39 @@ private struct CoverFlowCoverLayer: View {
     let flat: Bool
     let count: Int
 
-    /// The layer's transform at this frame (Android's `graphicsLayer` block).
-    private struct Pose {
-        var scale: Double
-        var rotation: Double
-        var offsetX: Double
-        var opacity: Double
-        var isFlipCard: Bool
-    }
-
-    private var pose: Pose {
+    /// The layer's transform at this frame (Android's `graphicsLayer` block: `coverFlowTransform`, then the flip).
+    private var pose: (pose: CoverFlowPose, d: Double, isFlipCard: Bool) {
         let d = Double(index) - controller.position
         let isFlipCard = flip.index == index
-        let angle = isFlipCard ? flip.angle : 0
-        var scale = CoverFlowMath.scale(d, flat: flat)
-        if isFlipCard { scale *= 1 + (Double(geometry.flipScale) - 1) * angle / 180 }
-        var alpha = CoverFlowMath.alpha(d)
-        var rotation = 0.0
-        if flat {
-            if isFlipCard { alpha *= abs(1 - angle / 90) }
+        var pose = CoverFlowPose(d: d, flat: flat)
+        if isFlipCard {
+            let angle = flip.angle
+            pose.scale *= 1 + (Double(geometry.flipScale) - 1) * angle / 180
+            if flat {
+                pose.opacity *= abs(1 - angle / 90)
+            } else {
+                // Two halves: the front turns 0…90, then the back comes round from -90 to 0.
+                pose.rotation += angle < 90 ? angle : angle - 180
+            }
         } else {
-            // Two halves: the front turns 0…90, then the back comes round from -90 to 0.
-            rotation = CoverFlowMath.rotationY(d) + (angle < 90 ? angle : angle - 180)
+            pose.opacity *= flip.dim
         }
-        return Pose(scale: scale, rotation: rotation, offsetX: CoverFlowMath.offsetX(d, flat: flat),
-                    opacity: isFlipCard ? alpha : alpha * flip.dim, isFlipCard: isFlipCard)
+        return (pose, d, isFlipCard)
     }
 
     var body: some View {
-        let pose = self.pose
-        let size = geometry.size
-        let pivot = UnitPoint(x: 0.5, y: 0.5 * size / geometry.cardHeight)
-        CoverFlowCard(item: item, size: size, cardHeight: geometry.cardHeight,
-                      showsBack: pose.isFlipCard && flip.showsBack, reflection: reflections && !pose.isFlipCard,
+        let (pose, d, isFlipCard) = self.pose
+        CoverFlowCard(item: item, size: geometry.size, cardHeight: geometry.cardHeight,
+                      showsBack: isFlipCard && flip.showsBack, reflection: reflections && !isFlipCard,
                       actions: actions)
-            .scaleEffect(CGFloat(pose.scale), anchor: pivot)
-            .projectionEffect(coverProjection(degrees: pose.rotation, pivot: CGPoint(x: size / 2, y: size / 2)))
-            .offset(x: CGFloat(pose.offsetX) * size, y: geometry.shiftY)
+            .coverFlowTransform(pose, size: geometry.size, cardHeight: geometry.cardHeight)
+            .offset(y: geometry.shiftY)
             .opacity(pose.opacity)
-            .zIndex(pose.isFlipCard ? 1 : CoverFlowMath.zIndex(index, centre: controller.centre))
-            .allowsHitTesting(pose.isFlipCard && flip.showsBack)
+            // Draw order: the centre on top, each stack's inner covers in front (continuous in d).
+            .zIndex(isFlipCard ? 1 : CoverFlowMath.zIndex(d))
+            .allowsHitTesting(isFlipCard && flip.showsBack)
             .modifier(CoverAccessibility(item: item, index: index, count: count, isCentre: index == controller.centre,
-                                         isFlipCard: pose.isFlipCard, controller: controller, actions: actions))
+                                         isFlipCard: isFlipCard, controller: controller, actions: actions))
     }
 }
 

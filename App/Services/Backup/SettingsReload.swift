@@ -95,6 +95,7 @@ extension LibrarySettings {
         sync(\.extractArtistsFromTitle, self, f)
         sync(\.groupByAlbumArtist, self, f)
         sync(\.isAlbumsListView, self, f)
+        sync(\.isAlbumsCoverFlow, self, f)
         sync(\.isGenreGridView, self, f)
         sync(\.hideLocalMedia, self, f)
         sync(\.albumArtCacheLimitMb, self, f)

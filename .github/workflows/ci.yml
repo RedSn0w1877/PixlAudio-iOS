@@ -170,6 +170,19 @@ jobs:
             -collect-test-diagnostics never \
             -resultBundlePath build/UnitTests.xcresult \
             2>&1 | bash ci/timestamp.sh | tee build/test.log | cut -c14- | xcbeautify --quieter
+      # Pictures unit tests attach (CoverFlowFacingTests: the carousel rendered at offsets 0 … 1) → renders-<sha>.
+      - name: Export unit-test renders
+        if: ${{ always() && steps.boot.outcome == 'success' }}
+        run: |
+          if [ -d build/UnitTests.xcresult ]; then bash ci/export-shots.sh build/UnitTests.xcresult build/renders || true; fi
+      - name: Upload unit-test renders
+        if: ${{ always() && steps.boot.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: renders-${{ github.sha }}
+          path: build/renders
+          retention-days: 14
+          if-no-files-found: ignore
       # Screenshots still run when a unit test failed (the same signal two separate jobs gave), not after a failed
       # build or boot.
       - name: Prepare the simulator for screenshots
