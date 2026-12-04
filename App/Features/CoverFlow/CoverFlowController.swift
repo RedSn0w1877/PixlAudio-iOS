@@ -190,7 +190,7 @@ final class CoverFlowController {
     private func tweenSegment(to target: Double, ms: Double) -> Segment {
         let from = position
         let duration = ms / 1000
-        let easing = CubicBezierEasing.fastOutSlowIn
+        let easing = Easings.fastOutSlowIn
         return Segment(duration: duration) { t in
             let u = Float(min(max(t / duration, 0), 1))
             let p = from + (target - from) * Double(easing.transform(u))

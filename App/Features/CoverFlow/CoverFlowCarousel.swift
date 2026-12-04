@@ -631,7 +631,7 @@ final class CoverFlowFlip {
         }
         if reduceMotion {
             let u = Float(min(max(t / duration, 0), 1))
-            set(from + (target - from) * Double(CubicBezierEasing.fastOutSlowIn.transform(u)))
+            set(from + (target - from) * Double(Easings.fastOutSlowIn.transform(u)))
         } else {
             let m = spec.motion(atMillis: Int64(t * 1000), initialValue: Float(from), targetValue: Float(target),
                                 initialVelocity: Float(startVelocity))
