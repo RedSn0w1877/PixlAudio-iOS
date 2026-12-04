@@ -386,8 +386,13 @@ final class AppEnvironment {
                                           cache: FileCanvasCacheStore(url: isUITest ? nil : FileCanvasCacheStore.defaultURL()))
             let videoCache = CanvasVideoCache(http: http, directory: isUITest ? nil : CanvasVideoCache.defaultDirectory())
             let isrcPersistence = persistence
-            animatedCovers = AnimatedCoverController(resolver: resolver, videoCache: videoCache,
-                                                     isrcOf: { song in await SongISRC.isrc(for: song, persistence: isrcPersistence) },
+            // The library's ISRC first, else a strict catalog search on title, artist and length; a hit is stored on
+            // the song's Spotify rows (Android `CanvasModule.provideIsrcFinder`, 2026-12-04).
+            let isrcFinder = CanvasIsrcFinder(
+                fromLibrary: { song in await SongISRC.isrc(for: song, persistence: isrcPersistence) },
+                search: CatalogIsrcSearch(http: http, tokens: tokens),
+                remember: { song, isrc in await SongISRC.remember(isrc, for: song, persistence: isrcPersistence) })
+            animatedCovers = AnimatedCoverController(resolver: resolver, videoCache: videoCache, isrcFinder: isrcFinder,
                                                      enabled: !isUITest)
         }
         // The spoken host (Endless Listening, milestone E2): created here, watches nothing until its switch is on (`start()` below).

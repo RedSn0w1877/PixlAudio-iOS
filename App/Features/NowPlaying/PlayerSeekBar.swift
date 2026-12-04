@@ -20,6 +20,9 @@ struct PlayerSeekBar: View {
     let clock: PlaybackClock
     let onSeek: (Int64) -> Void
     var onScrubbingChange: (Bool) -> Void = { _ in }
+    /// The track's and labels' colour: the album's light tone on the full-bleed scrim (portrait player); nil =
+    /// `onPrimaryContainer`.
+    var onBase: Color?
 
     @Environment(\.playerTheme) private var theme
     @Environment(SettingsStore.self) private var settings
@@ -37,7 +40,7 @@ struct PlayerSeekBar: View {
     @State private var playingFormat: PlayingStreamFormat?
 
     var body: some View {
-        let textColor = theme.onPrimaryContainer
+        let textColor = onBase ?? theme.onPrimaryContainer
         // Paused, the timeline below doesn't tick. A seek or restart ("start over", previous inside a song) bumps this
         // counter, which re-runs this body once so the bar and the labels show the new position without pressing play.
         let _ = playback.seekRevision

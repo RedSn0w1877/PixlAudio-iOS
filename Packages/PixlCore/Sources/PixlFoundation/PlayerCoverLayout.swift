@@ -26,6 +26,8 @@ public enum PlayerCoverLayout {
     public static let videoFadeIn = 0.45
     /// A paused cover player is released after this long (collapsed player, lyrics open, backgrounded), seconds.
     public static let releaseAfter = 15.0
+    /// No first frame this long after the video was asked to play: Developer mode says so (seconds).
+    public static let firstFrameWatchdog = 8.0
 
     /// The card's box in the player's own points.
     public struct Placement: Sendable, Hashable {

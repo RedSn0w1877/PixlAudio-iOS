@@ -5,7 +5,8 @@ import PixlNet
 import SwiftUI
 import UIKit
 
-/// The full player's cover (Android `PlayerCoverCard` + `FullPlayerHeroGestureArea`, branch `live-canvas`, 2026-12-03):
+/// The landscape full player's cover (Android `PlayerCoverCard` + `FullPlayerHeroGestureArea`, branch `live-canvas`,
+/// 2026-12-03; since 2026-12-04 portrait fills the whole player with the cover instead, `PlayerFullBleedCover`):
 /// a large rounded card (`PlayerCoverLayout`, 32 pt corners) showing the still cover and, on top of it, the song's
 /// animated cover when there is one and it may play. Android's `surfaceContainerHigh` card behind the art is a glass
 /// panel here (seen only while the art loads or when a song has none).
@@ -90,8 +91,9 @@ struct PlayerCoverCard: View {
     }
 }
 
-/// The card's sideways drag (the shared horizontal pan: it only begins for a clearly sideways finger).
-private struct CardSwipe: ViewModifier {
+/// The cover's sideways drag (the shared horizontal pan: it only begins for a clearly sideways finger). Shared with the
+/// full-bleed gesture band.
+struct CardSwipe: ViewModifier {
     let isEnabled: Bool
     @Binding var dragX: CGFloat
     let onRelease: (CGFloat) -> Void
@@ -104,8 +106,8 @@ private struct CardSwipe: ViewModifier {
 }
 
 /// Double-tap on the card (like / unlike) when the gesture is on; no gesture at all otherwise, so the single tap that
-/// opens the album does not wait for a second tap that can never come.
-private struct CardDoubleTap: ViewModifier {
+/// opens the album does not wait for a second tap that can never come. Shared with the full-bleed gesture band.
+struct CardDoubleTap: ViewModifier {
     let action: (() -> Void)?
 
     @ViewBuilder
@@ -124,8 +126,10 @@ private struct CardDoubleTap: ViewModifier {
 /// `active` (player expanded and visible), the app is active (not backgrounded, screen on), the setting isn't Off, and
 /// neither Low Power Mode nor Reduce Motion is on. It is invisible until its first frame is ready, then fades in over
 /// 0.45 s; on any error it disappears and the still stays. When it stops playing it is released after 15 s; leaving the
-/// player releases it at once.
-private struct AnimatedCoverLayer: View {
+/// player releases it at once. Each reason it doesn't play is reported to the controller, so Developer mode can name it
+/// (Low Power Mode / Reduce Motion, no first frame after 8 s, the player's error). The video fills whatever frame it is
+/// given, aspect fill and centred (the card, or the whole portrait player).
+struct AnimatedCoverLayer: View {
     let songId: String
     let active: Bool
 
@@ -141,15 +145,29 @@ private struct AnimatedCoverLayer: View {
         let environmentOk = settings.appearance.animatedCoversMode != .off && !lowPower && !reduceMotion
         let current = controller.playable.flatMap { $0.songId == songId && $0.mayStream ? $0 : nil }
         let shouldPlay = environmentOk && active && scenePhase == .active && current != nil
+        // Developer mode: a found cover that this device won't play says why (only on a change).
+        let deviceBlock: AnimatedCoverController.DeviceBlock? = if current == nil {
+            nil
+        } else if lowPower {
+            .lowPower
+        } else if reduceMotion {
+            .reduceMotion
+        } else {
+            nil
+        }
         ZStack {
             if keepPlayer {
                 CoverVideoView(url: current?.playURL, songId: songId, playing: shouldPlay,
                                onFirstFrame: { controller.onFirstFrame(songId: $0) },
-                               onError: { controller.onPlaybackError(songId: $0) })
+                               onNoFirstFrame: { controller.onNoFirstFrame(songId: $0, state: $1) },
+                               onError: { controller.onPlaybackError(songId: $0, detail: $1) })
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onChange(of: DeviceKey(songId: songId, block: deviceBlock), initial: true) { _, key in
+            controller.onDeviceBlock(songId: key.songId, block: key.block)
+        }
         .task(id: PlayKey(shouldPlay: shouldPlay, environmentOk: environmentOk)) {
             if shouldPlay {
                 keepPlayer = true
@@ -172,17 +190,26 @@ private struct AnimatedCoverLayer: View {
         var shouldPlay: Bool
         var environmentOk: Bool
     }
+
+    private nonisolated struct DeviceKey: Equatable {
+        var songId: String
+        var block: AnimatedCoverController.DeviceBlock?
+    }
 }
 
 /// An `AVPlayerLayer` view with a muted `AVQueuePlayer` looped by `AVPlayerLooper` (Android: a dedicated `ExoPlayer`
 /// at volume 0, `REPEAT_MODE_ONE`, on a `TextureView`). Never the music engine: no audio, no session changes, no Now
-/// Playing. The video fills the square (aspect fill: a tall 3:4 video loses its top and bottom eighths).
+/// Playing. The video fills its frame, aspect fill and centred (`PlayerFullBleed.aspectFill`: on a portrait phone a
+/// tall 3:4 video loses a little of each side; in the square card it loses its top and bottom eighths).
 private struct CoverVideoView: UIViewRepresentable {
     let url: URL?
     let songId: String
     let playing: Bool
     let onFirstFrame: (String) -> Void
-    let onError: (String) -> Void
+    /// Asked to play, and no picture after `PlayerCoverLayout.firstFrameWatchdog` (song id, what the player is doing).
+    let onNoFirstFrame: (String, String) -> Void
+    /// The player failed (song id, its error).
+    let onError: (String, String) -> Void
 
     func makeUIView(context: Context) -> CoverVideoUIView {
         CoverVideoUIView()
@@ -190,6 +217,7 @@ private struct CoverVideoView: UIViewRepresentable {
 
     func updateUIView(_ view: CoverVideoUIView, context: Context) {
         view.onFirstFrame = onFirstFrame
+        view.onNoFirstFrame = onNoFirstFrame
         view.onError = onError
         view.load(url, songId: songId)
         view.setPlaying(playing)
@@ -205,7 +233,8 @@ final class CoverVideoUIView: UIView {
     private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 
     var onFirstFrame: ((String) -> Void)?
-    var onError: ((String) -> Void)?
+    var onNoFirstFrame: ((String, String) -> Void)?
+    var onError: ((String, String) -> Void)?
 
     private let player = AVQueuePlayer()
     private var looper: AVPlayerLooper?
@@ -215,6 +244,9 @@ final class CoverVideoUIView: UIView {
     private var statusObservation: NSKeyValueObservation?
     private var itemFailure: NSObjectProtocol?
     private var wantsPlay = false
+    /// The current file drew its first frame (the watchdog only fires without one).
+    private var showedFirstFrame = false
+    private var watchdog: Task<Void, Never>?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -242,14 +274,28 @@ final class CoverVideoUIView: UIView {
     }
 
     private nonisolated static func observeFailure(_ looper: AVPlayerLooper,
-                                                   _ onFailure: @escaping @Sendable () -> Void) -> NSKeyValueObservation {
+                                                   _ onFailure: @escaping @Sendable (String) -> Void) -> NSKeyValueObservation {
         looper.observe(\.status, options: [.new]) { looper, _ in
-            if looper.status == .failed { onFailure() }
+            if looper.status == .failed { onFailure(describe(looper.error)) }
         }
+    }
+
+    /// The player's error for Developer mode: its domain and code, and the underlying one (e.g. the HTTP layer's).
+    nonisolated static func describe(_ error: (any Error)?) -> String {
+        guard let error else { return "player failed" }
+        let ns = error as NSError
+        var text = "\(ns.domain) \(ns.code)"
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+            text += " (\(underlying.domain) \(underlying.code))"
+        }
+        return text
     }
 
     private func becameReady() {
         guard alpha == 0, loadedURL != nil, playerLayer.isReadyForDisplay else { return }
+        showedFirstFrame = true
+        watchdog?.cancel()
+        watchdog = nil
         onFirstFrame?(songId)
         UIView.animate(withDuration: PlayerCoverLayout.videoFadeIn) { self.alpha = 1 }
     }
@@ -266,50 +312,86 @@ final class CoverVideoUIView: UIView {
         guard url != loadedURL else { return }
         loadedURL = url
         alpha = 0
+        showedFirstFrame = false
         stopLooping()
-        guard let url else { return }
+        guard let url else {
+            watchdog?.cancel()
+            watchdog = nil
+            return
+        }
         let item = AVPlayerItem(url: url)
         item.preferredForwardBufferDuration = 10
         let looper = AVPlayerLooper(player: player, templateItem: item)
         self.looper = looper
         let box = WeakBox(self)
-        statusObservation = Self.observeFailure(looper) {
-            Task { @MainActor in box.view?.fail() }
+        statusObservation = Self.observeFailure(looper) { detail in
+            Task { @MainActor in box.view?.fail(detail) }
         }
         itemFailure = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification,
                                                              object: nil, queue: .main) { note in
             let failedId = (note.object as? AVPlayerItem).map(ObjectIdentifier.init)
+            let detail = Self.describe(note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError)
             Task { @MainActor in
                 guard let view = box.view, let failedId,
                       view.player.items().contains(where: { ObjectIdentifier($0) == failedId }) else { return }
-                view.fail()
+                view.fail(detail)
             }
         }
         if wantsPlay { player.play() }
+        armWatchdog()
     }
 
     func setPlaying(_ playing: Bool) {
+        let changed = playing != wantsPlay
         wantsPlay = playing
         if playing, looper != nil {
             if player.timeControlStatus == .paused { player.play() }
         } else if player.rate != 0 {
             player.pause()
         }
+        if changed { armWatchdog() }
+    }
+
+    /// Developer mode: asked to play, loaded, and still no picture after a while (Android's first-frame watchdog).
+    private func armWatchdog() {
+        watchdog?.cancel()
+        watchdog = nil
+        guard wantsPlay, loadedURL != nil, !showedFirstFrame else { return }
+        let id = songId
+        watchdog = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(PlayerCoverLayout.firstFrameWatchdog))
+            guard !Task.isCancelled, let self, self.wantsPlay, !self.showedFirstFrame, self.songId == id else { return }
+            self.onNoFirstFrame?(id, self.playerState)
+        }
+    }
+
+    /// What the player is doing, in Android's words (buffering / ready / idle).
+    private var playerState: String {
+        switch player.timeControlStatus {
+        case .waitingToPlayAtSpecifiedRate: "buffering"
+        case .playing: "ready"
+        case .paused: player.currentItem == nil ? "idle" : "paused"
+        @unknown default: "unknown"
+        }
     }
 
     func tearDown() {
+        watchdog?.cancel()
+        watchdog = nil
         stopLooping()
         readyObservation?.invalidate()
         readyObservation = nil
         playerLayer.player = nil
     }
 
-    private func fail() {
+    private func fail(_ detail: String) {
         guard loadedURL != nil else { return }
         layer.removeAllAnimations()
         alpha = 0
+        watchdog?.cancel()
+        watchdog = nil
         stopLooping()
-        onError?(songId)
+        onError?(songId, detail)
     }
 
     private func stopLooping() {
