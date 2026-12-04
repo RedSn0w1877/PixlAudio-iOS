@@ -931,14 +931,14 @@ Loop: `gh run list --repo RedSn0w1877/PixlAudio-iOS --branch <branch>`, `gh run 
 `gh run view <id> --repo … --log-failed` (the job summary lists `file:line: error`). Logs are public: never print a
 secret.
 
-Three unit tests are timing-dependent and fail now and then on a busy runner:
-`AppTests/LaunchConfigurationTests.swift:138` `testPlaybackStoreWithDemoEngine` (it sleeps 50 ms, then expects
-`store.isPlaying`; it failed in run 43043932396, attempt 1, with nothing else red),
-`SpotifyMatchCoordinatorTests.testConcurrentMatchesOfOneSongRunTheSearchOnce` (two searches instead of one; it
-failed in run 43053259035 with nothing else red, 2 failures in 587 tests), and
-`AppTests/DualDeckEngineTests.swift:108` `testCrossfadeOverlapsBothDecksWithTheirGainCurves` (a recorded fade of
-0.876 s against 1 ± 0.1 s; run 43067282310, attempt 1, with nothing else red; attempt 2 was green). If one of them
-is the only failure, re-run the job instead of pushing again:
+Known flaky tests (updated 2026-12-04, `docs/handoff/2026-12-04-flaky-tests.md`):
+`SpotifyMatchCoordinatorTests.testConcurrentMatchesOfOneSongRunTheSearchOnce` (two `async let` matches race; two
+searches instead of one) and, in the `core` job, PixlCore's `BrainLearnerEngineTests` (a load timeout on a slow
+runner). `DualDeckEngineTests.testCrossfadeOverlapsBothDecksWithTheirGainCurves`,
+`SpatialPlaybackTests.testTheRenditionSwitchFades…`, `StoreTests.testPlaybackStoreWithDemoEngine`,
+`TasteAdjustmentStoreTests.testChangesSurviveARelaunch` and `ArtworkPipelineCancellationTests.
+testCancelledRequestsDoNotAllDecode` now wait for the state they check and are no longer on this list: if one fails,
+it is a real failure. If a known flaky one is the only failure, re-run the job instead of pushing again:
 `gh run rerun <id> --repo RedSn0w1877/PixlAudio-iOS --failed`.
 
 ### 10.2 PixlCore locally (Windows)

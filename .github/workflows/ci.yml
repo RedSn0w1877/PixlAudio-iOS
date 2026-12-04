@@ -394,7 +394,7 @@ jobs:
         timeout-minutes: 15
         run: bash ci/sim.sh boot
       - name: Let the simulator settle
-        timeout-minutes: 17
+        timeout-minutes: 10
         run: bash ci/sim.sh settle
       - name: Prepare the simulator for screenshots
         run: bash ci/sim.sh prepare-shots
