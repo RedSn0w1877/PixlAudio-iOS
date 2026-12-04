@@ -433,7 +433,7 @@ private struct CoverFlowBack: View {
         // Swallow taps on the card itself so they don't reach the "tap outside" handler.
         .onTapGesture {}
         .pixlGlass(in: shape, tint: theme.surfaceContainerHigh.opacity(GlassTint.surface))
-        .accessibilityIdentifier("coverFlow.back")
+        .accessibilityIdentifier("coverFlow.flipBack")
     }
 
     private func header(count: Int) -> some View {
