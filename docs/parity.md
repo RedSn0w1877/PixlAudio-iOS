@@ -328,4 +328,21 @@ geometry is PixlFoundation `PlayerCoverLayout`. Notes: `docs/handoff/2026-12-03-
 | Card gestures | sideways pan (dx / 3, ≤ ¼ width, fades to 0.4), 64 pt commits (left = next), tap = album, double tap = like + heart, long press = quick actions, VoiceOver actions | `FullPlayerHeroGestureArea` |
 | Video | muted `AVQueuePlayer` + `AVPlayerLooper` in an `AVPlayerLayer` (aspect fill), no display-sleep hold, invisible until `isReadyForDisplay`, then a 0.45 s fade; plays only while expanded, not under lyrics / sync editor, app active, setting on, no Low Power Mode / Reduce Motion; released 15 s after it stops; any error = the still stays | `ExoPlayer` on a `TextureView` |
 | Developer | Developer › Maintenance › "Animated cover" under "Tempo and loudness": status · source · shape · rendition · cache hit / looked up now · video on disk · detail | `AnimatedCoverDiagnosticsRow.kt` |
-| Not built (as Android) | title/artist search for songs without an ISRC; lock-screen animated artwork; a server kill switch | — |
+| Not built (as Android) | lock-screen animated artwork; a server kill switch | — |
+
+## Full-bleed player cover + animated-cover fixes (2026-12-04, branch `player-fullbleed`; Android `handoff/2026-12-04-player-fullbleed.md`)
+
+Owner: "no album cover movement" and "remove the blur ... just seamlessly continue the song cover instead of faking it
+with blurred colors". Supersedes the 2026-12-03 rows above for the portrait layout, the rendition rule and the
+Developer row. Notes: `docs/handoff/2026-12-04-player-fullbleed.md`.
+
+| Part | iOS | Android |
+|---|---|---|
+| Player layout (portrait) | Cover fills the whole player, top bar and status bar included: aspect fill, centred (`PlayerFullBleed.aspectFill`), still and video alike; no card, no ambient background (any style), no blurred copy or colour band | `PlayerFullBleed.kt`, `PlayerFullBleedCover.kt`, `FullPlayerContent.kt` |
+| Scrims | neutral black, fixed (they don't move with the swipe): top = top edge to 48 pt below the top bar, `top` → 0 (smoothstep, 7 stops); bottom = from 140 pt above the title row (clear), `title` at the title row, then `end` at the bottom edge. Dark 0.40 / 0.56 / 0.80, light 0.32 / 0.50 / 0.74 | `PlayerFullBleedScrim` |
+| Text | title, artist, seek bar and times in the album's tone 90 (dark `onPrimaryContainer`, light `primaryContainer`); controls keep their album colours | `playerOnBaseColor` |
+| Gestures | the picture between the top bar and the title, full width (`PlayerFullBleed.gestureBand`): same swipe / tap / double tap / long press / VoiceOver actions | `FullPlayerHeroGestureArea` |
+| Landscape | unchanged (the card, the picked ambient style) | unchanged |
+| ISRC | any of the track's Spotify rows with an ISRC, else the file's tag, else a strict catalog search (`CatalogIsrcSearch`: exact normalised title, main artist among the credits, length within 3 s, closest wins); answers kept per process (512), a hit stored on the Spotify rows where empty | `SongIsrcResolver`, `CatalogIsrcSearch`, `CanvasIsrcFinder`, `SpotifyDao.setIsrcWhereMissing` |
+| Rendition | target = the drawn short side (`PlayerFullBleed.videoShortSidePx`); none that large = the cheapest of the largest (2 % size tolerance) | `HlsVariantPicker.kt` |
+| Developer | status · stopped at <step> · reason · ISRC from library / search · source · shape · rendition · cache hit / looked up now · video on disk. Steps 1 ISRC, 2 token, 3 lookup, 4 network rule, 5 rendition, 6 device setting, 7 video player; failures also in the diagnostics log (`AnimatedCover`, no title or ISRC) | `AnimatedCoverDiagnosticsRow.kt` |

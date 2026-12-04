@@ -3,9 +3,10 @@
 
 import Foundation
 
-/// Where the cover card sits in the full player (owner, 2026-12-03: "bring the song cover down halfway"). The cover
-/// no longer bleeds to the top edge: it is a large rounded card in the free space between the top bar and the title,
-/// with the title and controls below.
+/// Where the cover card sits in the full player (owner, 2026-12-03: "bring the song cover down halfway"): a large
+/// rounded card in the free space between the top bar and the title, with the title and controls below. Since
+/// 2026-12-04 (branch `player-fullbleed`) only the landscape player uses the card; portrait fills the whole player with
+/// the cover (`PlayerFullBleed`). The drag, swipe and video timing rules below serve both.
 ///
 /// To move the card up or down, change `verticalBias` only.
 public enum PlayerCoverLayout {
@@ -25,6 +26,8 @@ public enum PlayerCoverLayout {
     public static let videoFadeIn = 0.45
     /// A paused cover player is released after this long (collapsed player, lyrics open, backgrounded), seconds.
     public static let releaseAfter = 15.0
+    /// No first frame this long after the video was asked to play: Developer mode says so (seconds).
+    public static let firstFrameWatchdog = 8.0
 
     /// The card's box in the player's own points.
     public struct Placement: Sendable, Hashable {
@@ -72,11 +75,5 @@ public enum PlayerCoverLayout {
         if dx >= threshold { return 1 }
         if dx <= -threshold { return -1 }
         return 0
-    }
-
-    /// The cover card's width in pixels on a screen (the video rendition must be at least this sharp).
-    public static func targetShortSidePx(screenWidth: Double, screenHeight: Double, scale: Double) -> Int {
-        let shortSide = min(screenWidth, screenHeight) * scale
-        return max(1, Int(shortSide - 2 * sideGutter * scale))
     }
 }
