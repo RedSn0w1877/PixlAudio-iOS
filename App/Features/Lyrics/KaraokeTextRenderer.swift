@@ -231,15 +231,13 @@ nonisolated struct KaraokeTextRenderer: TextRenderer {
     var background: Bool
     var reducedMotion: Bool
     var highContrast: Bool
-    /// The text is start-aligned (left-to-right, leading). Trailing / centred text drew shifted towards the end by
-    /// about the horizontal display padding (duet lines ran off the screen in the stage-9 screenshots), so only
-    /// start-aligned lines get horizontal room.
-    var startAligned: Bool = true
-
     var displayPadding: EdgeInsets {
-        // Room for the lift, hop, emphasis scale and glow outside the text box.
-        let h = startAligned ? em * 0.35 : 0
-        return EdgeInsets(top: em * 0.45, leading: h, bottom: em * 0.3, trailing: h)
+        // Room for the lift, hop, emphasis scale and glow above and below the text box. Never sideways: SwiftUI lays
+        // the drawn text out as wide as the box plus the horizontal padding while the row's height is measured at the
+        // box's width, so a line whose rows nearly fill the width drew one row fewer than its height (a row-tall gap
+        // under it; `lyricsStressLongLine.small`, `lyricsStressLongWord`), and trailing / centred text drew shifted
+        // towards the end (duet lines ran off the screen in the stage-9 screenshots).
+        EdgeInsets(top: em * 0.45, leading: 0, bottom: em * 0.3, trailing: 0)
     }
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
