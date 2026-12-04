@@ -71,8 +71,11 @@ final class LibraryScreenshotTests: XCTestCase {
         try capture("artistDetail", "light", ready: "screen.artistDetail", suffix: "-menu") { app in
             // The page's id reaches its header buttons as soon as the push starts, and a tap during the push is
             // dropped: wait until ⋯ has stopped moving.
-            let more = app.buttons.matching(NSPredicate(format: "label == %@", "More options")).firstMatch
-            XCTAssertTrue(more.waitForExistence(timeout: 10), "More options is missing on artistDetail")
+            // The page's ⋯, not the collapsed full player's (also "More options", below the screen and still in the
+            // tree): the first match was that one, so the tap landed on the mini player (CI run 47335872650).
+            let mores = app.buttons.matching(NSPredicate(format: "label == %@", "More options"))
+            XCTAssertTrue(mores.firstMatch.waitForExistence(timeout: 10), "More options is missing on artistDetail")
+            let more = mores.allElementsBoundByIndex.min { $0.frame.minY < $1.frame.minY } ?? mores.firstMatch
             Self.waitUntilSettled(more)
             // Any element type: how the system's liquid menu reports its rows isn't pinned (button, menu item or cell).
             let choose = app.descendants(matching: .any)

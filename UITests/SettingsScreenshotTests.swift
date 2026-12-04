@@ -79,7 +79,21 @@ final class SettingsScreenshotTests: XCTestCase {
         // The row is one combined element, but its system switch is still a child element: tap that, at its centre
         // (a tap at 93 % of the row's width left it off on CI, run 47322377841).
         let control = toggle.switches.firstMatch
+        let target = control.exists ? control : toggle
         if control.exists { control.tap() } else { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
+        // A quick synthesized tap (0.05 s) left the Liquid Glass switch off on CI (runs 47322377841, 47335872650);
+        // a finger also turns it on by sliding its knob, and by a longer press.
+        Thread.sleep(forTimeInterval: 1.5)
+        if (target.value as? String) == "0" {
+            let knob = control.exists ? control.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+                : toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.87, dy: 0.5))
+            knob.press(forDuration: 0.15, thenDragTo: knob.withOffset(CGVector(dx: 40, dy: 0)))
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        if (target.value as? String) == "0" {
+            (control.exists ? control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                : toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5))).press(forDuration: 0.4)
+        }
         let predicate = NSPredicate(format: "identifier == %@ OR label CONTAINS[c] %@",
                                     "settings.slider.Monthly budget", "Monthly budget")
         let budget = app.descendants(matching: .any).matching(predicate).firstMatch

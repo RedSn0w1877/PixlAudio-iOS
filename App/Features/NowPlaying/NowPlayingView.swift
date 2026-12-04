@@ -62,18 +62,24 @@ struct NowPlayingView: View {
                 .playerSectionFade(start: 0)
             coverSlot(song)
                 .playerSectionFade(start: 0.08)
-            VStack(alignment: .leading, spacing: 4) {
-                PlayerMetadataRow(song: song)
-                    .playerSectionFade(start: 0.20, slide: 24)
-                PlayerSeekBar(song: song, isPlaying: playback.isPlaying, isActive: isVisible,
-                              clock: playback.clock,
-                              onSeek: { playback.seek(toMs: $0) },
-                              onScrubbingChange: { env.playerSheet.isScrubbing = $0 })
-                    .playerSectionFade(start: 0.08)
+            // The fling blur (`SheetFlingBlur`) covers the song block and the controls, SwiftUI only. The top bar holds
+            // the ⋯ menu (a UIKit-backed button) and the cover card the animated cover's video: a layer effect around
+            // either takes them out of the live hierarchy, so they stay sharp.
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
+                    PlayerMetadataRow(song: song)
+                        .playerSectionFade(start: 0.20, slide: 24)
+                    PlayerSeekBar(song: song, isPlaying: playback.isPlaying, isActive: isVisible,
+                                  clock: playback.clock,
+                                  onSeek: { playback.seek(toMs: $0) },
+                                  onScrubbingChange: { env.playerSheet.isScrubbing = $0 })
+                        .playerSectionFade(start: 0.08)
+                }
+                .padding(.horizontal, 24)
+                controls(song)
+                    .playerSectionFade(start: 0.42)
             }
-            .padding(.horizontal, 24)
-            controls(song)
-                .playerSectionFade(start: 0.42)
+            .modifier(SheetFlingBlur())
         }
         .padding(.bottom, safeArea.bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
