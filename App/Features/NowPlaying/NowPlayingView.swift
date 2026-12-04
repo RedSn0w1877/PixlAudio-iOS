@@ -5,29 +5,28 @@ import SwiftUI
 
 /// The full player (Android `FullPlayerContent`, portrait), drawn inside the player sheet's card
 /// (`PlayerSheetHost`) over the album's `primaryContainer`. New UI (owner decisions, 2026-11-16; mockup `iOSPlayer`):
-/// - the hero: the queue's covers fill the top edge to edge (the full-bleed `AlbumCarousel`, so swiping, tapping for
-///   the album, double-tap to like and the long-press quick actions all stay), about 85 % of the screen tall
-///   (`ProgressiveHero.playerLayout`): sharp at the top, progressively blurred from about halfway down the screen,
-///   fully blurred where the title starts, then melting to nothing at the hero's bottom edge, under the seek bar and
-///   the transport, into the album colour and the ambient background (each page's pre-blurred copy behind a static
-///   mask, one static veil; no live blur);
-/// - over it, the top bar (64 pt): the collapse circle (42 pt), and on the right the output pill (the output's icon,
+/// - the cover (live-canvas, 2026-12-03; owner: "remove the colorful blur near the bottom, and bring the song cover down
+///   halfway"): a rounded card (32 pt corners, `PlayerCoverCard`) in the free space between the top bar and the title,
+///   24 pt from the sides, centred by `PlayerCoverLayout.verticalBias`, with no blur anywhere; it plays the song's
+///   animated cover when there is one (`AnimatedCoverController`). Swipe to skip, tap for the album, double-tap to like
+///   and the long-press quick actions live on the card. The blended-cover background is no longer drawn here;
+/// - at the top, the top bar (64 pt): the collapse circle (42 pt), and on the right the output pill (the output's icon,
 ///   plus the device's name for any output other than this phone) joined to the ⋯ menu (`PlayerMoreMenu`: Spatial
 ///   audio, Sing, Ask Taizo and the song's actions), 6 pt apart;
 /// - at the bottom: the title (SF Pro at the widest width that fits, `FitWidthTitle`) and artist with the Queue circle
 ///   where the like button was, the seek bar with times and the quality label, the transport (80 pt, the press-to-bounce
 ///   group, unchanged), and the split pills — Shuffle · Repeat · Like in the big capsule, Lyrics in the small circle
 ///   (`PlayerActionPills`).
-/// Each section fades in at Android's thresholds as the sheet expands (top bar from 0, hero and seek bar from 8 %,
+/// Each section fades in at Android's thresholds as the sheet expands (top bar from 0, cover and seek bar from 8 %,
 /// metadata from 20 % with a 24 pt slide, controls from 42 %). Material fills become tinted clear glass (the player sits
 /// over media); colours are the album palette (`playerTheme`).
 struct NowPlayingView: View {
     var safeArea: EdgeInsets
-    /// The screen width the player is laid out at (0 = unknown): seeds the carousel and the transport with their
-    /// final widths, so a fresh build lays out once instead of measuring first.
+    /// The screen width the player is laid out at (0 = unknown): seeds the transport with its final width, so a fresh
+    /// build lays out once instead of measuring first.
     var width: CGFloat
-    /// The screen height the player is laid out at (0 = unknown): sizes the full-bleed hero to the screen
-    /// (`ProgressiveHero.playerLayout`), with the controls over its blurred, melting bottom.
+    /// The screen height the player is laid out at (0 = unknown). Unused since the cover became a card (it measures the
+    /// free space it is given); kept so the sheet's call stays the same.
     var height: CGFloat
 
     init(safeArea: EdgeInsets = EdgeInsets(), width: CGFloat = 0, height: CGFloat = 0) {
@@ -43,9 +42,6 @@ struct NowPlayingView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.playerTheme) private var theme
-    /// Double-tap to like: bumped per tap; `burstIsLike` says which heart the burst draws.
-    @State private var burstCount = 0
-    @State private var burstIsLike = true
 
     var body: some View {
         if let song = playback.current {
@@ -57,36 +53,34 @@ struct NowPlayingView: View {
 
     private func content(_ song: Song) -> some View {
         let isVisible = env.playerSheet.isExpanded || env.playerSheet.isDragging
-        // The background never takes part in layout (a filled cover is wider than the screen); the hero sits at the
-        // top, under the chrome, and the content stack sits over its blurred, melting bottom.
-        return ZStack(alignment: .top) {
-            hero(song, isVisible: isVisible)
+        // Android `FullPlayerHeroPortraitContent` (live-canvas, 2026-12-03): the song block (title, seek bar, transport,
+        // pills) sits at the bottom as before; the cover card takes the free space between the top bar and the title
+        // (`PlayerCoverLayout`).
+        return VStack(spacing: 0) {
+            PlayerTopBar(song: song)
+                .padding(.top, safeArea.top)
+                .playerSectionFade(start: 0)
+            coverSlot(song)
                 .playerSectionFade(start: 0.08)
-            VStack(spacing: 0) {
-                PlayerTopBar(song: song)
-                    .padding(.top, safeArea.top)
-                    .playerSectionFade(start: 0)
-                    // VoiceOver still starts at the top bar, though the hero comes first in the stack.
-                    .accessibilitySortPriority(1)
-                Spacer(minLength: 8)
-                VStack(alignment: .leading, spacing: 4) {
-                    PlayerMetadataRow(song: song)
-                        .playerSectionFade(start: 0.20, slide: 24)
-                    PlayerSeekBar(song: song, isPlaying: playback.isPlaying, isActive: isVisible,
-                                  clock: playback.clock,
-                                  onSeek: { playback.seek(toMs: $0) },
-                                  onScrubbingChange: { env.playerSheet.isScrubbing = $0 })
-                        .playerSectionFade(start: 0.08)
-                }
-                .padding(.horizontal, 24)
-                controls(song)
-                    .playerSectionFade(start: 0.42)
+            VStack(alignment: .leading, spacing: 4) {
+                PlayerMetadataRow(song: song)
+                    .playerSectionFade(start: 0.20, slide: 24)
+                PlayerSeekBar(song: song, isPlaying: playback.isPlaying, isActive: isVisible,
+                              clock: playback.clock,
+                              onSeek: { playback.seek(toMs: $0) },
+                              onScrubbingChange: { env.playerSheet.isScrubbing = $0 })
+                    .playerSectionFade(start: 0.08)
             }
-            .padding(.bottom, safeArea.bottom)
+            .padding(.horizontal, 24)
+            controls(song)
+                .playerSectionFade(start: 0.42)
         }
+        .padding(.bottom, safeArea.bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
-            PlayerAmbientBackground(song: song, style: PlayerAmbientStyle(storageKey: settings.playback.playerAmbientStyle),
+            // The blended (blurred) cover is no longer drawn behind the player (owner, 2026-12-03: "remove the colorful
+            // blur near the bottom"); the other ambient styles are explicit picks and stay.
+            PlayerAmbientBackground(song: song, style: Self.ambientStyle(settings.playback.playerAmbientStyle),
                                     isPlaying: playback.isPlaying, isVisible: isVisible)
                 .contentShape(.rect)
                 .onTapGesture {
@@ -105,47 +99,35 @@ struct NowPlayingView: View {
         .accessibilityAction(.escape) { env.playerSheet.collapse() }
     }
 
-    /// The full-bleed hero: the queue's covers (swipe, tap for the album, double-tap to like, long press for the quick
-    /// actions), each page with its own progressive blur, under one veil that melts into the album colour.
-    private func hero(_ song: Song, isVisible: Bool) -> some View {
-        // The carousel is as tall as the whole hero; the heart pops in the middle of its sharp cover (the middle of the
-        // carousel while the width is unknown).
-        let sharp = ProgressiveHero.playerLayout(width: Double(width), screenHeight: Double(height),
-                                                 titleClearance: Double(Self.titleClearance + safeArea.bottom))
-            .sharpHeight
-        let heartHeight: CGFloat? = sharp > 0 ? CGFloat(sharp) : nil
-        return AlbumCarousel(queue: playback.queue, currentIndex: playback.currentIndex,
-                      style: PlayerCarouselStyle(storageKey: settings.appearance.carouselStyle),
-                      isPlaying: playback.isPlaying,
-                      initialWidth: width,
-                      allowsSwipe: settings.behavior.gesturePlayerArtworkSwipe,
-                      onDoubleTap: settings.behavior.gesturePlayerArtworkDoubleTapLike && !voiceOver
-                          ? { toggleLike(song) } : nil,
-                      fullBleed: CarouselHero(screenHeight: height,
-                                              titleClearance: Self.titleClearance + safeArea.bottom,
-                                              veil: theme.primaryContainer,
-                                              topScrimHeight: safeArea.top + 72,
-                                              isVisible: isVisible),
-                      onSelect: { index in playback.skipToQueueItem(at: index) },
-                      onAlbumTap: { tapped in openAlbum(tapped) })
-            .overlay(alignment: heartHeight == nil ? .center : .top) {
-                HeartBurst(trigger: burstCount, isLike: burstIsLike)
-                    .frame(height: heartHeight)
-            }
-            .songQuickActions(song: song, isEnabled: settings.behavior.gesturePlayerArtworkLongPress)
-            .pixlHaptic(.success, trigger: burstCount)
-            .accessibilityActions {
-                Button("Next song") { playback.skipToNext() }
-                Button("Previous song") { playback.skipToPrevious() }
-                Button("Like or unlike") { toggleLike(song) }
-            }
+    /// The portrait player's ambient style: Blended cover draws nothing now (Android `drawAmbient`).
+    static func ambientStyle(_ storageKey: String) -> PlayerAmbientStyle {
+        let style = PlayerAmbientStyle(storageKey: storageKey)
+        return style == .blendedCover ? .off : style
     }
 
-    /// From the title's top to the bottom safe area — the metadata row under the title's top (~68), the seek bar (70),
-    /// the transport with its padding (96), the 14 pt gap and the split pills with theirs (70): the hero is fully
-    /// blurred where the title starts. An estimate (a larger text size lifts the title a little onto the blur band,
-    /// where the veil still covers it), so the player measures nothing for it.
-    private static let titleClearance: CGFloat = 320
+    /// The free space between the top bar and the title, with the cover card placed in it by `PlayerCoverLayout` (24 pt
+    /// sides, at least 16 pt above and below, centred by `verticalBias`). Measured once per size; nothing moves per frame.
+    private func coverSlot(_ song: Song) -> some View {
+        GeometryReader { proxy in
+            let p = PlayerCoverLayout.place(width: Int(proxy.size.width), top: 0, bottom: Int(proxy.size.height),
+                                            gutter: Int(PlayerCoverLayout.sideGutter),
+                                            minGap: Int(PlayerCoverLayout.minVerticalGap))
+            let size = CGFloat(p.size)
+            if size > 0 {
+                PlayerCoverCard(song: song, size: size, videoActive: env.playerSheet.isExpanded && !isCovered,
+                                onAlbumTap: { openAlbum($0) },
+                                onSkip: { next in if next { playback.skipToNext() } else { playback.skipToPrevious() } },
+                                onToggleLike: { toggleLike(song) })
+                    .position(x: CGFloat(p.x) + size / 2, y: CGFloat(p.y) + size / 2)
+            }
+        }
+    }
+
+    /// The lyrics screen or the sync editor is over the player (Android `playerCovered`).
+    private var isCovered: Bool {
+        guard let cover = router.cover else { return false }
+        return cover != .nowPlaying
+    }
 
     private func controls(_ song: Song) -> some View {
         VStack(spacing: 0) {
@@ -164,12 +146,12 @@ struct NowPlayingView: View {
         }
     }
 
-    /// Double-tap on the artwork (and VoiceOver's "Like or unlike"): toggles the favourite and shows the heart.
-    private func toggleLike(_ song: Song) {
+    /// Double-tap on the cover (and VoiceOver's "Like or unlike"): toggles the favourite; returns whether it is liked
+    /// now (the heart the card's burst draws).
+    private func toggleLike(_ song: Song) -> Bool {
         let wasFavorite = library.song(id: song.id)?.isFavorite ?? song.isFavorite
         env.libraryEditor.toggleFavorite(song.id)
-        burstIsLike = !wasFavorite
-        burstCount += 1
+        return !wasFavorite
     }
 
     /// Android `cycleRepeatMode`: off → all → one → off.

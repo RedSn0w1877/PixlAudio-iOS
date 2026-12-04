@@ -1,3 +1,4 @@
+import PixlNet
 import SwiftUI
 import UIKit
 
@@ -70,8 +71,15 @@ struct AppearanceSettingsSection: View {
                                  selectedKey: playback.playerAmbientStyle, systemImage: "rectangle.on.rectangle") {
                     playback.playerAmbientStyle = $0
                 }
-                // No "Carousel style" row: the new player's covers are always full bleed, where neighbours can't peek
-                // in (`AlbumCarousel.fullBleed`). `carouselStyle` stays stored for backups.
+                // Animated covers (Android live-canvas): Always / Wi-Fi only (default) / Off.
+                ThemeSelectorRow(label: AnimatedCoverStrings.settingTitle,
+                                 description: AnimatedCoverStrings.settingSubtitle,
+                                 options: AnimatedCoverStrings.options,
+                                 selectedKey: appearance.animatedCoversMode.storageKey, systemImage: "play.rectangle") {
+                    appearance.animatedCoversMode = AnimatedCoversMode.fromStorageKey($0)
+                }
+                // No "Carousel style" row: the player's cover is one card (`PlayerCoverCard`), where neighbours can't
+                // peek in. `carouselStyle` stays stored for backups.
             }
             SettingsSubsection(title: L10n.settingsSectionHome) {
                 ThemeSelectorRow(label: L10n.settingsCollagePatternTitle,

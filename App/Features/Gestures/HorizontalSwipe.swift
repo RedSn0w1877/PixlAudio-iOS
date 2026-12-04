@@ -28,6 +28,8 @@ struct HorizontalPanRecognizer: UIGestureRecognizerRepresentable {
     var isEnabled: Bool
     var onChange: (CGFloat) -> Void
     var onEnd: (SwipeDirection?) -> Void
+    /// The raw sideways distance at release (the player's cover card applies its own 64 pt rule).
+    var onRelease: ((CGFloat) -> Void)? = nil
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -49,9 +51,11 @@ struct HorizontalPanRecognizer: UIGestureRecognizerRepresentable {
             onChange(translation)
         case .ended:
             let velocity = recognizer.velocity(in: recognizer.view).x
+            onRelease?(translation)
             onChange(0)
             onEnd(GesturePolicy.swipe(dx: translation, velocityX: velocity))
         case .cancelled, .failed:
+            onRelease?(0)
             onChange(0)
             onEnd(nil)
         default:
