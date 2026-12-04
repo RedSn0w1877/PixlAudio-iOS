@@ -128,24 +128,46 @@ public struct LyricsRenderMetrics: Sendable, Hashable {
         }
     }
 
-    /// Scale pivot X (0 = left edge, 1 = right edge): the edge the line is aligned to. Duet sides are physical
-    /// (singer one left, singer two right, the view lays duet rows out left-to-right), so a right-to-left script
-    /// never flips a singer; outside duets RTL start-aligned lines pivot on the right.
+    /// The physical side of a line and of its translation / romanisation rows (Android `LyricLineAlignment.textAlign`):
+    /// `.start` = left, `.end` = right, decided by the main line. Duet sides are physical (singer one left, singer two
+    /// right), so a right-to-left script never flips a singer. Outside duets the preference is read in the line's own
+    /// direction: a Hebrew or Arabic line with "start" sits on the right, with "end" on the left, and its rows follow it
+    /// whatever their own direction. The view lays every row out left-to-right, so a right-to-left device language
+    /// mirrors nothing (Android draws at physical positions too).
+    public func lineAlign(_ line: PreparedLine, side: PreparedVoiceRole) -> LyricsTextAlign {
+        if hasDuet { return side == .duet ? .end : .start }
+        let rtl = Self.isRtlText(line.text)
+        switch alignment {
+        case .center: return .center
+        case .end: return rtl ? .start : .end
+        case .start: return rtl ? .end : .start
+        }
+    }
+
+    /// Scale pivot X (0 = left edge, 1 = right edge): the edge the line is aligned to (`lineAlign`).
     public func pivotX(_ line: PreparedLine) -> Float { pivotX(line, side: line.role) }
 
     /// `pivotX` for a line placed on the side of `side` (`PreparedLyrics.sideRole(of:)`).
     public func pivotX(_ line: PreparedLine, side: PreparedVoiceRole) -> Float {
-        if hasDuet { return side == .duet ? 1 : 0 }
-        let rtl = Self.isRtlText(line.text)
-        switch alignment {
+        switch lineAlign(line, side: side) {
+        case .start: return 0
         case .center: return 0.5
         case .end: return 1
-        case .start: return rtl ? 1 : 0
         }
     }
 
-    /// Pivot X of an interlude row (`RowsHolder`): right when it leads into a duet line.
-    public static func interludePivotX(alignEnd: Bool) -> Float { alignEnd ? 1 : 0 }
+    /// Where the interlude dots sit, as a pivot X: 0 left, 0.5 centred, 1 right (Android
+    /// `LyricLineAlignment.interludePivotX`). Duets put them on the side of the line they lead into and ignore the
+    /// preference, like their lines; other songs follow the preference. The dots and the row's scale pivot both use it.
+    public func interludePivotX(alignEnd: Bool) -> Float {
+        if alignEnd { return 1 }
+        if hasDuet { return 0 }
+        switch alignment {
+        case .end: return 1
+        case .center: return 0.5
+        case .start: return 0
+        }
+    }
 
     /// Width available to the text blocks: `round(width − start − end)`, at least 1 (`measureText`).
     public func contentWidth(role: PreparedVoiceRole, width: Float) -> Float {
@@ -317,25 +339,18 @@ public struct InterludeDotsGeometry: Sendable, Hashable {
         let gap = em * InterludeTimeline.dotGapEm
         let count = InterludeTimeline.dotCount
         let groupWidth = dot * Float(count) + gap * Float(count - 1)
-        let alignEnd = rowAlignEnd || metrics.alignment == .end
-        let centered = metrics.alignment == .center && !metrics.hasDuet
+        // 0 left, 0.5 centred, 1 right (duets: the side of the line the dots lead into, whatever the preference).
+        let side = metrics.interludePivotX(alignEnd: rowAlignEnd)
         let left: Float
-        if alignEnd {
+        if side == 1 {
             left = width - metrics.padStartPx - groupWidth
-        } else if centered {
+        } else if side == 0.5 {
             left = (width - groupWidth) / 2
         } else {
             left = metrics.padStartPx
         }
         let cy = rowHeight * presence / 2
-        let pivotX: Float
-        if alignEnd {
-            pivotX = left + groupWidth
-        } else if centered {
-            pivotX = left + groupWidth / 2
-        } else {
-            pivotX = left
-        }
+        let pivotX = left + groupWidth * side
         let r = dot / 2
         let centers = (0..<count).map { k in left + r + Float(k) * (dot + gap) }
         return InterludeDotsGeometry(dotDiameter: dot, dotGap: gap, groupWidth: groupWidth, left: left, centerY: cy,

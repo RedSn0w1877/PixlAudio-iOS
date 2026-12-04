@@ -163,14 +163,17 @@ nonisolated final class KaraokePieceTable: Sendable {
         var glowSigma: CGFloat = 0
     }
 
+    /// `fillStart` / `fillEnd`: the share of the piece's time on this visual row, when its syllable wraps over several
+    /// rows (`KaraokeTextRenderer.draw`); nil = the whole syllable.
     func frame(_ p: Int, tMs t: Int64, activeness a: Float, em: Float, background: Bool, reducedMotion: Bool,
-               highContrast: Bool, sweepLeft: CGFloat, sweepRight: CGFloat, fade: CGFloat) -> Frame {
+               highContrast: Bool, sweepLeft: CGFloat, sweepRight: CGFloat, fade: CGFloat,
+               fillStart: Int64? = nil, fillEnd: Int64? = nil) -> Frame {
         var f = Frame()
         let motionOn = !reducedMotion
         let lift: Float = motionOn
             ? EmphasisMath.liftEm(tMs: t, startMs: liftStart[p], durationMs: liftDuration[p], background: background) * em * a
             : 0
-        let s = start[p], e = end[p]
+        let s = fillStart ?? start[p], e = fillEnd ?? end[p]
         if t >= e {
             f.fill = .sung
         } else if t < s {
@@ -246,29 +249,53 @@ nonisolated struct KaraokeTextRenderer: TextRenderer {
             return
         }
         let count = table.syllableCount
-        withUnsafeTemporaryAllocation(of: CGFloat.self, capacity: 2 * count) { box in
+        // Per syllable: [0, 2c) its box on the current visual line, [2c, 3c) its width over all lines, [3c, 4c) its
+        // width on the lines before the current one.
+        withUnsafeTemporaryAllocation(of: CGFloat.self, capacity: 4 * count) { box in
+            for i in 0..<count {
+                box[2 * count + i] = 0
+                box[3 * count + i] = 0
+            }
+            if layout.count > 1 {
+                for line in layout {
+                    Self.fillBoxes(line, table: table, box: box, count: count)
+                    for i in 0..<count where box[2 * i + 1] > box[2 * i] {
+                        box[2 * count + i] += box[2 * i + 1] - box[2 * i]
+                    }
+                }
+            }
             for line in layout {
                 // Each syllable's extent on this visual line: the sweep box.
-                for i in 0..<count {
-                    box[2 * i] = .infinity
-                    box[2 * i + 1] = -.infinity
-                }
+                Self.fillBoxes(line, table: table, box: box, count: count)
                 for run in line {
-                    guard let piece = run[KaraokePieceAttribute.self]?.piece else { continue }
-                    let s = table.syllable[piece]
-                    let rect = run.typographicBounds.rect
-                    box[2 * s] = min(box[2 * s], rect.minX)
-                    box[2 * s + 1] = max(box[2 * s + 1], rect.maxX)
+                    drawRun(run, table: table, box: box, count: count, in: context)
                 }
-                for run in line {
-                    drawRun(run, table: table, box: box, in: context)
+                if layout.count > 1 {
+                    for i in 0..<count where box[2 * i + 1] > box[2 * i] {
+                        box[3 * count + i] += box[2 * i + 1] - box[2 * i]
+                    }
                 }
             }
         }
     }
 
+    private static func fillBoxes(_ line: Text.Layout.Line, table: KaraokePieceTable,
+                                  box: UnsafeMutableBufferPointer<CGFloat>, count: Int) {
+        for i in 0..<count {
+            box[2 * i] = .infinity
+            box[2 * i + 1] = -.infinity
+        }
+        for run in line {
+            guard let piece = run[KaraokePieceAttribute.self]?.piece else { continue }
+            let s = table.syllable[piece]
+            let rect = run.typographicBounds.rect
+            box[2 * s] = min(box[2 * s], rect.minX)
+            box[2 * s + 1] = max(box[2 * s + 1], rect.maxX)
+        }
+    }
+
     private func drawRun(_ run: Text.Layout.Run, table: KaraokePieceTable, box: UnsafeMutableBufferPointer<CGFloat>,
-                         in context: GraphicsContext) {
+                         count: Int, in context: GraphicsContext) {
         var ctx = context
         guard let piece = run[KaraokePieceAttribute.self]?.piece else {
             ctx.opacity = unsung
@@ -277,9 +304,25 @@ nonisolated struct KaraokeTextRenderer: TextRenderer {
         }
         let s = table.syllable[piece]
         let rect = run.typographicBounds.rect
+        // A syllable that wraps over several visual rows fills them one after the other, each row taking a share of its
+        // time by width (Android `LyricLineNode.buildSegments`). Emphasised letters keep the whole word's time.
+        var fillStart: Int64?
+        var fillEnd: Int64?
+        let total = box[2 * count + s]
+        let width = box[2 * s + 1] - box[2 * s]
+        if !table.emphasis[piece], total > 0, width < total - 0.5 {
+            let start = table.start[piece]
+            let duration = Double(max(table.end[piece] &- start, 1))
+            let before = Double(box[3 * count + s] / total)
+            let share = Double(width / total)
+            let a = Int64(Double(start) + duration * before)
+            fillStart = a
+            fillEnd = max(Int64(Double(start) + duration * (before + share)), a &+ 1)
+        }
         let f = table.frame(piece, tMs: timeMs, activeness: activeness, em: Float(em), background: background,
                             reducedMotion: reducedMotion, highContrast: highContrast,
-                            sweepLeft: box[2 * s], sweepRight: box[2 * s + 1], fade: fade)
+                            sweepLeft: box[2 * s], sweepRight: box[2 * s + 1], fade: fade,
+                            fillStart: fillStart, fillEnd: fillEnd)
         ctx.translateBy(x: f.dx, y: f.dy)
         if f.scale != 1 {
             ctx.translateBy(x: rect.midX, y: rect.midY)
