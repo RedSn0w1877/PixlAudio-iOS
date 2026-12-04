@@ -1138,3 +1138,5 @@ Android has no tests for a RunPod/R2 pipeline; everything here is new.
 | `data/canvas/HlsVariantPickerTest` (live-canvas) | 4 | `HlsVariantPickerTests` + `HlsMediaPlaylistTests` (3, iOS one-file plan on a recorded variant playlist) | PixlNet | ported | |
 | `presentation/components/player/PlayerCoverLayoutTest` (live-canvas) | 5 | `PlayerCoverLayoutTests` (5 + drag, swipe commit, rendition width) | PixlFoundation | ported | |
 | `data/database/AnimatedCoverSchemaTest`, `AnimatedCoverMigrationTest` (live-canvas) | 2 | n/a | — | n/a | iOS keeps the answers in a cache file, not the database (no migration). |
+| `presentation/screens/coverflow/CoverFlowMathTest` (cover-flow) | 13 | `CoverFlowMathTests` (13) | PixlFoundation | ported | Same inputs and tolerances; positions in Double; `decayTau` returns nil where Kotlin returns NaN. |
+| `presentation/screens/coverflow/CoverFlowPickTest` (cover-flow) | 8 | `CoverFlowPickTests` (8 + the per-item stats sum) | PixlLibrary | ported | Kotlin `Random(seed)` becomes a seeded SplitMix64 (`RandomNumberGenerator`): the tests check lanes, exclusions and proportions, never one exact draw. |
