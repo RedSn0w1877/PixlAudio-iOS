@@ -57,6 +57,8 @@ struct DeveloperSettingsSection: View {
                                 identifier: "settings.developer.brainData") { router.push(.brainData) }
                 // Stage 5: what the phone measured from the song that is playing (Android: right after Brain data).
                 BrainMeasureRow(measurer: environment.audioMeasurer)
+                // Animated cover of the song that is playing: source, found / none / error, cache hit.
+                AnimatedCoverDiagnosticsRow(controller: environment.animatedCovers)
                 ActionSettingRow(title: L10n.settingsForceDailyMixTitle, subtitle: L10n.settingsForceDailyMixSubtitle,
                                  systemImage: "slider.horizontal.3",
                                  primaryLabel: L10n.settingsActionRegenerateDailyMix) { showsDailyMix = true }

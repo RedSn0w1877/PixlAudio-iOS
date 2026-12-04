@@ -44,6 +44,8 @@ nonisolated enum SettingsBackup {
         "album_art_quality": .string,
         "albums_sort_option": .string,
         "allowed_directories": .stringSet,
+        // Animated covers (Android `live-canvas`, 2026-12-03): always / wifi_only / off.
+        "animated_covers_mode": .string,
         "animated_lyrics_blur_enabled": .bool,
         "animated_lyrics_blur_strength": .float,
         "app_rebrand_dialog_shown": .bool,

@@ -151,11 +151,10 @@ extension FixtureHTTPClient {
         }
 
         func lookup(isrc: String) async throws -> CanvasLookup {
-            lock.lock()
-            _calls += 1
-            let answer = _answer
-            lock.unlock()
-            return answer
+            lock.withLock {
+                _calls += 1
+                return _answer
+            }
         }
     }
 
@@ -296,7 +295,7 @@ extension FixtureHTTPClient {
             private var _calls = 0
             var calls: Int { lock.lock(); defer { lock.unlock() }; return _calls }
             func lookup(isrc: String) async throws -> CanvasLookup {
-                lock.lock(); _calls += 1; lock.unlock()
+                lock.withLock { _calls += 1 }
                 try? await Task.sleep(for: .milliseconds(50))
                 return .notFound(.noMatch)
             }

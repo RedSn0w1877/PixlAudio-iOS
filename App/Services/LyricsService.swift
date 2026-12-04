@@ -188,13 +188,7 @@ actor LyricsService {
     /// The song's ISRC, for BiniLyrics' direct lookup: a Spotify track's (from its synced record), else a local
     /// file's tag (ID3 `TSRC`, MP4 `----:com.apple.iTunes:ISRC` or Vorbis `ISRC`, all mapped to `ISRC`).
     private func songISRC(for song: Song) async -> String? {
-        if let spotifyId = song.spotifyId, let record = try? await persistence?.spotifySong(spotifyId: spotifyId),
-           let isrc = BiniLyricsMatching.normalizedISRC(record.isrc) {
-            return isrc
-        }
-        guard let url = Self.fileURL(for: song), let region = TagRegionReader.read(url: url),
-              let tags = try? AudioTagReader.read(region) else { return nil }
-        return tags.properties.dictionary["ISRC"]?.lazy.compactMap(BiniLyricsMatching.normalizedISRC).first
+        await SongISRC.isrc(for: song, persistence: persistence)
     }
 
     // MARK: Manual search (the fetch dialog)

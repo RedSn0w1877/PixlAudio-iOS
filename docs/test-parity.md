@@ -1131,3 +1131,10 @@ Android has no tests for a RunPod/R2 pipeline; everything here is new.
 | `brain/BrainGoldenTest` (two lanes, Android `82237d9`: `lists`, `mixes`, `session`, `stage2a`, `eval` regenerated) | — | `BrainGoldenTests`, `BrainMixGoldenTests`, `BrainMilestone2GoldenTests` (the same tests, new files) | PixlLibrary | ported | The five files and `MANIFEST.sha256` copied unchanged from Android; no new test. |
 | `presentation/components/redesign/PillMotionTest` (library-motion) | 12 | `PillMotionTests` (12 + the slot-width rule) | PixlFoundation | ported | Same inputs and tolerances; positions in Double. |
 | `presentation/components/motion/MotionBlurMathTest` (library-motion) | 7 | `MotionBlurMathTests` (7 + the per-frame sampler + the mini cover lean) | PixlFoundation | ported | `FrameCheck` takes seconds instead of nanoseconds. |
+| `data/canvas/CanvasGateTest` (live-canvas) | 6 | `CanvasGateTests` | PixlNet | ported | Data Saver = Low Data Mode, battery saver = Low Power Mode. |
+| `data/canvas/CanvasResolverTest` (live-canvas) | 9 | `CanvasResolverTests` (9 + shared concurrent lookup + row round trip) | PixlNet | ported | Same fixtures-free scripted sources and TTLs. |
+| `data/canvas/CatalogCanvasSourceTest` (live-canvas) | 12 | `CatalogCanvasSourceTests` (12 + ISRC shape) | PixlNet | ported | Fixtures copied unchanged to `Fixtures/canvas/`. |
+| `data/canvas/CatalogTokenProviderTest` (live-canvas) | 4 | `CatalogTokenProviderTests` (4 + one scrape for two callers) | PixlNet | ported | |
+| `data/canvas/HlsVariantPickerTest` (live-canvas) | 4 | `HlsVariantPickerTests` + `HlsMediaPlaylistTests` (3, iOS one-file plan on a recorded variant playlist) | PixlNet | ported | |
+| `presentation/components/player/PlayerCoverLayoutTest` (live-canvas) | 5 | `PlayerCoverLayoutTests` (5 + drag, swipe commit, rendition width) | PixlFoundation | ported | |
+| `data/database/AnimatedCoverSchemaTest`, `AnimatedCoverMigrationTest` (live-canvas) | 2 | n/a | — | n/a | iOS keeps the answers in a cache file, not the database (no migration). |
