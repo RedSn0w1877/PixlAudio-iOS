@@ -275,6 +275,17 @@ and the track are Liquid Glass. Pure maths in PixlFoundation (`PillMotion`, `Spr
 
 ## Cover Flow (2026-12-03, branch `cover-flow`; Android `handoff/2026-12-03-cover-flow.md`)
 
+**Since 2026-12-04 (branch `coverflow-albums`, Android PR #78) it lives in Library › Albums**; the rows below marked
+(12-04) replace the original ones where they disagree. Notes: `docs/handoff/2026-12-04-coverflow-albums.md`.
+
+| Part (12-04) | iOS | Android |
+|---|---|---|
+| Entry | Albums tools row: List \| Grid \| Cover Flow (44 × 40 glass group, `rectangle.stack`), remembered (`is_albums_cover_flow`, wins over list / grid; List or Grid turns it off; the sort sheet / menu offer only Grid / List); no sort button while on; the header button and the type chips are gone; albums only | `LibraryToolsRow`, `CoverFlowAlbumsPage` |
+| Inline | under the header, the tab pill and the tools row: carousel S = min(0.50 W, 0.60 H) at 46 %, clipped; title 22/28, subtitle 14/20, note 13/18; 4; scrubber + 12 + 48 pt Shuffle pill (24 pt corners, 18 sides, 22 icon, 8, 16/22) in the 16 pt gutter; 12 above the bars (the page's safe area); a finger on the carousel holds the pager still | `CoverFlowAlbumsPage` |
+| Full screen | only by turning the phone on Albums (any of its three views), portrait closes; top row Back, "Cover Flow", play / pause; S = min(0.30 W, 0.66 H); same title block and bottom row; home indicator + 8 | `CoverFlowScreen` |
+| Memory | the middle album is remembered for the process (`CoverFlowMemory`), so inline and full screen pick up where the other left off; first open = playing album, else the first | `CoverFlowMemory` |
+| 3D | `coverFlowTransform`: turn = smoothstep over the last slot; 66° × turn, the face towards the middle (inner edges recede; Android's angle unchanged, Core Animation turns the same way); x 0.80 S × d inside one slot, then +0.22 S per cover; scale 0.84 for every stack cover; z = −\|d\|; fade 4.5 → 5.5; 11 covers; perspective 1 / (2.6 S) | `CoverFlowMath`, `coverFlowTransform` |
+
 Owner item 5 ("iPod style carousel / shuffling screen"), ported value for value; the buttons, chips, the Shuffle pill,
 the letter bubble and the flipped card's panel are Liquid Glass. Pure maths in PixlFoundation (`CoverFlowMath`), the
 brain's landing pick in PixlLibrary (`CoverFlowPick`, `BrainEngine.coverFlowStats`). Notes:

@@ -405,7 +405,7 @@ Owner decisions on the approved `iOSPlaylist` mockup (they override it where the
 | TAIS Studio "Make an instrumental" card (was "Remaster Song"; Experimental, song sheet), on-device models panel (iOS only) | inside `ExperimentalSettingsView` / `SongOptionsSheet` | `TaisStudioProgressCard`, `OnDeviceModelsPanel` (Features/Tais) | 14 |
 | Lyrics screen instrumental card + the toolbar's Sing segment (replaced the floating instrumental toggle, owner 2026-10-07) | inside `LyricsView` | `InstrumentalRenderAction` (Features/Tais), `LyricsSingSegment` (Features/Lyrics/LyricsChrome) | 14, lyrics page |
 | Backup export / restore | `AppCover.backupExport`, `.backupImport` | `BackupExportCover`, `BackupImportCover` (Features/Backup) | 15 |
-| Cover Flow (Library header button, or turn the phone on Library) | `AppCover.coverFlow(rotated:)` | `CoverFlowView` (Features/CoverFlow) | cover-flow |
+| Cover Flow: a view of Library › Albums (tools row List \| Grid \| Cover Flow, inline `CoverFlowAlbumsPage`); full screen by turning the phone on Albums | `AppCover.coverFlow(rotated:)` | `CoverFlowView` (Features/CoverFlow) | cover-flow, coverflow-albums |
 | Plus / license debug, nav-bar corner radius | — (dropped: everything unlocked; Material-only setting) | — | — |
 
 Stage 7d notes: settings rows are glass shapes inside a group clipped to 24 pt (the Compose `clip` on the
@@ -489,7 +489,7 @@ shots taken with it carry a suffix (`settingsCategory.appearance-dark-accentRed`
 swatches are `settings.accent.<preset id>` / `settings.accent.custom`, the row `settings.accentColor`.
 
 Stage 7a ids (Library tab on screen, ready `screen.library` plus the page/sheet id): `libraryPlaylists`,
-`libraryAlbums` (grid), `libraryAlbumsList`, `libraryArtists`, `libraryLiked`, `librarySelection`
+`libraryAlbums` (grid), `libraryAlbumsList`, `libraryAlbumsCoverFlow` (Cover Flow inline), `libraryArtists`, `libraryLiked`, `librarySelection`
 (three songs selected), `librarySort`, `libraryReorderTabs`, `libraryMultiSelection`, `libraryCreatePlaylist`,
 `libraryAddToPlaylist`; `songOptionsInfo` (the ⋮ sheet on its Info page); `playlistEdit` (editor on the first demo
 playlist, Icon tab with a star), `playlistAddSongs`, `playlistOptions`, `playlistReorder` (reorder + remove modes),
