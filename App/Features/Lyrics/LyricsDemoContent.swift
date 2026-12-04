@@ -4,17 +4,20 @@ import PixlModel
 
 /// Lyrics launch arguments for UI and screenshot tests (only read with `-uiTest`):
 ///
-///     -lyricsDemo words|duet|lines|plain|none   which demo lyrics the current song gets (default words)
+///     -lyricsDemo words|duet|lines|plain|none|stress|scripts   which demo lyrics the current song gets (default words)
 ///     -lyricsFreezeMs <ms>                      freeze the lyrics clock at this song position (no drift, no motion)
 ///     -lyricsBrightArt                          use a pale artwork (bright-art blending and scrim)
 ///     -lyricsHighContrast                       force the increased-contrast look
 ///     -lyricsImmersive                          start with the controls hidden (immersive mode)
+///     -lyricsWidth <pt>                         lay the lyric lines out this wide, centred (a smaller phone's width)
 nonisolated struct LyricsLaunchOptions: Sendable, Equatable {
     var demo: LyricsDemoContent.Variant
     var freezeMs: Int64?
     var brightArt: Bool
     var highContrast: Bool
     var immersive: Bool
+    /// The lyric lines' width in points (a smaller phone on the CI simulator); nil = the screen's width.
+    var width: CGFloat?
 
     init(arguments: [String]) {
         func value(after flag: String) -> String? {
@@ -26,6 +29,7 @@ nonisolated struct LyricsLaunchOptions: Sendable, Equatable {
         brightArt = arguments.contains("-lyricsBrightArt")
         highContrast = arguments.contains("-lyricsHighContrast")
         immersive = arguments.contains("-lyricsImmersive")
+        width = value(after: "-lyricsWidth").flatMap(Double.init).map { CGFloat($0) }
     }
 
     static let current = LyricsLaunchOptions(arguments: ProcessInfo.processInfo.arguments)
@@ -33,10 +37,14 @@ nonisolated struct LyricsLaunchOptions: Sendable, Equatable {
 
 /// Deterministic demo lyrics for the UI tests: word-synced lines with explicit word ends (so long words get the
 /// emphasis glow), a long instrumental gap (interlude dots), a duet with background vocals, line-synced and plain
-/// variants. The screenshot tests freeze the clock at the times below.
+/// variants. The screenshot tests freeze the clock at the times below. Android's render test draws the same songs
+/// (`app/src/test/.../lyrics/render/LyricsDemoContent.kt`, line for line), so both apps can be put side by side.
+///
+/// - `stress`: long wrapped lines, very long single words, accented Latin and Vietnamese, translation rows.
+/// - `scripts`: Japanese, Korean, Arabic, Chinese, Vietnamese and Cyrillic lines with romanisation and translation.
 nonisolated enum LyricsDemoContent {
     enum Variant: String, Sendable, CaseIterable {
-        case words, duet, lines, plain, none
+        case words, duet, lines, plain, none, stress, scripts
     }
 
     /// Mid-line word fill: 1.3 s into line 10 ("Paper lanterns drifting over the bay").
@@ -45,6 +53,22 @@ nonisolated enum LyricsDemoContent {
     static let emphasisPeakMs: Int64 = 47_600
     /// Inside the instrumental gap 56 000 … 67 000 (breathing dots).
     static let interludeMs: Int64 = 61_000
+
+    // stress: inside the 19-word line (three rows), the over-wide emphasised word, the 58-letter place name, the
+    // Vietnamese line with its translation, upper-case Vietnamese (stacked marks), the emphasis peak on "higher".
+    static let stressLongLineMs: Int64 = 8_000
+    static let stressLongWordMs: Int64 = 14_200
+    static let stressPlaceNameMs: Int64 = 17_000
+    static let stressVietnameseMs: Int64 = 21_000
+    static let stressCapsMs: Int64 = 29_000
+    static let stressEmphasisMs: Int64 = 34_600
+
+    // scripts
+    static let scriptsJapaneseMs: Int64 = 2_500
+    static let scriptsKoreanMs: Int64 = 7_000
+    static let scriptsArabicMs: Int64 = 12_000
+    static let scriptsChineseMs: Int64 = 19_000
+    static let scriptsEmphasisMs: Int64 = 29_600
 
     private static let verses: [String] = [
         "Under the glow of a paper moon",
@@ -80,14 +104,17 @@ nonisolated enum LyricsDemoContent {
             return Lyrics(plain: synced.map(\.line), synced: synced)
         case .words: return Lyrics(plain: nil, synced: wordSyncedLines(duet: false))
         case .duet: return Lyrics(plain: nil, synced: wordSyncedLines(duet: true))
+        case .stress: return Lyrics(plain: nil, synced: stressLines)
+        case .scripts: return Lyrics(plain: nil, synced: scriptLines)
         }
     }
 
     private static let wordMs = 380
 
+    /// `chars`: one timed word per character (CJK lines have no spaces).
     private static func line(_ text: String, at start: Int, role: String = "lead", longLast: Int? = nil,
-                             translation: String? = nil) -> SyncedLine {
-        let parts = text.split(separator: " ").map(String.init)
+                             translation: String? = nil, romanization: String? = nil, chars: Bool = false) -> SyncedLine {
+        let parts = chars ? text.filter { $0 != " " }.map(String.init) : text.split(separator: " ").map(String.init)
         var t = start
         var words: [SyncedWord] = []
         for (i, part) in parts.enumerated() {
@@ -95,7 +122,39 @@ nonisolated enum LyricsDemoContent {
             words.append(SyncedWord(time: t, word: part, startsNewWord: true, endTime: t + duration))
             t += duration
         }
-        return SyncedLine(time: start, line: text, words: words, translation: translation, endTime: t, voiceRole: role)
+        return SyncedLine(time: start, line: text, words: words, translation: translation, romanization: romanization,
+                          endTime: t, voiceRole: role)
+    }
+
+    private static var stressLines: [SyncedLine] {
+        [
+            line("Under the glow of a paper moon", at: 1_000),
+            line("We were dancing in the kitchen with the radio playing loud and every window open to the summer night",
+                 at: 5_000),
+            line("Supercalifragilisticexpialidocious", at: 13_000, longLast: 2_400),
+            line("Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch", at: 16_000),
+            line("Người ơi người ở đừng về", at: 20_000, translation: "Darling, stay, don't go home"),
+            line("Señorita, ¿bailamos otra vez?", at: 24_000, translation: "Miss, shall we dance again?"),
+            line("ẨN MÌNH TRONG NHỮNG GIẤC MƠ", at: 28_000, translation: "Hiding inside our dreams"),
+            line("Take me higher", at: 32_000, longLast: 2_400),
+            line("Café au lait, déjà vu, naïve façade", at: 36_000),
+            line("Stay till the stars run out of light", at: 40_000),
+        ]
+    }
+
+    private static var scriptLines: [SyncedLine] {
+        [
+            line("夜空に光る星を数えて", at: 1_000, translation: "Counting the stars that shine in the night sky",
+                 romanization: "Yozora ni hikaru hoshi wo kazoete", chars: true),
+            line("사랑해 my love, 오늘 밤만은", at: 6_000, translation: "I love you, my love, just for tonight",
+                 romanization: "Saranghae my love, oneul bammaneun"),
+            line("حبيبي يا نور العين", at: 11_000, translation: "My love, light of my eyes"),
+            line("我们一起走过的那些日子永远不会忘记", at: 16_000, translation: "The days we walked together, I will never forget",
+                 romanization: "Wǒmen yīqǐ zǒuguò de nàxiē rìzi yǒngyuǎn bú huì wàngjì", chars: true),
+            line("Người ơi người ở đừng về", at: 23_000, translation: "Darling, stay, don't go home"),
+            line("Take me higher", at: 27_000, longLast: 2_400),
+            line("Сердце бьётся в такт", at: 31_000, translation: "My heart beats in time"),
+        ]
     }
 
     private static func wordSyncedLines(duet: Bool) -> [SyncedLine] {

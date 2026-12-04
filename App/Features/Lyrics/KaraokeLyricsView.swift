@@ -22,24 +22,27 @@ struct KaraokeRowStyle: Equatable {
         max(0, CGFloat(fontSize) * CGFloat(LyricsRenderMetrics.lineHeightEm - 1.19))
     }
 
-    func textAlignment(role: PreparedVoiceRole) -> TextAlignment {
-        switch metrics.textAlign(role: role) {
+    // `align` is physical (`LyricsRenderMetrics.lineAlign`: .start = left, .end = right) and every row is laid out
+    // left-to-right (`KaraokeRowContainer`), so leading / trailing below are left / right.
+
+    func textAlignment(_ align: LyricsTextAlign) -> TextAlignment {
+        switch align {
         case .start: .leading
         case .center: .center
         case .end: .trailing
         }
     }
 
-    func frameAlignment(role: PreparedVoiceRole) -> Alignment {
-        switch metrics.textAlign(role: role) {
+    func frameAlignment(_ align: LyricsTextAlign) -> Alignment {
+        switch align {
         case .start: .leading
         case .center: .center
         case .end: .trailing
         }
     }
 
-    func stackAlignment(role: PreparedVoiceRole) -> HorizontalAlignment {
-        switch metrics.textAlign(role: role) {
+    func stackAlignment(_ align: LyricsTextAlign) -> HorizontalAlignment {
+        switch align {
         case .start: .leading
         case .center: .center
         case .end: .trailing
@@ -320,9 +323,10 @@ private struct KaraokeRowContainer: View {
             .blur(radius: row.blur)
             .opacity(row.culled ? 0 : Double(row.alpha))
             .offset(y: min(row.y, 100_000))
-            // Duet sides are physical (singer one left, singer two right, as on Android): a right-to-left device
-            // language must not mirror the paddings, alignments and pivots of a duet row.
-            .transformEnvironment(\.layoutDirection) { if style.metrics.hasDuet { $0 = .leftToRight } }
+            // Every side is physical (`LyricsRenderMetrics.lineAlign`: duet singers left / right, a line's own direction
+            // outside duets; Android draws at physical positions too): a right-to-left device language must not mirror
+            // the paddings, alignments and pivots.
+            .environment(\.layoutDirection, .leftToRight)
     }
 
     @ViewBuilder private var content: some View {
@@ -344,7 +348,7 @@ private struct KaraokeRowContainer: View {
     private var pivotX: CGFloat {
         switch item {
         case .line(let line, _, _, let side): CGFloat(style.metrics.pivotX(line, side: side))
-        case .interlude(_, _, let alignEnd): CGFloat(LyricsRenderMetrics.interludePivotX(alignEnd: alignEnd))
+        case .interlude(_, _, let alignEnd): CGFloat(style.metrics.interludePivotX(alignEnd: alignEnd))
         }
     }
 }
@@ -367,6 +371,8 @@ private struct KaraokeLineRow: View {
         let width = Float(style.width)
         let a = row.activeness
         let hot = row.hot
+        // The line's physical side; its romanisation and translation rows follow it whatever their own direction.
+        let align = metrics.lineAlign(line, side: side)
         let alphas = LyricLineAlphas.resolve(activeness: a, role: role, highContrast: metrics.highContrast,
                                              inactive: style.inactiveAlpha)
         let animate = LyricLineAlphas.animatesWords(hasWordTiming: line.hasWordTiming, hot: hot, activeness: a)
@@ -383,30 +389,28 @@ private struct KaraokeLineRow: View {
             wholeAlpha: Double(alphas.wholeLine(hasWordTiming: line.hasWordTiming)),
             sung: Double(alphas.sung), unsung: Double(alphas.unsung), em: em,
             fade: CGFloat(EmphasisMath.fadeWidthPx(lineHeightPx: fontSize * LyricsRenderMetrics.lineHeightEm)),
-            background: isBackground, reducedMotion: metrics.reducedMotion, highContrast: metrics.highContrast,
-            startAligned: metrics.textAlign(role: side) == .start
-                && (metrics.hasDuet || !LyricsRenderMetrics.isRtlText(line.text)))
+            background: isBackground, reducedMotion: metrics.reducedMotion, highContrast: metrics.highContrast)
 
-        VStack(alignment: style.stackAlignment(role: side), spacing: CGFloat(metrics.extraGapPx)) {
+        VStack(alignment: style.stackAlignment(align), spacing: CGFloat(metrics.extraGapPx)) {
             text
                 .font(style.font(role: role))
                 .tracking(em * CGFloat(LyricsRenderMetrics.letterSpacingEm))
                 .lineSpacing(style.lineSpacing(fontSize: fontSize))
-                .multilineTextAlignment(style.textAlignment(role: side))
+                .multilineTextAlignment(style.textAlignment(align))
                 .foregroundStyle(.white)
                 .textRenderer(renderer)
                 .fixedSize(horizontal: false, vertical: true)
             if let roman {
                 Text(verbatim: roman)
                     .font(style.secondaryFont(size: metrics.romanizationEmPx))
-                    .multilineTextAlignment(style.textAlignment(role: side))
+                    .multilineTextAlignment(style.textAlignment(align))
                     .foregroundStyle(.white.opacity(Double(alphas.unsung)))
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let translation {
                 Text(verbatim: translation)
                     .font(style.secondaryFont(size: metrics.translationEmPx))
-                    .multilineTextAlignment(style.textAlignment(role: side))
+                    .multilineTextAlignment(style.textAlignment(align))
                     .foregroundStyle(.white.opacity(Double(alphas.translation)))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -419,7 +423,7 @@ private struct KaraokeLineRow: View {
                     .padding(.vertical, -style.em * CGFloat(LyricsRenderMetrics.pressInsetVEm))
             }
         }
-        .frame(width: CGFloat(metrics.contentWidth(role: side, width: width)), alignment: style.frameAlignment(role: side))
+        .frame(width: CGFloat(metrics.contentWidth(role: side, width: width)), alignment: style.frameAlignment(align))
         .padding(.leading, CGFloat(metrics.startPadding(role: side, width: width)))
         .padding(.vertical, padV)
         .frame(width: style.width, alignment: .leading)

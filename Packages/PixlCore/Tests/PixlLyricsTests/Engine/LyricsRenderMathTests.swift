@@ -122,6 +122,52 @@ struct LyricsRenderMathTests {
             == Placement(left: 44, right: 24, align: .end, pivot: 1))
     }
 
+    /// Android `LyricLineAlignmentTest` (2026-12-03): the side is physical and decided by the main line, so a right-to-left
+    /// line sits on its own start side (right with "start", left with "end") and its translation / romanisation rows
+    /// follow it; the pivot always matches the side.
+    @Test func rightToLeftLinesSitOnTheirOwnStartSideAndThePivotAgrees() throws {
+        let ltr = try line(Lyrics(synced: [SyncedLine(time: 0, line: "hello")]))
+        let rtl = try line(Lyrics(synced: [SyncedLine(time: 0, line: "حبيبي يا نور العين", translation: "My love")]))
+        #expect(LyricsRenderMetrics().lineAlign(rtl, side: .lead) == .end)
+        #expect(LyricsRenderMetrics(alignment: .end).lineAlign(rtl, side: .lead) == .start)
+        #expect(LyricsRenderMetrics(alignment: .end).pivotX(rtl) == 0)
+        #expect(LyricsRenderMetrics(alignment: .center).lineAlign(rtl, side: .lead) == .center)
+        #expect(LyricsRenderMetrics().lineAlign(ltr, side: .lead) == .start)
+        #expect(LyricsRenderMetrics(alignment: .end).lineAlign(ltr, side: .lead) == .end)
+        for duet in [false, true] {
+            for pref in KaraokeAlignment.allCases {
+                let m = LyricsRenderMetrics(alignment: pref, hasDuet: duet)
+                for l in [ltr, rtl] {
+                    for side in [PreparedVoiceRole.lead, .duet, .background] {
+                        let expected: Float = switch m.lineAlign(l, side: side) {
+                        case .start: 0
+                        case .center: 0.5
+                        case .end: 1
+                        }
+                        #expect(m.pivotX(l, side: side) == expected)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Android `interludeDots_duetsFollowTheLineTheyLeadInto_otherSongsThePreference`.
+    @Test func interludeDotsInDuetsIgnoreThePreference() {
+        for pref in KaraokeAlignment.allCases {
+            let m = LyricsRenderMetrics(alignment: pref, hasDuet: true)
+            #expect(m.interludePivotX(alignEnd: false) == 0)
+            #expect(m.interludePivotX(alignEnd: true) == 1)
+            let g = InterludeDotsGeometry.compute(metrics: m, width: 400, rowHeight: 37, presence: 1, alignEnd: false)
+            #expect(g.left == 24, "before singer one the dots stay left, even with the \"end\" preference")
+        }
+        #expect(LyricsRenderMetrics().interludePivotX(alignEnd: false) == 0)
+        #expect(LyricsRenderMetrics(alignment: .center).interludePivotX(alignEnd: false) == 0.5)
+        #expect(LyricsRenderMetrics(alignment: .end).interludePivotX(alignEnd: false) == 1)
+        let centred = InterludeDotsGeometry.compute(metrics: LyricsRenderMetrics(alignment: .center), width: 400,
+                                                    rowHeight: 37, presence: 1, alignEnd: false)
+        #expect(abs(centred.pivotX - 200) <= 1e-4, "the centred group scales about its middle")
+    }
+
     @Test func rowLayoutStacksBlocksAndRoundsTheHeight() throws {
         let m = LyricsRenderMetrics()
         let row = LyricRowLayout.compute(metrics: m, role: .lead, width: 400, mainHeight: 41, romanizationHeight: 26.2,

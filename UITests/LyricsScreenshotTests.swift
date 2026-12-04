@@ -15,6 +15,60 @@ final class LyricsScreenshotTests: XCTestCase {
     func testDuetBackgroundFollowsItsLine() throws { try capture("lyricsDuetEcho", demo: "duet", freezeMs: 39_000) }
     /// The emphasis on "higher" at the end of a duet (end-aligned) line: its scale and glow are not cut at the edge.
     func testDuetEmphasisPeak() throws { try capture("lyricsDuetEmphasis", demo: "duet", freezeMs: 47_600) }
+    // MARK: Look audit (2026-12-03): long lines and words, other scripts, a smaller phone, opened from the player.
+    // The same songs and times as Android's LyricsRenderShotsTest (LyricsDemoContent on both), for side-by-side checks.
+    // "Small" lays the lines out 360 pt wide (Android's small phone; `-lyricsWidth`), centred on the CI simulator.
+
+    func testStressLongLine() throws { try capture("lyricsStressLongLine", demo: "stress", freezeMs: 8_000) }
+    func testStressLongLineSmall() throws {
+        try capture("lyricsStressLongLine.small", demo: "stress", freezeMs: 8_000, extra: ["-lyricsWidth", "360"])
+    }
+    func testStressLongWord() throws { try capture("lyricsStressLongWord", demo: "stress", freezeMs: 14_200) }
+    func testStressLongWordSmall() throws {
+        try capture("lyricsStressLongWord.small", demo: "stress", freezeMs: 14_200, extra: ["-lyricsWidth", "360"])
+    }
+    func testStressPlaceName() throws { try capture("lyricsStressPlaceName", demo: "stress", freezeMs: 17_000) }
+    func testStressVietnamese() throws { try capture("lyricsStressVietnamese", demo: "stress", freezeMs: 21_000) }
+    func testStressCaps() throws { try capture("lyricsStressCaps", demo: "stress", freezeMs: 29_000) }
+    func testStressEmphasis() throws { try capture("lyricsStressEmphasis", demo: "stress", freezeMs: 34_600) }
+    func testScriptsJapanese() throws { try capture("lyricsScriptsJapanese", demo: "scripts", freezeMs: 2_500) }
+    func testScriptsKorean() throws { try capture("lyricsScriptsKorean", demo: "scripts", freezeMs: 7_000) }
+    func testScriptsArabic() throws { try capture("lyricsScriptsArabic", demo: "scripts", freezeMs: 12_000) }
+    func testScriptsChinese() throws { try capture("lyricsScriptsChinese", demo: "scripts", freezeMs: 19_000) }
+    func testScriptsChineseSmall() throws {
+        try capture("lyricsScriptsChinese.small", demo: "scripts", freezeMs: 19_000, extra: ["-lyricsWidth", "360"])
+    }
+    func testScriptsEmphasis() throws { try capture("lyricsScriptsEmphasis", demo: "scripts", freezeMs: 29_600) }
+    func testScriptsInLightApp() throws {
+        try capture("lyricsScriptsChinese", demo: "scripts", freezeMs: 19_000, appearance: "light")
+    }
+    func testWordsSmall() throws {
+        try capture("lyricsWordFill.small", demo: "words", freezeMs: 42_300, extra: ["-lyricsWidth", "360"])
+    }
+    func testDuetSmall() throws {
+        try capture("lyricsDuet.small", demo: "duet", freezeMs: 42_300, extra: ["-lyricsWidth", "360"])
+    }
+    func testDuetEmphasisSmall() throws {
+        try capture("lyricsDuetEmphasis.small", demo: "duet", freezeMs: 47_600, extra: ["-lyricsWidth", "360"])
+    }
+    func testDuetInterlude() throws { try capture("lyricsDuetInterlude", demo: "duet", freezeMs: 61_000) }
+
+    /// The lyrics screen opened the way people open it: the full player's Lyrics pill (the new player layout).
+    func testOpenedFromPlayer() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTest", "-screen", "nowPlaying", "-appearance", "dark", "-lyricsDemo", "words",
+                               "-lyricsFreezeMs", "42300"]
+        app.launch()
+        let lyricsButton = app.buttons["player.lyrics"].firstMatch
+        XCTAssertTrue(lyricsButton.waitForExistence(timeout: 20), "the player's Lyrics pill is missing")
+        lyricsButton.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["screen.lyrics"].firstMatch.waitForExistence(timeout: 20),
+                      "the lyrics screen did not open from the player")
+        Thread.sleep(forTimeInterval: 3.0)
+        attach(app, name: "lyricsFromPlayer-dark")
+    }
+
     func testBrightArt() throws { try capture("lyricsBrightArt", demo: "words", freezeMs: 42_300, extra: ["-lyricsBrightArt"]) }
     func testIncreasedContrast() throws {
         try capture("lyricsHighContrast", demo: "words", freezeMs: 42_300, extra: ["-lyricsHighContrast"])
