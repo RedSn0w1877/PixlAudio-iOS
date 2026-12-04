@@ -144,7 +144,7 @@ struct CoverFlowCarousel: View {
                     controller.dragBy(-Double((value.translation.width - tracking.lastX) / dragPoints))
                     controller.endDrag()
                     controller.fling(-Double(value.velocity.width / dragPoints))
-                } else if !tracking.wasMoving && hypot(value.translation.width, value.translation.height) < 10 {
+                } else if !tracking.wasMoving && hypot(Double(value.translation.width), Double(value.translation.height)) < 10 {
                     tap(at: value.startLocation)
                 } else {
                     controller.settleNearest()
