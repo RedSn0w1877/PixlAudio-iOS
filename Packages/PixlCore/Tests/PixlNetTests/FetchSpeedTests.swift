@@ -59,10 +59,14 @@ struct FetchSpeedTests {
         private(set) var started = false
         private(set) var wasCancelled = false
 
-        func wait() async -> T? {
+        private func markStarted() {
             lock.lock()
             started = true
             lock.unlock()
+        }
+
+        func wait() async -> T? {
+            markStarted()
             return await withTaskCancellationHandler {
                 await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
                     lock.lock()
