@@ -150,7 +150,7 @@ extension DualDeckEngine {
 
     /// Builds the incoming item and parks it, paused, on the idle deck (a crossfade's incoming curve starts at 0).
     private func prepareIncoming(_ plan: CrossfadePlan) {
-        guard preparedIncoming == nil, preparingIncomingTask == nil else { return }
+        guard preparedIncoming == nil, preparingIncomingTask == nil, !audioSwitchInFlight else { return }
         // A fade still finishing on the idle deck ends now (only possible with very short tracks).
         finishFadeNow()
         preparingIncomingTask = Task { [weak self] in
@@ -158,7 +158,10 @@ extension DualDeckEngine {
             let item = try? await self.factory.makeItem(for: plan.targetEntry)
             self.preparingIncomingTask = nil
             guard let item else { return }
-            guard !Task.isCancelled, self.plannedTransition?.id == plan.id, self.fade == nil else {
+            // A switch of the current audio holds the idle deck: loading the next song there would replace (or be
+            // started as) the other audio. The switch plans the next song again when it ends.
+            guard !Task.isCancelled, self.plannedTransition?.id == plan.id, self.fade == nil,
+                  !self.audioSwitchInFlight else {
                 self.factory.discard(item)
                 return
             }
