@@ -68,6 +68,10 @@ final class DualDeckEngine: PlaybackEngine {
     }
     var fadeMonitorTask: Task<Void, Never>?
     var nextPlanId = 0
+    /// A switch of the current item's audio (Sing's instrumental, Spatial audio's renditions) owns the idle deck
+    /// until it swaps or gives up: a second switch waits for it, and nothing for the next song is parked there
+    /// meanwhile (`DualDeckEngine+Instrumental.swift`).
+    var audioSwitchInFlight = false
     /// Where the last crossfade actually fired and the fade it chose (diagnostics and tests; nothing reads it back).
     var lastCrossfadeFire: CrossfadeFire?
 

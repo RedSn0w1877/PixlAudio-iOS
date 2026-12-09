@@ -49,6 +49,13 @@ extension DualDeckEngine {
     private static let switchClearanceSeconds = 1.0
     /// A playhead that went back further than this since the switch began was moved.
     private static let backwardSeekSeconds = 0.25
+    /// How long a switch waits for one still in flight before it gives up.
+    private static let switchQueueWaitMs = 6000
+    /// The furthest the outgoing tap is believed to render ahead of the playhead (AirPlay buffers about 2 s).
+    static let maxTapLeadSeconds = 3.0
+    /// Room left between what the outgoing tap has rendered and the start: the tap may render one more buffer (about
+    /// 0.1 s) between the check and the curve being published.
+    private static let tapBufferMarginSeconds = 0.12
 
     /// The fade a switch may run and the rule it adds. Sing's switches keep their 300–700 ms; Spatial audio's
     /// renditions fade for about 250 ms and may ask for time left (spec 6.3).
@@ -119,6 +126,33 @@ extension DualDeckEngine {
 
     private func switchAudio(to source: SwitchSource, placement: SwitchPlacement?, requireAligned: Bool,
                              style: SwitchStyle) async -> SwitchOutcome {
+        // One switch at a time. Two in flight (Sing's and Spatial audio's, or two taps) loaded the idle deck over each
+        // other, and the first to finish could start the OTHER one's audio there while its own was dropped.
+        var queuedMs = 0
+        while audioSwitchInFlight {
+            guard queuedMs < Self.switchQueueWaitMs else { return .failed }
+            try? await Task.sleep(for: .milliseconds(20))
+            queuedMs += 20
+        }
+        audioSwitchInFlight = true
+        defer { audioSwitchInFlight = false }
+        return await performSwitch(to: source, placement: placement, requireAligned: requireAligned, style: style)
+    }
+
+    /// The outgoing audio is already rendered up to this media time: its tap runs ahead of the playhead (further on
+    /// Bluetooth and AirPlay), and what it has rendered plays at the gain it had then. A processed time behind the
+    /// playhead or implausibly far ahead of it (left over from before a seek) counts as the playhead.
+    func renderedUpTo(_ item: DeckItem) -> Double {
+        let position = item.positionSeconds
+        let processed = item.tap.processedMediaTime.load()
+        guard processed > position, processed - position <= Self.maxTapLeadSeconds * Double(max(rate, 0.1)) else {
+            return position
+        }
+        return processed
+    }
+
+    private func performSwitch(to source: SwitchSource, placement: SwitchPlacement?, requireAligned: Bool,
+                               style: SwitchStyle) async -> SwitchOutcome {
         guard let outgoing = activeItem else { return .failed }
         let seekGeneration = outgoing.seekGeneration
         let startedAt = outgoing.positionSeconds
@@ -185,13 +219,26 @@ extension DualDeckEngine {
         }
         prepareReplayGain(incoming)
         let deck = idle
-        var target = outgoing.positionSeconds + Self.switchLeadSeconds * Double(rate)
+        /// The other audio is silent on the idle deck until the swap starts, from before anything of it is rendered: a
+        /// preroll renders its first buffers ahead of the start, and without its curve in place those played at full
+        /// gain over the song from the very first moment of the swap.
+        func holdSilent(until start: Double, fade: Double) {
+            incoming.tap.ramp.publish(CrossfadeRamp(role: .incoming, curve: .linear, startTime: start, duration: fade,
+                                                    scale: 1))
+        }
+        /// The swap's start, `lead` (media seconds at speed 1) past what the outgoing tap has already rendered, not
+        /// past the playhead: those rendered buffers keep the gain they had, so a start before their end played both
+        /// audios at full gain until the outgoing curve could begin.
+        func ahead(by lead: Double) -> Double { renderedUpTo(outgoing) + lead * Double(rate) }
+        var target = ahead(by: Self.switchLeadSeconds)
+        holdSilent(until: target, fade: defaultFadeSeconds)
         deck.load(incoming, at: target)
         guard await waitUntilReady(incoming, on: deck, while: outgoing) else { return leave(.failed, incoming, on: deck) }
         if playheadMoved() { return leave(.abortedBySeek, incoming, on: deck) }
 
         if !playWhenReady {
-            // Paused: a silent swap at the current position.
+            // Paused: a silent swap at the current position, the other audio at full gain.
+            incoming.tap.ramp.publish(nil)
             deck.seek(to: outgoing.positionSeconds)
             let previous = active
             active = deck
@@ -202,15 +249,17 @@ extension DualDeckEngine {
             return .switched
         }
 
-        // Where the swap starts: ahead of the playhead by what loading and preroll need, and where the placement says.
+        // Where the swap starts: ahead of what is rendered by what loading and preroll need, and where the placement
+        // says.
         var fadeSeconds = defaultFadeSeconds
         var replans = 0
         if let placement {
-            let earliest = outgoing.positionSeconds + Self.placedLeadSeconds * Double(rate)
+            let earliest = ahead(by: Self.placedLeadSeconds)
             let placed = placement(earliest)
             if playheadMoved() { return leave(.abortedBySeek, incoming, on: deck) }
             let planned = Swift.max(placed.startSeconds, earliest)
             fadeSeconds = clampedFade(placed.fadeSeconds)
+            holdSilent(until: planned, fade: fadeSeconds)
             if abs(planned - target) > 0.02 {
                 target = planned
                 deck.seek(to: target)
@@ -224,33 +273,39 @@ extension DualDeckEngine {
 
         // Preroll, then start exactly when the playing deck reaches `target`.
         var remaining = 0.0
+        var startable = false
         for _ in 0..<3 {
             _ = await deck.preroll(rate: rate)
             guard activeItem === outgoing, playWhenReady else { return leave(.failed, incoming, on: deck) }
             if playheadMoved() { return leave(.abortedBySeek, incoming, on: deck) }
             remaining = (target - outgoing.positionSeconds) / Double(max(rate, 0.1))
-            if remaining > 0.03 { break }
-            // The playhead passed the start while the other audio was loading: choose again (a placement a couple of
-            // times, so a word gap is still looked for), then simply as soon as possible.
-            let soonest = outgoing.positionSeconds + Self.switchLeadSeconds * Double(rate)
+            startable = remaining > 0.03 && target > renderedUpTo(outgoing) + Self.tapBufferMarginSeconds * Double(rate)
+            if startable { break }
+            // The playhead (or the outgoing tap's rendering) passed the start while the other audio was loading:
+            // choose again (a placement a couple of times, so a word gap is still looked for), then simply as soon
+            // as possible.
+            let soonest = ahead(by: Self.switchLeadSeconds)
             if let placement, replans < 2 {
                 replans += 1
-                let placed = placement(outgoing.positionSeconds + Self.placedLeadSeconds * Double(rate))
+                let placed = placement(ahead(by: Self.placedLeadSeconds))
                 if playheadMoved() { return leave(.abortedBySeek, incoming, on: deck) }
                 target = Swift.max(placed.startSeconds, soonest)
                 fadeSeconds = clampedFade(placed.fadeSeconds)
             } else {
                 target = soonest
             }
+            holdSilent(until: target, fade: fadeSeconds)
             deck.seek(to: target)
             _ = await waitUntilReady(incoming, on: deck, while: outgoing)
             if transitionTooClose(start: target, fade: fadeSeconds) { return leave(.failed, incoming, on: deck) }
         }
-        guard remaining > 0.03, !tooLittleLeft(start: target) else { return leave(.failed, incoming, on: deck) }
-        // The outgoing tap renders ahead of the playhead: its curve starts where its processing is, never in the past.
-        let outgoingStart = max(target, outgoing.tap.processedMediaTime.load())
-        incoming.tap.ramp.publish(CrossfadeRamp(role: .incoming, curve: .linear, startTime: target, duration: fadeSeconds,
-                                                scale: 1))
+        guard startable, !tooLittleLeft(start: target) else { return leave(.failed, incoming, on: deck) }
+        // The idle deck must still hold this switch's audio: whatever else is there is never started in its place.
+        guard deck.currentItem === incoming, deck !== active else { return leave(.failed, incoming, on: deck) }
+        // Both curves start at `target`: the outgoing tap has rendered nothing past it yet (checked above), so the
+        // two gains add up to one all through the fade and the song is silent after it.
+        let outgoingStart = max(target, renderedUpTo(outgoing))
+        holdSilent(until: target, fade: fadeSeconds)
         outgoing.tap.ramp.publish(CrossfadeRamp(role: .outgoing, curve: .linear, startTime: outgoingStart,
                                                 duration: fadeSeconds, scale: 1))
         let hostNow = CMClockGetTime(CMClockGetHostTimeClock())

@@ -180,6 +180,126 @@ final class DualDeckEngineInstrumentalTests: XCTestCase {
         XCTAssertEqual(onOriginal.entry.song.id, "f:a")
     }
 
+    // MARK: One audible version (the owner's "instrumental ON TOP of the normal version")
+
+    /// The other audio waits on the idle deck from the moment it is loaded with its curve in place, silent until the
+    /// swap starts: a preroll renders its first buffers ahead of the start, and without the curve those played at
+    /// full gain over the song. Fails on the old code, which published the curve only after the preroll.
+    func testTheOtherAudioIsSilentOnTheIdleDeckBeforeTheSwapStarts() async throws {
+        let (song, other) = try makeSong()
+        let engine = makeEngine()
+        defer { engine.stop() }
+        engine.setQueue([song], startIndex: 0, startPositionMs: 0, playWhenReady: true)
+        try await waitForAudio(engine)
+        let first = try XCTUnwrap(engine.activeItem)
+        var parked: DeckItem?
+        var parkedRamp: CrossfadeRamp?
+        var songPosition = 0.0
+        // Asked once the other audio is loaded and ready on the idle deck, before it is prerolled.
+        let spy = PlacementSpy(startOffsetSeconds: 0, fadeSeconds: 0.7) {
+            parked = engine.idle.currentItem
+            parkedRamp = parked?.tap.ramp.read()
+            songPosition = first.positionSeconds
+        }
+
+        let outcome = await engine.switchCurrentAudio(to: other, placement: spy.placement, requireAligned: false)
+        XCTAssertEqual(outcome, .switched)
+        let held = try XCTUnwrap(parked, "the other audio was on the idle deck when the placement was asked")
+        XCTAssertFalse(held === first)
+        let ramp = try XCTUnwrap(parkedRamp, "the other audio has its curve before anything of it is rendered")
+        XCTAssertEqual(ramp.role, .incoming)
+        XCTAssertEqual(ramp.gain(at: songPosition), 0, "silent where the song is")
+        XCTAssertEqual(ramp.gain(at: ramp.startTime - 0.001), 0, "silent up to the start")
+    }
+
+    /// During and after the toggle exactly one version is heard: the two gains never add up to more than one (read
+    /// from what each tap actually rendered), the song is silent once the fade has run, and its deck is emptied.
+    func testTheTwoAudiosNeverPlayTogetherAtFullGainAndOnlyOneIsLeft() async throws {
+        let (song, other) = try makeSong()
+        let engine = makeEngine()
+        engine.factory.tapLogCapacity = 8192
+        defer { engine.stop() }
+        engine.setQueue([song], startIndex: 0, startPositionMs: 0, playWhenReady: true)
+        try await waitForAudio(engine)
+        let first = try XCTUnwrap(engine.activeItem)
+        // The earliest start a placement may take: the tightest lead there is.
+        let spy = PlacementSpy(startOffsetSeconds: -5, fadeSeconds: 0.3)
+
+        let outcome = await engine.switchCurrentAudio(to: other, placement: spy.placement, requireAligned: false)
+        XCTAssertEqual(outcome, .switched)
+        let second = try XCTUnwrap(engine.activeItem)
+        let incoming = try XCTUnwrap(second.tap.ramp.read())
+        let outgoing = try XCTUnwrap(first.tap.ramp.read())
+        XCTAssertEqual(outgoing.startTime, incoming.startTime, accuracy: 0.001,
+                       "the song fades out from where the other audio fades in, not after what its tap had rendered")
+        XCTAssertEqual(outgoing.duration, incoming.duration, accuracy: 0.001)
+
+        let settled = await waitUntil(timeout: 4) { !engine.isTransitionRunning }
+        XCTAssertTrue(settled)
+        // One deck left, playing the other audio; the song's deck is empty and stopped.
+        XCTAssertTrue(engine.active.currentItem === second)
+        XCTAssertTrue(engine.idle.items.isEmpty)
+        XCTAssertEqual(engine.idle.player.rate, 0)
+        let rendered = await waitUntil(timeout: 3) {
+            second.tap.processedMediaTime.load() > incoming.startTime + incoming.duration + 0.3
+        }
+        XCTAssertTrue(rendered)
+
+        let rate = Double(first.tap.sampleRate.load())
+        XCTAssertGreaterThan(rate, 0)
+        func gains(_ item: DeckItem) -> [(start: Double, end: Double, gain: Double)] {
+            (item.tap.log?.snapshot() ?? []).compactMap { entry in
+                guard entry.rmsIn > 0.05, entry.frames > 0 else { return nil }
+                return (entry.mediaTime, entry.mediaTime + Double(entry.frames) / rate, Double(entry.rmsOut / entry.rmsIn))
+            }
+        }
+        let songGains = gains(first)
+        let otherGains = gains(second)
+        XCTAssertFalse(otherGains.isEmpty)
+        let fadeEnd = incoming.startTime + incoming.duration
+        // Nothing of the other audio is louder than its curve allows (a buffer rendered before the curve was in place
+        // played at full gain).
+        for buffer in otherGains {
+            let allowed = Double(max(incoming.gain(at: buffer.start), incoming.gain(at: buffer.end)))
+            XCTAssertLessThanOrEqual(buffer.gain, allowed + 0.05,
+                                     "the other audio at \(buffer.start) s played at \(buffer.gain), its curve allows \(allowed)")
+        }
+        // The song is silent from the end of the fade on.
+        for buffer in songGains where buffer.start >= fadeEnd {
+            XCTAssertLessThanOrEqual(buffer.gain, 0.02, "the song still heard at \(buffer.start) s after the fade")
+        }
+        // Where both rendered the same moment, together they never exceed one.
+        for buffer in otherGains where buffer.end > incoming.startTime - 0.2 && buffer.start < fadeEnd + 0.2 {
+            let middle = (buffer.start + buffer.end) / 2
+            guard let song = songGains.last(where: { $0.start <= middle && middle < $0.end }) else { continue }
+            XCTAssertLessThanOrEqual(buffer.gain + song.gain, 1.1,
+                                     "both audios at \(middle) s: \(song.gain) + \(buffer.gain)")
+        }
+    }
+
+    /// Two switches at once (Sing's and Spatial audio's, or two quick taps) take turns: one swap at a time, the deck
+    /// that plays always holds the current item, and one deck is left.
+    func testTwoSwitchesAtOnceTakeTurnsAndLeaveOneDeckPlaying() async throws {
+        let (song, other) = try makeSong()
+        let third = try TestAudio.sine(frequency: 880, seconds: 10)
+        let engine = makeEngine()
+        defer { engine.stop() }
+        engine.setQueue([song], startIndex: 0, startPositionMs: 0, playWhenReady: true)
+        try await waitForAudio(engine)
+
+        async let firstOutcome = engine.switchCurrentAudio(to: other, placement: nil, requireAligned: false)
+        async let secondOutcome = engine.switchCurrentAudio(to: third, placement: nil, requireAligned: false)
+        let outcomes = await [firstOutcome, secondOutcome]
+        XCTAssertTrue(outcomes.contains(.switched))
+        let current = try XCTUnwrap(engine.activeItem)
+        XCTAssertTrue(engine.active.currentItem === current, "the playing deck holds the current item")
+        XCTAssertFalse(engine.audioSwitchInFlight)
+        let settled = await waitUntil(timeout: 4) { !engine.isTransitionRunning }
+        XCTAssertTrue(settled)
+        XCTAssertTrue(engine.idle.items.isEmpty, "one deck is left")
+        XCTAssertTrue(engine.active.currentItem === engine.activeItem)
+    }
+
     // MARK: What ends an attempt
 
     func testASeekWhileTheOtherAudioIsBeingSetUpEndsTheAttemptAndTheSongPlaysOn() async throws {
