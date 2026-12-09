@@ -48,6 +48,26 @@ public struct SpotifyImage: Sendable, Hashable, Codable {
     static func list(_ value: JSONValue?) -> [SpotifyImage]? { LenientJSON.array(value)?.compactMap(SpotifyImage.init(json:)) }
 }
 
+extension Array where Element == SpotifyImage {
+    /// The URL of the largest image (by width × height), so a cover is taken at the best resolution Spotify lists instead
+    /// of whichever entry comes first (owner 2026-12-09, Android's `largestImageUrl`). Entries without a size count as
+    /// 0 × 0; on a tie (or when no entry has a size) the earlier entry wins, which keeps Spotify's own largest-first order.
+    /// Nil when no entry has a URL.
+    public var largestImageURL: String? {
+        var best: String?
+        var bestArea: Int64 = -1
+        for image in self {
+            guard let url = image.url, !url.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            let area = Int64(Swift.max(image.width ?? 0, 0)) * Int64(Swift.max(image.height ?? 0, 0))
+            if area > bestArea {
+                bestArea = area
+                best = url
+            }
+        }
+        return best
+    }
+}
+
 public struct SpotifyUserProfile: Sendable, Hashable {
     public var id: String?
     public var displayName: String?

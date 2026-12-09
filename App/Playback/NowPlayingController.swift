@@ -213,7 +213,9 @@ final class NowPlayingController {
         let songId = song.id
         artworkTask = Task { [weak self] in
             guard let self else { return }
-            guard let image = await self.artwork.image(source, pixelSize: 600) else { return }
+            // 768 px (was 600): the Lock Screen and Control Center cover, iOS's stand-in for Android's widgets, which
+            // went from 512 to 768 px on 2026-12-09 (owner: the crispest cover).
+            guard let image = await self.artwork.image(source, pixelSize: 768) else { return }
             guard !Task.isCancelled, self.currentSongId == songId else { return }
             self.currentArtwork = Self.makeArtwork(UIImage(cgImage: image.cgImage))
             self.update()

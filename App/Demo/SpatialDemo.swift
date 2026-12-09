@@ -53,28 +53,29 @@ nonisolated struct SpatialDemoState: Equatable, Sendable {
     static func of(_ screen: DemoScreen) -> SpatialDemoState? {
         switch screen {
         case .spatialAudio, .nowPlayingSpatial:
-            SpatialDemoState(selection: .profile(.studio), audible: .onDevice(.studio), libraryStatus: .processing)
+            SpatialDemoState(selection: .profile(.surround), audible: .onDevice(.surround), libraryStatus: .processing)
         case .settingsPlaybackSpatial:
-            SpatialDemoState(selection: .profile(.studio), audible: .onDevice(.studio), libraryStatus: .processing,
+            SpatialDemoState(selection: .profile(.surround), audible: .onDevice(.surround), libraryStatus: .processing,
                              usage: settingsUsage)
         case .spatialAudioOff:
             SpatialDemoState(selection: .off)
         case .spatialAudioWaitingForWifi:
-            SpatialDemoState(selection: .profile(.hall), audible: .onDevice(.hall), libraryStatus: .waitingForNetwork)
+            SpatialDemoState(selection: .profile(.surround), audible: .onDevice(.surround),
+                             libraryStatus: .waitingForNetwork)
         case .spatialAudioCloudLimit:
-            SpatialDemoState(selection: .profile(.wide), audible: .onDevice(.wide), libraryStatus: .capReached)
+            SpatialDemoState(selection: .profile(.surround), audible: .onDevice(.surround), libraryStatus: .capReached)
         case .spatialAudioGettingCloudVersion:
-            SpatialDemoState(selection: .profile(.intimate), audible: .onDevice(.intimate), libraryStatus: .downloading)
+            SpatialDemoState(selection: .profile(.surround), audible: .onDevice(.surround), libraryStatus: .downloading)
         case .spatialAudioCloudVersion:
-            SpatialDemoState(selection: .profile(.night), audible: .render(.night), libraryStatus: .ready)
+            SpatialDemoState(selection: .profile(.surround), audible: .render(.surround), libraryStatus: .ready)
         case .spatialAudioOnPhoneOnly:
             SpatialDemoState(selection: .profile(.surround), cloud: false, audible: .onDevice(.surround))
         case .spatialAudioCloudFailed:
-            SpatialDemoState(selection: .profile(.studio), audible: .onDevice(.studio), libraryStatus: .failed)
+            SpatialDemoState(selection: .profile(.surround), audible: .onDevice(.surround), libraryStatus: .failed)
         case .spatialAudioHeadphonesOnly, .nowPlayingSpatialHeld:
-            SpatialDemoState(selection: .profile(.hall), output: .phoneSpeaker)
+            SpatialDemoState(selection: .profile(.surround), output: .phoneSpeaker)
         case .spatialAudioPausedForSing:
-            SpatialDemoState(selection: .profile(.studio), singInstrumentalOn: true)
+            SpatialDemoState(selection: .profile(.surround), singInstrumentalOn: true)
         default:
             nil
         }

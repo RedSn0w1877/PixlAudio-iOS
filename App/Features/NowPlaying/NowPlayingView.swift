@@ -17,10 +17,10 @@ import SwiftUI
 /// - at the top, the top bar (64 pt): the collapse circle (42 pt), and on the right the output pill (the output's icon,
 ///   plus the device's name for any output other than this phone) joined to the ⋯ menu (`PlayerMoreMenu`: Spatial
 ///   audio, Sing, Ask Taizo and the song's actions), 6 pt apart;
-/// - at the bottom: the title (SF Pro at the widest width that fits, `FitWidthTitle`) and artist with the Queue circle
+/// - at the bottom: the title (SF Pro at the widest width that fits, `FitWidthTitle`) and artist with the Lyrics circle
 ///   where the like button was, the seek bar with times and the quality label, the transport (80 pt, the press-to-bounce
-///   group, unchanged), and the split pills — Shuffle · Repeat · Like in the big capsule, Lyrics in the small circle
-///   (`PlayerActionPills`).
+///   group, unchanged), and the split pills — Shuffle · Repeat · Like in the big capsule, Queue in the small circle
+///   (`PlayerActionPills`; owner 2026-12-09: Queue and Lyrics swapped places, as on Android).
 /// Each section fades in at Android's thresholds as the sheet expands (top bar from 0, cover and seek bar from 8 %,
 /// metadata from 20 % with a 24 pt slide, controls from 42 %). Material fills become tinted clear glass (the player sits
 /// over media); colours are the album palette (`playerTheme`).
@@ -358,7 +358,7 @@ private struct PlayerTopBar: View {
     }
 }
 
-/// The bottom split pills (shuffle · repeat · favourite, and lyrics) with their state read here, so a favourite edit or
+/// The bottom split pills (shuffle · repeat · favourite, and the queue) with their state read here, so a favourite edit or
 /// a shuffle / repeat change redraws these pills only, not the whole full player. The favourite goes through `observedSong(id:)`: the library's song
 /// lookup is not observed, and reading it in the player's body left the heart stale until something else (shuffle,
 /// repeat, play / pause) redrew the player.
@@ -377,13 +377,13 @@ private struct PlayerToggles: View {
                           onShuffle: { playback.setShuffleEnabled(!playback.isShuffleEnabled) },
                           onRepeat: { playback.setRepeatMode(NowPlayingView.nextRepeatMode(after: playback.repeatMode)) },
                           onFavorite: { env.libraryEditor.toggleFavorite(song.id) },
-                          onLyrics: { router.present(AppCover.lyrics) })
+                          onQueue: { router.present(AppSheet.queue) })
     }
 }
 
-/// Title, artist and the Queue circle (Android `SongMetadataDisplaySection` + `PlayerSongInfo`; new UI, 2026-11-16: the
-/// Queue circle sits where the like button was, Lyrics moved to the bottom pills, and Ask Taizo, Spatial audio and Sing
-/// to the ⋯ menu). The title is SF Pro at the widest width that fits one line (`FitWidthTitle`, `.playerTitle`: heavy,
+/// Title, artist and the Lyrics circle (Android `SongMetadataDisplaySection` + `PlayerSongInfo`; new UI, 2026-11-16: the
+/// circle sits where the like button was, and Ask Taizo, Spatial audio and Sing moved to the ⋯ menu; owner 2026-12-09:
+/// Lyrics is this circle now and Queue the small bottom pill, they swapped places, each slot keeping its shape). The title is SF Pro at the widest width that fits one line (`FitWidthTitle`, `.playerTitle`: heavy,
 /// expanded down to compressed), re-measured only when the song or the width changes.
 private struct PlayerMetadataRow: View {
     let song: Song
@@ -416,13 +416,13 @@ private struct PlayerMetadataRow: View {
             }
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Android's loading chip (a circle beside the queue button) became the Queue circle's own spinner: a chip
-            // inserted next to the title changed the title's width as each song started and finished preparing, and
-            // re-fitted it twice per song. The title's width now depends on the song and the screen only.
-            // Android rounded_queue_music_24.
-            circle(systemImage: "music.note.list", label: "Open Queue", identifier: "player.queue",
+            // Android's loading chip (a circle beside this button) became the circle's own spinner: a chip inserted
+            // next to the title changed the title's width as each song started and finished preparing, and re-fitted
+            // it twice per song. The title's width now depends on the song and the screen only.
+            // Android rounded_lyrics_24.
+            circle(systemImage: "quote.bubble", label: "Lyrics", identifier: "player.lyrics",
                    isBusy: playback.isPreparing) {
-                router.present(AppSheet.queue)
+                router.present(AppCover.lyrics)
             }
         }
         .frame(minHeight: 70)

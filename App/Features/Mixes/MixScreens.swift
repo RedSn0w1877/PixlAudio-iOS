@@ -108,7 +108,8 @@ struct MixScreen: View {
                                                  novelCount: brain.map { rows in songs.count(where: { rows.novelIds.contains($0.id) }) } ?? 0),
                             safeTop: safeTop,
                             onShuffle: shuffle, onPlay: playFromStart,
-                            onRemix: remix.map { remix in { runRemix(remix) } }, remixBusy: isRemixing, screenID: screenID)
+                            onRemix: remix.map { remix in { runRemix(remix) } }, remixBusy: isRemixing, screenID: screenID,
+                            covers: MixCoverPick.pick(songs: songs))
                     .padding(.bottom, 12)
                 ForEach(songs) { song in
                     VStack(spacing: 0) {

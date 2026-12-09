@@ -7,20 +7,25 @@ import SwiftUI
 // AndroidHomeScrolled.dc.html, 390 × 844, 1 dp = 1 pt). Android's layout, sizes, order and copy; every Material fill becomes Liquid
 // Glass tinted with Android's role (docs/design.md › Redesign batch 3), controls sitting on a glass card are fills.
 //
-//   header     safe area + 12 pt, 16 pt gutter. Left column 8 pt apart: time chip (28 pt, surfaceContainerHigh glass, 10/12 pt
-//              padding, 16 dp icon, 6 pt gap, 13/18 medium onSurfaceVariant), the greeting on two lines (60 pt heavy: line one SF Pro
-//              expanded −1.8, line two compressed −0.8 in primary; both fitted to the width), the sub line 14/20 onSurfaceVariant
-//              (only with a real play count). Right column 8 pt apart: Ask Taizo (48 pt secondaryContainer glass circle, a 34 pt
+//   header     safe area + 12 pt, 16 pt gutter. Left column 6 pt apart: time chip (28 pt, surfaceContainerHigh glass, 10/12 pt
+//              padding, 16 dp icon, 6 pt gap, 13/18 medium onSurfaceVariant), the greeting on two lines (38 pt semibold: line one SF
+//              Pro expanded −1.2, line two compressed −0.6 in primary; both fitted to the width), the sub line 14/20
+//              onSurfaceVariant (only with a real play count). Owner 2026-12-09 ("smaller and less intrusive", Android's PR #83):
+//              the greeting was 60 pt heavy (−1.8 / −0.8), 8 pt apart; Home is content-first now. Right column 8 pt apart: Ask Taizo (48 pt secondaryContainer glass circle, a 34 pt
 //              Sunny in onSecondaryContainer with the sparkle), Settings (48 pt glass circle), the jobs circle while jobs run.
 //   your mix   164 pt, 32 pt corners, primaryContainer glass; 230 pt Clover4 (primary) at right −46 / top −50; 104 pt Cookie9
 //              (tertiary) at right 92 / top 84; tag pill, title 38/40 expanded −1 and line 14/20 at 16 / bottom 16; 64 pt play fill.
 //   endless    72 pt pill, tertiaryContainer glass, 10/14 pt padding, 14 pt gap; 52 pt circle with the infinity; title + line; chevron.
-//   sections   title 30/32 heavy −0.6 (expanded + compressed accent in primary); "See all" 14/20 medium primary; 12 pt to the content.
-//   mixes      148 pt squares, 28 pt corners, 10 pt apart; the expressive shape top right; title 20/24 heavy, line 12/16.
+//   sections   title 22/26 semibold −0.3 (was 30/32 heavy −0.6; expanded + compressed accent in primary); "See all" 14/20 medium primary; 12 pt to the content.
+//   mixes      148 pt squares, 28 pt corners, 10 pt apart; the expressive shape top right; title 20/24 heavy, line 12/16. With album
+//              art (owner 2026-12-09, Android PR #83): the covers fill the card (`MixCoverArt`: 2 × 2, 2 pt gaps, or one), a
+//              container scrim 0 % to 32 %, 78 % at 62 %, 95 % at the bottom, and the shape shrinks to a 26 pt badge in the accent
+//              at top right, 10 pt in.
 //   rewind     2 columns, 8 pt gaps; 64 pt tiles, 16 pt corners, surfaceContainer glass; 64 pt art 16/4/4/16; title 14/18 medium.
 //   fresh      124 pt items 12 pt apart: art clipped to Sunny / Clover4 / Flower, 8 pt, title 14/20 medium, artist 13/18.
 //   taizo      28 pt corners, secondaryContainer glass, 16/14 pt padding, 40 pt Sunny, 14 pt; title 16/24 medium, example 14/20.
-//   collapsed  safe area + 72 pt, surface at 94 % (Android: no blur), the greeting on one line 26/32, the buttons 8 pt apart.
+//   collapsed  safe area + 72 pt, surface at 94 % (Android: no blur), the greeting on one line 20/24 semibold −0.3 (was 26/32
+//              heavy −0.4), the buttons 8 pt apart.
 //
 // Performance: no view here animates by itself; the header re-renders once a minute (the time chip), the collapsed header only while
 // it is shown. Shapes are `ExpressiveBadgeShape` (sampled once), lazy stacks for the rows, one glass layer per card.
@@ -29,13 +34,19 @@ import SwiftUI
 
 /// The house cuts of the wordplay: Android's Google Sans Flex wdth 125 / 75 at w800 are SF Pro expanded / compressed, heavy.
 nonisolated enum HomeFaces {
-    static func wide(_ size: CGFloat, tracking: CGFloat = 0) -> ExpressiveFace {
-        ExpressiveFace(size: size, weight: .heavy, width: .expanded, tracking: tracking)
+    static func wide(_ size: CGFloat, tracking: CGFloat = 0, weight: TypeWeightStop = .heavy) -> ExpressiveFace {
+        ExpressiveFace(size: size, weight: weight, width: .expanded, tracking: tracking)
     }
 
-    static func narrow(_ size: CGFloat, tracking: CGFloat = 0) -> ExpressiveFace {
-        ExpressiveFace(size: size, weight: .heavy, width: .compressed, tracking: tracking)
+    static func narrow(_ size: CGFloat, tracking: CGFloat = 0, weight: TypeWeightStop = .heavy) -> ExpressiveFace {
+        ExpressiveFace(size: size, weight: weight, width: .compressed, tracking: tracking)
     }
+
+    /// Android's greeting cuts since 2026-12-09 (w620) and the section titles' (w650): SF Pro semibold.
+    static let calmWeight: TypeWeightStop = .semibold
+    /// Section titles (Android `SECTION_TITLE_*`, 2026-12-09): 22 pt, −0.3.
+    static let sectionTitleSize: CGFloat = 22
+    static let sectionTitleTracking: CGFloat = -0.3
 
     /// Android `MixTitleSpec` (w800, wdth 110) and `EndlessTitleSpec` (w750, wdth 112): just past standard.
     static func standardHeavy(_ size: CGFloat, weight: TypeWeightStop = .heavy) -> ExpressiveFace {
@@ -55,6 +66,8 @@ struct TwoToneTitle: View {
     var color: Color?
     var accentColor: Color?
     var lines = 2
+    /// Both cuts' weight (Android's `weight`, 800 unless given).
+    var weight: TypeWeightStop = .heavy
 
     @Environment(\.appTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -62,9 +75,9 @@ struct TwoToneTitle: View {
     var body: some View {
         let scale = DynamicTypeScale.factor(dynamicTypeSize)
         var first = AttributedString(wide)
-        first.font = HomeFaces.wide(size).font(scale: scale)
+        first.font = HomeFaces.wide(size, weight: weight).font(scale: scale)
         var second = AttributedString(accent)
-        second.font = HomeFaces.narrow(size).font(scale: scale)
+        second.font = HomeFaces.narrow(size, weight: weight).font(scale: scale)
         second.foregroundColor = accentColor ?? theme.primary
         return Text(first + second)
             .tracking(tracking)
@@ -216,14 +229,16 @@ struct HomeRedesignHeader: View {
             let words = HomeGreetingWords.make(now: context.date, pinned: pinned, weekPlays: weekPlays, topSong: topSong,
                                                topSongPlays: topSongPlays)
             HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
                     timeChip(words)
                     VStack(alignment: .leading, spacing: 0) {
-                        FitWidthTitle(text: words.first, face: HomeFaces.wide(60, tracking: -1.8), narrowest: .compressed,
-                                      lines: 2)
+                        FitWidthTitle(text: words.first,
+                                      face: HomeFaces.wide(38, tracking: -1.2, weight: HomeFaces.calmWeight),
+                                      narrowest: .compressed, lines: 2)
                             .foregroundStyle(theme.onSurface)
-                        FitWidthTitle(text: words.second, face: HomeFaces.narrow(60, tracking: -0.8), narrowest: .compressed,
-                                      lines: 2)
+                        FitWidthTitle(text: words.second,
+                                      face: HomeFaces.narrow(38, tracking: -0.6, weight: HomeFaces.calmWeight),
+                                      narrowest: .compressed, lines: 2)
                             .foregroundStyle(theme.primary)
                     }
                     .accessibilityElement(children: .ignore)
@@ -286,7 +301,8 @@ struct HomeCollapsedHeader: View {
         let words = HomeGreetingWords.make(now: Date(), pinned: env.launch.isUITest, weekPlays: weekPlays, topSong: topSong,
                                            topSongPlays: topSongPlays)
         HStack(spacing: 12) {
-            TwoToneTitle(wide: words.first, accent: " " + words.second, size: 26, tracking: -0.4, lines: 1)
+            TwoToneTitle(wide: words.first, accent: " " + words.second, size: 20,
+                         tracking: HomeFaces.sectionTitleTracking, lines: 1, weight: HomeFaces.calmWeight)
                 .frame(maxWidth: .infinity, alignment: .leading)
             GlassEffectContainer(spacing: 6) {
                 HStack(spacing: 8) {
@@ -316,7 +332,8 @@ struct HomeSectionHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center, spacing: 0) {
-                TwoToneTitle(wide: wide, accent: accent)
+                TwoToneTitle(wide: wide, accent: accent, size: HomeFaces.sectionTitleSize,
+                             tracking: HomeFaces.sectionTitleTracking, weight: HomeFaces.calmWeight)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let actionLabel, let onAction {
                     Button(action: onAction) {
@@ -471,11 +488,12 @@ struct HomeEndlessEntry: View {
 
 // MARK: - Mix & match
 
-/// One mix card's words (a plan card or the legacy Daily Mix).
+/// One mix card's words (a plan card or the legacy Daily Mix) and its album covers (`MixCoverPick`; empty = the shape art).
 struct HomeMixTile: Identifiable, Equatable {
     let key: String
     let title: String
     let subtitle: String
+    var covers: [String] = []
     var id: String { key }
 }
 
@@ -500,13 +518,30 @@ struct HomeMixSquareCard: View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         Button(action: onTap) {
             ZStack(alignment: .bottomLeading) {
-                ZStack(alignment: .topTrailing) {
-                    Color.clear
+                if tile.covers.isEmpty {
+                    ZStack(alignment: .topTrailing) {
+                        Color.clear
+                        ExpressiveBadgeShape(kind).fill(deco)
+                            .frame(width: decoSize, height: decoSize)
+                            .offset(x: decoX, y: decoY)
+                    }
+                    .accessibilityHidden(true)
+                } else {
+                    // The mix's real covers, a scrim of its container colour under the words, and its shape as a 26 pt badge
+                    // in its accent, so the colour and the shape still say which mix it is.
+                    MixCoverArt(covers: tile.covers, placeholderColor: container)
+                    LinearGradient(stops: [.init(color: container.opacity(0), location: 0),
+                                           .init(color: container.opacity(0), location: 0.32),
+                                           .init(color: container.opacity(0.78), location: 0.62),
+                                           .init(color: container.opacity(0.95), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .accessibilityHidden(true)
                     ExpressiveBadgeShape(kind).fill(deco)
-                        .frame(width: decoSize, height: decoSize)
-                        .offset(x: decoX, y: decoY)
+                        .frame(width: 26, height: 26)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .accessibilityHidden(true)
                 }
-                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: tile.title)
                         .font(HomeFaces.standardHeavy(20).font())

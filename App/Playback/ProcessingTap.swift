@@ -127,8 +127,10 @@ nonisolated final class TapContext: @unchecked Sendable {
     private var isSpatialRender = false
     /// A spatial render's level factor (its headroom given back, spec 6.3 "Level"); 1 for anything else.
     private var renderLevel: Float = 1
-    /// The stage's headroom as a factor (the table file's `headroomDb`).
+    /// The stage's headroom as a factor (the table file's `headroomDb`), for the retired profiles only: Surround gets none.
     private var stageLevel: Float = 1
+    /// Surround's stage index (read on the render thread without touching a global).
+    private let surroundStageIndex = SpatialStageCoefficients.index(of: .surround)
     /// Media time just past the last buffer (a jump means a seek: the stage forgets the old position).
     private var nextMediaTime: Double = -1
 
@@ -300,13 +302,15 @@ nonisolated final class TapContext: @unchecked Sendable {
         // Spatial audio: the stage takes this buffer's target first (the profile, or bypass), so the virtualizer it
         // replaces fades along the same ramp.
         var engagement: (start: Float, end: Float) = (0, 0)
+        var stageTarget = SpatialStage.bypass
         if let stage = spatialStage {
             if timeRange.start.isValid && timeRange.start.isNumeric {
                 // A jump in media time is a seek: the room must not ring on with the old position.
                 if nextMediaTime >= 0 && abs(firstTime - nextMediaTime) > 0.05 { stage.reset() }
                 nextMediaTime = firstTime + Double(frames) / sampleRate
             }
-            engagement = stage.begin(frames: frames, target: effects.spatial.profileIndex.load(ordering: .relaxed))
+            stageTarget = effects.spatial.profileIndex.load(ordering: .relaxed)
+            engagement = stage.begin(frames: frames, target: stageTarget)
         }
 
         // 1. ReplayGain (+ limiter only when boosting above unity).
@@ -357,8 +361,10 @@ nonisolated final class TapContext: @unchecked Sendable {
         // 3½. Spatial audio's on-device stage, ending in the soft limiter while it is active (spec 7). The level rule's
         // factor rides on its wet sound.
         if let stage = spatialStage {
+            // On-device Surround makes its own level back (`SurroundFullness`, owner 2026-12-09): no lift on top
+            // (`SpatialLevel.onDeviceHeadroomDb`), else it would be louder than stereo.
             stage.process(left: channelStarts[0], right: channelStarts[1], stride: stride, frames: frames,
-                          wetLevel: stageWetLevel(replayGain))
+                          wetLevel: stageTarget == surroundStageIndex ? 1 : stageWetLevel(replayGain))
             item.spatialEngagement.store(engagement.end)
         }
 

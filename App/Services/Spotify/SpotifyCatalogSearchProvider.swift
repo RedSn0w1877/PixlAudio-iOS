@@ -50,7 +50,7 @@ nonisolated struct SpotifyCatalogSearchProvider: SearchProviding {
                             title: track.name.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? "Unknown title",
                             artist: artists.isEmpty ? "Unknown Artist" : artists.joined(separator: ", "),
                             album: track.album?.name.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? "Unknown Album",
-                            albumArtUrl: track.album?.images?.first?.url, durationMs: track.durationMs ?? 0)
+                            albumArtUrl: track.album?.images?.largestImageURL, durationMs: track.durationMs ?? 0)
     }
 
     /// A best-effort track when the search cache no longer holds it.

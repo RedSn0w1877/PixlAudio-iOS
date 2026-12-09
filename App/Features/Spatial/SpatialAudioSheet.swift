@@ -3,9 +3,10 @@ import SwiftUI
 
 /// Spatial audio's sheet (cloud audio spec 6.5), Android's `SpatialAudioSheet` in the same layout and order: the header
 /// ("Spatial audio" / "For headphones."), "This song" (Spatial audio on or off for the playing song, while a profile is
-/// selected; Hoa, 2026-11-11), the status line for the current song, Off and the six profiles with their
-/// one-liners, and under the list the quiet line about level. Picking a row applies at once (`env.spatial.select`; the
-/// player and the cloud side follow the stored value) and the sheet stays open, so profiles can be compared by ear.
+/// selected; Hoa, 2026-11-11), the status line for the current song, Off and Surround (the one profile left, owner
+/// 2026-12-09) with their one-liners, and under the list the line about level. Picking a row applies at once
+/// (`env.spatial.select`; the player and the cloud side follow the stored value) and the sheet stays open, so Off and
+/// Surround can be compared by ear.
 ///
 /// Opened from the full player it takes the album's colours, as Android's does (`LocalMaterialTheme` there); from
 /// Settings the app's. The sheet wraps its content like Android's `skipPartiallyExpanded` sheet (`fittedSheetDetent`).
@@ -225,7 +226,7 @@ private struct SpatialStatusCard: View {
     }
 }
 
-/// Off and the six profiles (Android: one selectable group of seven rows, 2 pt apart).
+/// Off and Surround (Android: one selectable group of two rows, "1 of 2", 2 pt apart).
 private struct SpatialChoiceList: View {
     @Environment(AppEnvironment.self) private var env
 

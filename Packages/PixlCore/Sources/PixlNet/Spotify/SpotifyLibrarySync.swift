@@ -246,7 +246,7 @@ public actor SpotifyLibrarySync {
         let rows = remote.map { playlist -> SpotifyPlaylistRow in
             let id = playlist.id!
             return SpotifyPlaylistRow(id: id, name: playlist.name.flatMap { NetText.isBlank($0) ? nil : $0 } ?? "Untitled playlist",
-                                      coverUrl: playlist.images?.first?.url, songCount: playlist.trackTotal ?? 0,
+                                      coverUrl: playlist.images?.largestImageURL, songCount: playlist.trackTotal ?? 0,
                                       lastSyncTime: previous[id] ?? 0)
         }
         for row in rows { try await store.upsertPlaylist(row) }

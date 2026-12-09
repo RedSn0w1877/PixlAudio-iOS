@@ -368,8 +368,9 @@ public enum SpatialStatusLine: Sendable, Hashable, CaseIterable {
 
 /// The other fixed sentence of the Spatial audio sheet (spec 6.5; the English source text).
 public enum SpatialCopy {
-    /// The quiet line under the profile list: why Spatial audio plays a little under stereo (spec 6.3 "Level").
-    public static let levelNote = "Spatial plays a little quieter so the peaks stay clean."
+    /// The line under the list: on-device Surround is loudness-matched to stereo (owner 2026-12-09; it was "Spatial
+    /// plays a little quieter so the peaks stay clean.").
+    public static let levelNote = "Just as loud as stereo, with the peaks kept clean."
 }
 
 // MARK: - Events

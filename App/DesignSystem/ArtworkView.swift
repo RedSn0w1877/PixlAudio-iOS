@@ -10,16 +10,20 @@ struct ArtworkView: View {
     let size: CGFloat
     var cornerRadius: CGFloat = Tokens.Artwork.rowCornerRadius
     var pipeline: ArtworkPipeline = .shared
+    /// What shows while the cover loads: nil = the tonal placeholder with the note; a colour = that colour alone (a mix's
+    /// container colour, so a mix card never flashes grey; Android `placeHolderBackgroundColor`).
+    var placeholderColor: Color?
 
     @State private var image: ArtworkImage?
     @Environment(\.appTheme) private var theme
 
     init(source: ArtworkSource?, size: CGFloat, cornerRadius: CGFloat = Tokens.Artwork.rowCornerRadius,
-         pipeline: ArtworkPipeline = .shared) {
+         pipeline: ArtworkPipeline = .shared, placeholderColor: Color? = nil) {
         self.source = source
         self.size = size
         self.cornerRadius = cornerRadius
         self.pipeline = pipeline
+        self.placeholderColor = placeholderColor
         let pixels = ArtworkPipeline.displayPixelSize(forPoints: size)
         _image = State(initialValue: source.flatMap { pipeline.cachedImageOrVariant($0, pixelSize: pixels) })
     }
@@ -31,14 +35,14 @@ struct ArtworkView: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ZStack {
-            shape.fill(theme.surfaceVariant)
+            shape.fill(placeholderColor ?? theme.surfaceVariant)
             if let image {
                 Image(decorative: image.cgImage, scale: 1)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFill()
                     .transition(.opacity)
-            } else {
+            } else if placeholderColor == nil {
                 Image(systemName: "music.note")
                     .font(.system(size: size * 0.36, weight: .semibold))
                     .foregroundStyle(theme.onSurfaceVariant.opacity(0.6))

@@ -14,26 +14,17 @@ final class SpatialAudioUITests: XCTestCase {
     /// The profile names and one-liners, every status line and the quiet line are the spec's words, the same text as
     /// the contract's (`SpatialProfile`, `SpatialStatusLine.text`, `SpatialCopy`).
     func testTheWordsAreTheSpecsAndTheContracts() {
-        let names: [SpatialProfile: String] = [.studio: "Studio", .wide: "Wide", .intimate: "Intimate",
-                                               .hall: "Concert Hall", .surround: "Surround", .night: "Night"]
-        let lines: [SpatialProfile: String] = [
-            .studio: "Clean and close, like good speakers in a quiet room.",
-            .wide: "Instruments pushed out to the sides.",
-            .intimate: "The voice right in front of you.",
-            .hall: "A big room, a few rows back.",
-            .surround: "Sound beside and behind you.",
-            .night: "Softer and gentler for late listening.",
-        ]
         // "This song" (Hoa, 2026-11-11): Android's `spatial_ui_this_song*`, word for word.
         XCTAssertEqual(L10n.spatialThisSong, "This song")
         XCTAssertEqual(L10n.spatialThisSongOn, "Spatial audio is on for this song.")
         XCTAssertEqual(L10n.spatialThisSongOff, "Off for this song. It plays the original, at full quality.")
+        // Owner 2026-12-09: every profile shows as Surround (the retired ones only exist as wire ids), with the new line.
         for profile in SpatialProfile.allCases {
-            XCTAssertEqual(SpatialAudioUI.name(profile), names[profile], "\(profile)")
-            XCTAssertEqual(SpatialAudioUI.name(profile), profile.displayName, "\(profile)")
-            XCTAssertEqual(SpatialAudioUI.line(.profile(profile)), lines[profile], "\(profile)")
-            XCTAssertEqual(SpatialAudioUI.line(.profile(profile)), profile.summary, "\(profile)")
+            XCTAssertEqual(SpatialAudioUI.name(profile), "Surround", "\(profile)")
+            XCTAssertEqual(SpatialAudioUI.line(.profile(profile)), "Full, wide sound all around you.", "\(profile)")
         }
+        XCTAssertEqual(SpatialAudioUI.name(.surround), SpatialProfile.surround.displayName)
+        XCTAssertEqual(SpatialAudioUI.line(.profile(.surround)), SpatialProfile.surround.summary)
         XCTAssertEqual(SpatialAudioUI.name(.off), "Off")
         XCTAssertEqual(SpatialAudioUI.line(.off), "The normal stereo sound.")
 
@@ -53,7 +44,7 @@ final class SpatialAudioUITests: XCTestCase {
             XCTAssertEqual(SpatialAudioUI.statusText(line), sentences[line], "\(line)")
         }
         XCTAssertNil(SpatialAudioUI.statusText(SpatialStatusLine.none))
-        XCTAssertEqual(L10n.spatialQuieterNote, "Spatial plays a little quieter so the peaks stay clean.")
+        XCTAssertEqual(L10n.spatialQuieterNote, "Just as loud as stereo, with the peaks kept clean.")
         XCTAssertEqual(L10n.spatialQuieterNote, SpatialCopy.levelNote)
         XCTAssertEqual(L10n.spatialAudio, "Spatial audio")
     }
@@ -92,20 +83,19 @@ final class SpatialAudioUITests: XCTestCase {
 
     // MARK: The sheet
 
-    /// Off first, then the six profiles in the spec's order, exactly one of them selected: the stored one.
-    func testTheListIsOffThenTheSixProfilesWithOneSelected() {
-        let expected: [SpatialSelection] = [.off, .profile(.studio), .profile(.wide), .profile(.intimate),
-                                            .profile(.hall), .profile(.surround), .profile(.night)]
+    /// Off, then Surround (owner 2026-12-09), exactly one of them selected: the stored one.
+    func testTheListIsOffThenSurroundWithOneSelected() {
+        let expected: [SpatialSelection] = [.off, .profile(.surround)]
         XCTAssertEqual(SpatialAudioUI.choiceOrder, expected)
         for selected in expected {
             let choices = SpatialAudioUI.choices(selected: selected)
             XCTAssertEqual(choices.map(\.selection), expected)
             XCTAssertEqual(choices.filter(\.isSelected).map(\.selection), [selected])
-            XCTAssertEqual(Set(choices.map(\.id)).count, 7, "row ids are unique")
+            XCTAssertEqual(Set(choices.map(\.id)).count, 2, "row ids are unique")
         }
-        XCTAssertEqual(SpatialAudioUI.choices(selected: .profile(.hall))[4].name, "Concert Hall")
+        XCTAssertEqual(SpatialAudioUI.choices(selected: .profile(.surround))[1].name, "Surround")
         XCTAssertEqual(SpatialAudioUI.choices(selected: .off)[0].id, "off")
-        XCTAssertEqual(SpatialAudioUI.choices(selected: .off)[1].id, "studio")
+        XCTAssertEqual(SpatialAudioUI.choices(selected: .off)[1].id, "surround")
     }
 
     // MARK: The player's button
@@ -121,27 +111,27 @@ final class SpatialAudioUITests: XCTestCase {
             XCTAssertEqual(off.accessibilityValue, "Off")
         }
         for block in blocks {
-            let button = SpatialButtonUI.of(selection: .profile(.hall), blockedBy: block)
+            let button = SpatialButtonUI.of(selection: .profile(.surround), blockedBy: block)
             let held = block == .route || block == .sing
             XCTAssertEqual(button.isHeldBack, held, "\(String(describing: block))")
             XCTAssertEqual(button.isEmphasized, !held, "\(String(describing: block))")
-            XCTAssertEqual(button.label, "Concert Hall")
-            XCTAssertEqual(button.accessibilityValue, held ? "Concert Hall. Not playing right now." : "Concert Hall")
+            XCTAssertEqual(button.label, "Surround")
+            XCTAssertEqual(button.accessibilityValue, held ? "Surround. Not playing right now." : "Surround")
         }
     }
 
     /// Developer mode's file-info label adds what plays while Spatial audio is audible.
     func testTheFileInfoLabel() {
         XCTAssertNil(SpatialAudioUI.fileInfo(.stereo))
-        XCTAssertEqual(SpatialAudioUI.fileInfo(.onDevice(.studio)), "Spatial Studio on phone")
-        XCTAssertEqual(SpatialAudioUI.fileInfo(.render(.hall)), "Spatial Concert Hall cloud render")
+        XCTAssertEqual(SpatialAudioUI.fileInfo(.onDevice(.surround)), "Spatial Surround on phone")
+        XCTAssertEqual(SpatialAudioUI.fileInfo(.render(.surround)), "Spatial Surround cloud render")
     }
 
     // MARK: Settings › Playback › Sound
 
     func testTheRowsForTheTwoSwitches() {
         var settings = CloudAudioSettings(builtInCloudKeys: true)
-        settings.profile = .profile(.studio)
+        settings.profile = .profile(.surround)
 
         // Both switches on.
         var ui = SpatialSettingsUI.of(settings: settings, usage: .empty, cloudRendersOn: true)
@@ -151,7 +141,7 @@ final class SpatialAudioUITests: XCTestCase {
         XCTAssertTrue(ui.prepareAheadEnabled)
         XCTAssertEqual(ui.prepareAheadSubtitle,
                        "Gets favourites and most-played songs ready on Wi-Fi, when the battery isn't low.")
-        XCTAssertEqual(ui.profileSubtitle, "Studio · Clean and close, like good speakers in a quiet room.")
+        XCTAssertEqual(ui.profileSubtitle, "Surround · Full, wide sound all around you.")
 
         // "Cloud renders" on, Cloud Studio's master off: the row that leads to the master shows.
         ui = SpatialSettingsUI.of(settings: settings, usage: .empty, cloudRendersOn: false)
@@ -371,7 +361,7 @@ final class SpatialAudioUITests: XCTestCase {
         SpatialDemo.apply(launch: LaunchConfiguration(arguments: ["-uiTest", "-screen", "nowPlaying.spatialHeld"]), to: held)
         let button = SpatialButtonUI.of(selection: held.selection, blockedBy: held.snapshot.blockedBy)
         XCTAssertTrue(button.isHeldBack)
-        XCTAssertEqual(button.label, "Concert Hall")
+        XCTAssertEqual(button.label, "Surround")
 
         let settings = makeModel(cloudStudioOn: true)
         SpatialDemo.apply(launch: LaunchConfiguration(arguments: ["-uiTest", "-screen", "settingsCategory.playback.spatial"]),

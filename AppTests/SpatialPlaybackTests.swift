@@ -191,6 +191,17 @@ final class SpatialPlaybackTests: XCTestCase {
         XCTAssertEqual(rmsRatio(half, full), 0.5 * pow(10, 4.0 / 20), accuracy: 0.01)
     }
 
+    /// Owner 2026-12-09: on-device Surround makes its own level back (`SurroundFullness`), so the level rule gives it no
+    /// lift: at a volume of 0.5 it plays at half of what it plays at volume 1.
+    func testOnDeviceSurroundGetsNoLift() async throws {
+        let url = try TestAudio.noise(seconds: 1.5, amplitude: 0.1)
+        let full = try await TapOfflineRenderer.render(url, effects: try effects(playing: .surround),
+                                                       item: item(role: SpatialItemRole.stage))
+        let half = try await TapOfflineRenderer.render(url, effects: try effects(playing: .surround),
+                                                       item: item(role: SpatialItemRole.stage, volume: 0.5))
+        XCTAssertEqual(rmsRatio(half, full), 0.5, accuracy: 0.02)
+    }
+
     // MARK: The controller on the real engine
 
     private struct Files {

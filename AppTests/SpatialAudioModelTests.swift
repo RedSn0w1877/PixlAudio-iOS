@@ -141,14 +141,14 @@ final class SpatialAudioModelTests: XCTestCase {
 
     func testEveryChangeIsStoredUnderTheSpecsKeyAndReadBack() {
         let rig = makeRig()
-        rig.model.select(.profile(.hall))
+        rig.model.select(.profile(.surround))
         rig.model.setCloud(false)
         rig.model.setPrepareAhead(false)
         rig.model.setRoute(.always)
         rig.model.setStorageMB(8192)
         rig.model.setMonthlyCapUSD(nil)
         rig.model.setDailyAhead(40)
-        XCTAssertEqual(rig.defaults.string(forKey: "spatial.profile"), "hall")
+        XCTAssertEqual(rig.defaults.string(forKey: "spatial.profile"), "surround")
         XCTAssertEqual(rig.defaults.string(forKey: "spatial.route"), "always")
         XCTAssertEqual(rig.defaults.object(forKey: "spatial.cloud") as? Bool, false)
         XCTAssertEqual(rig.defaults.object(forKey: "spatial.prepareAhead") as? Bool, false)
@@ -159,14 +159,14 @@ final class SpatialAudioModelTests: XCTestCase {
         // A second model on the same defaults (a relaunch) reads the same settings.
         let again = makeRig(defaults: rig.defaults).model
         XCTAssertEqual(again.settings, rig.model.settings)
-        XCTAssertEqual(again.selection, .profile(.hall))
+        XCTAssertEqual(again.selection, .profile(.surround))
         XCTAssertNil(again.settings.monthlyCapUSD)
         XCTAssertEqual(again.settings.route, .always)
     }
 
     func testAValueNobodyTouchedKeepsFollowingItsDefault() {
         let rig = makeRig()
-        rig.model.select(.profile(.studio))
+        rig.model.select(.profile(.surround))
         // Only the profile was written: the cloud switch still follows the built-in keys.
         XCTAssertNil(rig.defaults.object(forKey: "spatial.cloud"))
         XCTAssertFalse(makeRig(builtInCloudKeys: false, defaults: rig.defaults).model.settings.cloud)
@@ -189,28 +189,28 @@ final class SpatialAudioModelTests: XCTestCase {
 
     func testStartGivesBothServicesTheSettingsAndEveryLaterChangeInOrder() async {
         let rig = makeRig()
-        rig.model.select(.profile(.wide))
+        rig.model.select(.profile(.surround))
         rig.model.start()
         await eventually { rig.library.applied.count == 1 && rig.playback.applied.count == 1 }
-        XCTAssertEqual(rig.library.applied.first?.profile, .profile(.wide))
-        rig.model.select(.profile(.night))
-        rig.model.setPrepareAhead(false)
+        XCTAssertEqual(rig.library.applied.first?.profile, .profile(.surround))
         rig.model.select(.off)
+        rig.model.setPrepareAhead(false)
+        rig.model.select(.profile(.surround))
         await eventually { rig.library.applied.count == 4 && rig.playback.applied.count == 4 }
-        XCTAssertEqual(rig.playback.applied.map(\.profile), [.profile(.wide), .profile(.night), .profile(.night), .off])
+        XCTAssertEqual(rig.playback.applied.map(\.profile), [.profile(.surround), .off, .off, .profile(.surround)])
         XCTAssertEqual(rig.library.applied.map(\.prepareAhead), [true, true, false, false])
         XCTAssertEqual(rig.library.applied, rig.playback.applied)
     }
 
     func testThePlayingSongsRenderIsAskedForOnceWhileThePlayerWantsIt() async {
         let rig = makeRig()
-        rig.model.select(.profile(.studio))
+        rig.model.select(.profile(.surround))
         rig.model.start()
         await eventually { rig.playback.hub.subscriberCount == 1 && rig.library.hub.subscriberCount == 1 }
-        rig.playback.move(to: playing(.studio))
+        rig.playback.move(to: playing(.surround))
         await eventually { rig.library.requests.count == 1 }
         let request = rig.library.requests[0]
-        XCTAssertEqual(request.key, RenditionKey(videoId: Self.videoId, profile: .studio))
+        XCTAssertEqual(request.key, RenditionKey(videoId: Self.videoId, profile: .surround))
         XCTAssertEqual(request.song.id, "sp:1")
         XCTAssertEqual(request.reason, .playing)
         await eventually { rig.model.libraryStatus == .queued }
@@ -219,7 +219,7 @@ final class SpatialAudioModelTests: XCTestCase {
         XCTAssertTrue(rig.model.isActive)
 
         // The same snapshot again (a route flicker, say) asks for nothing new.
-        rig.playback.move(to: playing(.studio))
+        rig.playback.move(to: playing(.surround))
         try? await Task.sleep(for: .milliseconds(80))
         XCTAssertEqual(rig.library.requests.count, 1)
 
@@ -229,43 +229,57 @@ final class SpatialAudioModelTests: XCTestCase {
         await eventually { rig.model.libraryStatus == .ready }
         // Here, the switch has not happened yet.
         XCTAssertEqual(rig.model.statusLine, .gettingCloudVersion)
-        rig.playback.move(to: playing(.studio, audible: .render(.studio)))
+        rig.playback.move(to: playing(.surround, audible: .render(.surround)))
         await eventually { rig.model.statusLine == .cloudVersion }
         XCTAssertEqual(rig.library.requests.count, 1)
     }
 
-    func testAnotherProfileIsAskedForWhenThePlayerFollowsTheSelection() async {
+    /// Owner 2026-12-09: Surround is the only profile. Picking a retired one is Surround again: nothing changes, nothing
+    /// new is asked for.
+    func testPickingARetiredProfileIsSurroundAndChangesNothing() async {
         let rig = makeRig()
         rig.model.select(.profile(.studio))
+        XCTAssertEqual(rig.model.selection, .profile(.surround))
         rig.model.start()
-        await eventually { rig.playback.hub.subscriberCount == 1 }
-        rig.playback.move(to: playing(.studio))
+        await eventually { rig.playback.hub.subscriberCount == 1 && rig.playback.applied.count == 1 }
+        rig.playback.move(to: playing(.surround))
         await eventually { rig.library.requests.count == 1 }
         rig.model.select(.profile(.hall))
-        // Until the player has taken the new profile nothing is asked for it.
         try? await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(rig.model.selection, .profile(.surround))
         XCTAssertEqual(rig.library.requests.count, 1)
-        rig.playback.move(to: playing(.hall))
-        await eventually { rig.library.requests.count == 2 }
-        XCTAssertEqual(rig.library.requests[1].key, RenditionKey(videoId: Self.videoId, profile: .hall))
+        XCTAssertEqual(rig.playback.applied.count, 1)
+        XCTAssertEqual(rig.defaults.string(forKey: "spatial.profile"), "surround")
+    }
+
+    /// A pick stored by an older build (Studio, Concert Hall, …) reads as Surround: Spatial audio stays on.
+    func testAStoredRetiredProfileReadsAsSurround() {
+        for id in ["studio", "wide", "intimate", "hall", "night", "surround"] {
+            let defaults = makeDefaults()
+            defaults.set(id, forKey: "spatial.profile")
+            XCTAssertEqual(makeRig(defaults: defaults).model.selection, .profile(.surround), id)
+        }
+        let off = makeDefaults()
+        off.set("off", forKey: "spatial.profile")
+        XCTAssertEqual(makeRig(defaults: off).model.selection, .off)
     }
 
     func testNothingIsAskedForWhileSpatialAudioIsNotActive() async {
         let rig = makeRig()
-        rig.model.select(.profile(.studio))
+        rig.model.select(.profile(.surround))
         rig.model.start()
         await eventually { rig.playback.hub.subscriberCount == 1 }
         // The phone's speaker: the route rule fails.
-        rig.playback.move(to: playing(.studio, routePasses: false))
+        rig.playback.move(to: playing(.surround, routePasses: false))
         await eventually { rig.model.statusLine == .headphonesOnly }
         // Sing's instrumental plays.
-        var singing = playing(.studio)
+        var singing = playing(.surround)
         singing.singInstrumentalOn = true
         singing.audible = .stereo
         rig.playback.move(to: singing)
         await eventually { rig.model.statusLine == .pausedForSing }
         // A song without a YouTube video (nothing to key a render by).
-        var local = playing(.studio)
+        var local = playing(.surround)
         local.videoId = nil
         rig.playback.move(to: local)
         await eventually { rig.model.snapshot == local }
@@ -276,27 +290,27 @@ final class SpatialAudioModelTests: XCTestCase {
 
     func testASongTheStageCannotTakeAsksForItsRenderAndShowsNoLine() async {
         let rig = makeRig()
-        rig.model.select(.profile(.studio))
+        rig.model.select(.profile(.surround))
         rig.model.start()
         await eventually { rig.playback.hub.subscriberCount == 1 }
         // Active, but its sample rate is not one the on-device stage takes: plain stereo until the render plays.
-        rig.playback.move(to: playing(.studio, audible: .stereo))
+        rig.playback.move(to: playing(.surround, audible: .stereo))
         await eventually { rig.library.requests.count == 1 }
         XCTAssertEqual(rig.model.snapshot.blockedBy, .format)
         await eventually { rig.model.libraryStatus == .queued }
         // No line of its own (spec 6.3): none, as on Android.
         XCTAssertEqual(rig.model.status, .queued)
         XCTAssertEqual(rig.model.statusLine, .none)
-        rig.playback.move(to: playing(.studio, audible: .render(.studio)))
+        rig.playback.move(to: playing(.surround, audible: .render(.surround)))
         await eventually { rig.model.statusLine == .cloudVersion }
     }
 
     func testNothingIsAskedForASongThatIsNoLongerTheCurrentOne() async {
         let rig = makeRig(currentSongId: "sp:2")
-        rig.model.select(.profile(.studio))
+        rig.model.select(.profile(.surround))
         rig.model.start()
         await eventually { rig.playback.hub.subscriberCount == 1 }
-        rig.playback.move(to: playing(.studio))
+        rig.playback.move(to: playing(.surround))
         await eventually { rig.model.snapshot.songId == "sp:1" }
         try? await Task.sleep(for: .milliseconds(80))
         XCTAssertTrue(rig.library.requests.isEmpty)
@@ -304,15 +318,15 @@ final class SpatialAudioModelTests: XCTestCase {
 
     func testTheLibrarysEventsReachTheScreens() async {
         let rig = makeRig()
-        rig.model.select(.profile(.studio))
+        rig.model.select(.profile(.surround))
         rig.model.start()
         await eventually { rig.model.usage.songsReady == 2 }
         rig.library.requestAnswer = .processing
-        rig.playback.move(to: playing(.studio))
+        rig.playback.move(to: playing(.surround))
         await eventually { rig.model.libraryStatus == .processing }
-        let key = RenditionKey(videoId: Self.videoId, profile: .studio)
+        let key = RenditionKey(videoId: Self.videoId, profile: .surround)
         // Another song's render: not this line's business.
-        rig.library.hub.send(.statusChanged(RenditionKey(videoId: "AAAAAAAAAAA", profile: .studio), .failed))
+        rig.library.hub.send(.statusChanged(RenditionKey(videoId: "AAAAAAAAAAA", profile: .surround), .failed))
         rig.library.hub.send(.usageChanged(CloudAudioUsage(songsReady: 3, bytes: 80_000_000)))
         await eventually { rig.model.usage.songsReady == 3 }
         XCTAssertEqual(rig.model.libraryStatus, .processing)
@@ -338,13 +352,13 @@ final class SpatialAudioModelTests: XCTestCase {
         // Cloud Studio's own switch is off: Spatial's switch alone is not enough.
         let rig = makeRig(cloudStudioOn: false)
         rig.library.requestAnswer = RenditionStatus.none
-        rig.model.select(.profile(.studio))
+        rig.model.select(.profile(.surround))
         XCTAssertTrue(rig.model.settings.cloud)
         XCTAssertFalse(rig.model.isCloudStudioOn)
         XCTAssertFalse(rig.model.cloudRendersOn)
         rig.model.start()
         await eventually { rig.playback.hub.subscriberCount == 1 }
-        rig.playback.move(to: playing(.studio))
+        rig.playback.move(to: playing(.surround))
         await eventually { rig.model.snapshot.songId == "sp:1" }
         XCTAssertEqual(rig.model.statusLine, .onPhoneOnly)
         // The library was asked and said no (deciding is its job, with both switches in hand).
@@ -378,10 +392,10 @@ final class SpatialAudioModelTests: XCTestCase {
 
     func testRemovingTheDownloadedRendersEmptiesTheCountAndAsksAgainForThePlayingSong() async {
         let rig = makeRig()
-        rig.model.select(.profile(.studio))
+        rig.model.select(.profile(.surround))
         rig.model.start()
         await eventually { rig.playback.hub.subscriberCount == 1 }
-        rig.playback.move(to: playing(.studio))
+        rig.playback.move(to: playing(.surround))
         await eventually { rig.library.requests.count == 1 }
         await rig.model.removeDownloadedRenders()
         XCTAssertEqual(rig.library.removals, 1)
@@ -413,18 +427,18 @@ final class SpatialAudioModelTests: XCTestCase {
     /// nothing more is asked of the cloud for the song. Back on, it is asked for again once the player wants it.
     func testThisSongTurnedOffIsRememberedAndAsksNothingOfTheCloud() async {
         let rig = makeRig()
-        rig.model.select(.profile(.studio))
+        rig.model.select(.profile(.surround))
         rig.model.start()
         await eventually { rig.playback.hub.subscriberCount == 1 }
         XCTAssertFalse(rig.model.showsThisSong, "nothing plays")
-        var on = playing(.studio)
+        var on = playing(.surround)
         on.spotifyId = Self.spotifyId
         rig.playback.move(to: on)
         await eventually { rig.library.requests.count == 1 }
         await eventually { rig.model.statusLine == .onPhoneForNow }
         XCTAssertTrue(rig.model.showsThisSong)
         XCTAssertTrue(rig.model.isOnForCurrentSong)
-        XCTAssertEqual(rig.model.currentSongSelection, .profile(.studio))
+        XCTAssertEqual(rig.model.currentSongSelection, .profile(.surround))
 
         rig.model.setOnForCurrentSong(false)
         XCTAssertFalse(rig.model.isOnForCurrentSong)
@@ -432,7 +446,7 @@ final class SpatialAudioModelTests: XCTestCase {
         // At once, before the player has caught up: no line, Off on the button, the list keeps the profile.
         XCTAssertEqual(rig.model.statusLine, .none)
         XCTAssertEqual(rig.model.currentSongSelection, .off)
-        XCTAssertEqual(rig.model.selection, .profile(.studio))
+        XCTAssertEqual(rig.model.selection, .profile(.surround))
         XCTAssertTrue(rig.model.showsThisSong, "the switch stays, to turn it back on")
         await eventually { rig.playback.applied.last?.songsOff == [Self.spotifyId] }
         XCTAssertEqual(rig.library.applied.last?.songsOff, [Self.spotifyId])
@@ -454,7 +468,7 @@ final class SpatialAudioModelTests: XCTestCase {
         XCTAssertEqual(rig.defaults.stringArray(forKey: "spatial.songsOff"), [])
         rig.playback.move(to: on)
         await eventually { rig.library.requests.count == 2 }
-        XCTAssertEqual(rig.library.requests[1].key, RenditionKey(videoId: Self.videoId, profile: .studio))
+        XCTAssertEqual(rig.library.requests[1].key, RenditionKey(videoId: Self.videoId, profile: .surround))
     }
 
     /// No switch while Spatial audio is off, or for a song without a Spotify id.
@@ -462,13 +476,13 @@ final class SpatialAudioModelTests: XCTestCase {
         let rig = makeRig()
         rig.model.start()
         await eventually { rig.playback.hub.subscriberCount == 1 }
-        var snapshot = playing(.studio)
+        var snapshot = playing(.surround)
         snapshot.selection = .off
         snapshot.spotifyId = Self.spotifyId
         rig.playback.move(to: snapshot)
         await eventually { rig.model.snapshot == snapshot }
         XCTAssertFalse(rig.model.showsThisSong)
-        rig.model.select(.profile(.studio))
+        rig.model.select(.profile(.surround))
         XCTAssertTrue(rig.model.showsThisSong)
         snapshot.spotifyId = nil
         rig.playback.move(to: snapshot)
@@ -483,7 +497,7 @@ final class SpatialAudioModelTests: XCTestCase {
 
     func testTheFactoriesGiveTheNoOpHalvesUntilTheRealOnesExist() async {
         let library = NoopSpatialLibrary()
-        let key = RenditionKey(videoId: Self.videoId, profile: .studio)
+        let key = RenditionKey(videoId: Self.videoId, profile: .surround)
         let found = await library.localRendition(key)
         XCTAssertNil(found)
         let snapshot = await NoopSpatialPlayback().snapshot()
@@ -509,13 +523,13 @@ final class SpatialAudioModelTests: XCTestCase {
     func testTheSettingsStoreReadsWhatItWroteAndForgetsOnReset() {
         let store = CloudAudioSettingsStore(defaults: makeDefaults())
         XCTAssertEqual(store.stored(), CloudAudioStoredSettings())
-        store.setProfile(.profile(.intimate))
+        store.setProfile(.profile(.intimate))   // a retired profile is stored as Surround
         store.setMonthlyCapUSD(75)
         store.setStorageMB(100_000_000)
-        XCTAssertEqual(store.stored().profile, "intimate")
+        XCTAssertEqual(store.stored().profile, "surround")
         XCTAssertEqual(store.stored().monthlyCapUSD, 75)
         XCTAssertEqual(store.stored().storageMB, 65_536)
-        XCTAssertEqual(store.load(builtInCloudKeys: false).profile, .profile(.intimate))
+        XCTAssertEqual(store.load(builtInCloudKeys: false).profile, .profile(.surround))
         // `spatial.songsOff`: one song at a time, the rest of the list kept.
         store.setSongOff("b", off: true)
         store.setSongOff("a", off: true)
