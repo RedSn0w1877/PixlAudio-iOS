@@ -172,14 +172,13 @@ public enum DownloadPiecePolicy {
     }
 
     /// Whether bytes fetched now may join the `cached` ones of a stopped download (Android `AudioDownloadTransfer.decide`):
-    /// only when the answer is provably the same file — same total length, same container type and, when both sides
-    /// know it, the same itag. Anything else starts the file over.
+    /// only when the answer is provably the same file — same total length, same container (FLAC or MP4, the cache
+    /// file's own split: a server's loose `Content-Type` spelling doesn't count) and, when both sides know it, the same
+    /// itag. Anything else starts the file over.
     public static func continuesCachedFile(cachedLength: Int64, cachedType: String, cachedItag: String?,
                                            length: Int64, type: String, itag: String?) -> Bool {
-        func container(_ type: String) -> String {
-            String(type.split(separator: ";").first ?? "").trimmingCharacters(in: .whitespaces).lowercased()
-        }
-        return cachedLength > 0 && cachedLength == length && container(cachedType) == container(type)
+        func isFLAC(_ type: String) -> Bool { type.lowercased().contains("flac") }
+        return cachedLength > 0 && cachedLength == length && isFLAC(cachedType) == isFLAC(type)
             && (cachedItag == nil || itag == nil || cachedItag == itag)
     }
 }

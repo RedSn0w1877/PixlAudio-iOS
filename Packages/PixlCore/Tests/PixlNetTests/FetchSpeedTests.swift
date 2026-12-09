@@ -228,6 +228,7 @@ struct FetchSpeedTests {
         #expect(ok(4_000_000, "audio/mp4", "140"))
         #expect(ok(4_000_000, "audio/mp4; codecs=\"mp4a.40.2\"", "140"))
         #expect(ok(4_000_000, "AUDIO/MP4", nil))
+        #expect(ok(4_000_000, "application/octet-stream", "140"))
         #expect(!ok(4_000_001, "audio/mp4", "140"))
         #expect(!ok(4_000_000, "audio/flac", "140"))
         #expect(!ok(4_000_000, "audio/mp4", "251"))
