@@ -602,6 +602,9 @@ extension FixtureHTTPClient {
         let parsed = HlsVariantPicker.parse(master, masterUrl: "https://mvod.itunes.apple.com/a/master.m3u8")
         let pick = try #require(HlsVariantPicker.pick(parsed, targetShortSidePx: 1800))
         #expect(pick.width == 1078 && pick.bandwidth == 4_016_538)
+        // The extended player (2026-12-09) draws it 1080 px wide: 1078 is sharp enough, and cheaper.
+        let fullWidth = try #require(HlsVariantPicker.pick(parsed, targetShortSidePx: 1080))
+        #expect(fullWidth.width == 1078 && fullWidth.bandwidth == 4_016_538)
     }
 
     @Test func hevcOnlyWhenThereIsNoH264AndRelativeUrisResolveAgainstTheMaster() throws {

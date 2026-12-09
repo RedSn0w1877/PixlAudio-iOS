@@ -1,59 +1,64 @@
 import Testing
 @testable import PixlFoundation
 
-/// Port of Android `PlayerFullBleedTest` (branch `player-fullbleed`, 2026-12-04): fill maths, scrim stops, alphas and
-/// the gesture band.
+/// Port of Android `PlayerFullBleedTest` (branch `player-fullbleed`, 2026-12-04; extended cover, PR #84, 2026-12-09):
+/// the top picture's size, the continuation's reflection and ramps, scrim stops, alphas and the gesture band.
 @Suite struct PlayerFullBleedTests {
-    @Test func aTall3By4VideoFillsAPortraitPhoneByItsHeightAndLosesALittleOfEachSide() {
-        // 1080 x 2400 player, 3:4 video: 1800 x 2400, 360 px cut off each side.
-        let f = PlayerFullBleed.aspectFill(width: 1080, height: 2400, contentAspect: 3.0 / 4.0)
-        #expect(f.height == 2400)
-        #expect(f.width == 1800)
-        #expect(f.x == -360)
-        #expect(f.y == 0)
+    @Test func theCoverIsAFullWidthSquareAndATallVideoIsFullWidthAt3By4() {
+        #expect(PlayerFullBleed.topAreaHeight(width: 1080, contentAspect: 1) == 1080)
+        #expect(PlayerFullBleed.topAreaHeight(width: 1080, contentAspect: 3.0 / 4.0) == 1440)
+        // A bad aspect falls back to the square; no width, no area.
+        #expect(PlayerFullBleed.topAreaHeight(width: 1080, contentAspect: 0) == 1080)
+        #expect(PlayerFullBleed.topAreaHeight(width: 1080, contentAspect: .nan) == 1080)
+        #expect(PlayerFullBleed.topAreaHeight(width: 0, contentAspect: 1) == 0)
     }
 
-    @Test func aSquareStillIsScaledToTheHeightAndCentreCropped() {
-        let f = PlayerFullBleed.aspectFill(width: 1080, height: 2400, contentAspect: 1)
-        #expect(f.width == 2400)
-        #expect(f.height == 2400)
-        #expect(f.x == (1080 - 2400) / 2)
-        #expect(f.y == 0)
+    @Test func theCopiesReflectFor30PercentOfThePictureThenRunStraightDown() {
+        #expect(PlayerFullBleed.reflectRows(128) == 38)
+        #expect(PlayerFullBleed.reflectRows(1) == 1)
+        #expect(PlayerFullBleed.reflectRows(0) == 1)
+        // The deep copy is opaque before the reflection runs out, so the straight run is all deep blur.
+        #expect(PlayerFullBleed.still.deepEnd <= 1 + PlayerFullBleed.reflectFraction)
+        #expect(PlayerFullBleed.video.deepEnd <= 1 + PlayerFullBleed.reflectFraction)
     }
 
-    @Test func aBoxWiderThanThePictureFitsTheWidthAndCropsTopAndBottom() {
-        // Landscape-ish box, square picture.
-        let f = PlayerFullBleed.aspectFill(width: 2400, height: 1080, contentAspect: 1)
-        #expect(f.width == 2400)
-        #expect(f.height == 2400)
-        #expect(f.x == 0)
-        #expect(f.y == (1080 - 2400) / 2)
+    @Test func theReflectedCopyIsThePictureThenItsLastRowsUpsideDown() {
+        // 3 x 3, rows 1 / 2 / 3; two reflected rows: 3 then 2.
+        let pixels: [UInt32] = [1, 1, 1, 2, 2, 2, 3, 3, 3]
+        let out = PlayerFullBleed.reflected(pixels, size: 3, reflect: 2)
+        #expect(out == [1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 2, 2, 2])
     }
 
-    @Test func theFillAlwaysCoversTheBox() {
-        for w in [1, 7, 360, 1080, 1440] {
-            for h in [1, 9, 800, 2400, 3120] {
-                for a in [0.5, 0.75, 1, 1.7778] {
-                    let f = PlayerFullBleed.aspectFill(width: w, height: h, contentAspect: a)
-                    #expect(f.width >= w && f.height >= h, "\(w) x \(h) @ \(a) -> \(f)")
-                    #expect(f.x <= 0 && f.y <= 0 && f.x + f.width >= w && f.y + f.height >= h, "\(w) x \(h) @ \(a) -> \(f)")
-                }
-            }
+    @Test func theRampIsClearAboveItsStartOpaqueBelowItsEndAndRisesBetween() {
+        let c = PlayerFullBleed.still
+        #expect(PlayerFullBleed.rampAlpha(0.5, start: c.softStart, end: c.softEnd) == 0)
+        #expect(PlayerFullBleed.rampAlpha(1.0, start: c.softStart, end: c.softEnd) == 1)
+        var last = 0.0
+        for i in 0...100 {
+            let a = PlayerFullBleed.rampAlpha(Double(i) / 50, start: c.deepStart, end: c.deepEnd)
+            #expect(a >= last)
+            last = a
         }
+        #expect(abs(PlayerFullBleed.rampAlpha((c.softStart + c.softEnd) / 2, start: c.softStart, end: c.softEnd) - 0.5) < 1e-9)
     }
 
-    @Test func badInputGivesTheBoxItself() {
-        #expect(PlayerFullBleed.aspectFill(width: 0, height: 0, contentAspect: 1) == .init(x: 0, y: 0, width: 0, height: 0))
-        #expect(PlayerFullBleed.aspectFill(width: 100, height: 200, contentAspect: 0)
-            == .init(x: 0, y: 0, width: 100, height: 200))
-        #expect(PlayerFullBleed.aspectFill(width: 100, height: 200, contentAspect: .nan)
-            == .init(x: 0, y: 0, width: 100, height: 200))
-    }
-
-    @Test func theRenditionOnlyNeedsTheDrawnShortSide() {
-        #expect(PlayerFullBleed.videoShortSidePx(width: 1080, height: 2400, contentAspect: 0.75) == 1800)
-        #expect(PlayerFullBleed.videoShortSidePx(width: 1080, height: 2400, contentAspect: 1) == 2400)
+    @Test func theRenditionOnlyNeedsTheDrawnShortSideTheScreenWidth() {
+        #expect(PlayerFullBleed.videoShortSidePx(width: 1080, height: 2400, contentAspect: 0.75) == 1080)
+        #expect(PlayerFullBleed.videoShortSidePx(width: 1080, height: 2400, contentAspect: 1) == 1080)
         #expect(PlayerFullBleed.videoShortSidePx(width: 0, height: 0, contentAspect: 1) == 1)
+    }
+
+    @Test func theContinuationMeltsThePicturesLowerPartThenTheDeepBlurTakesOverBelowIt() {
+        for c in [PlayerFullBleed.still, PlayerFullBleed.video] {
+            #expect(c.softStart < c.softEnd && c.deepStart < c.deepEnd, "\(c)")
+            // The soft copy starts on the picture and is opaque by its bottom edge.
+            #expect((0.5...1).contains(c.softStart) && c.softEnd <= 1, "\(c)")
+            // The deep one starts after the soft one and finishes below the picture.
+            #expect(c.deepStart > c.softStart && c.deepEnd > 1, "\(c)")
+        }
+        // A moving video melts over less of its height than the still.
+        #expect(PlayerFullBleed.video.softStart > PlayerFullBleed.still.softStart)
+        #expect(PlayerFullBleed.softSigmaFraction < PlayerFullBleed.deepSigmaFraction)
     }
 
     @Test func bottomScrimClearAtItsTopTitleAlphaAtTheTitleRowDarkestAtTheBottom() throws {
@@ -89,7 +94,8 @@ import Testing
         let dark = PlayerFullBleed.scrimAlphas(darkTheme: true)
         let light = PlayerFullBleed.scrimAlphas(darkTheme: false)
         #expect(dark.title >= light.title && dark.end >= light.end && dark.top >= light.top)
-        for a in [dark, light] { #expect(a.top < 0.5 && a.title < 0.6 && a.end <= 0.8, "\(a)") }
+        // Mild: the continuation is real colours, the darkening only carries the light text.
+        for a in [dark, light] { #expect(a.top <= 0.3 && a.title <= 0.4 && a.end <= 0.6, "\(a)") }
     }
 
     @Test func gesturesCoverThePictureBetweenTheTopBarAndTheTitle() {

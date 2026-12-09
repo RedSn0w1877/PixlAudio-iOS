@@ -6,12 +6,12 @@ import Foundation
 /// Picks one rendition from an HLS master playlist, so the player loads a single variant (fast start, no bitrate
 /// switching, and the same variant the prefetch cached).
 ///
-/// Rule: among H.264 (`avc1`, decodes everywhere) renditions, the cheapest one whose shorter side covers
-/// `targetShortSidePx` (the drawn short side in pixels): sharp, and no bigger than needed. When none is that large, the
-/// cheapest of the largest (short sides within `sameSizeTolerance` count as equal). HEVC is used only when a playlist
-/// has no H.264 at all.
+/// Rule: among H.264 (`avc1`, decodes everywhere) renditions, the cheapest of the smallest ones whose shorter side
+/// covers `targetShortSidePx` (the drawn short side in pixels): sharp, and no bigger than needed. When none is that
+/// large, the cheapest of the largest. Both allow `sameSizeTolerance` (short sides that close count as the same size).
+/// HEVC is used only when a playlist has no H.264 at all.
 public enum HlsVariantPicker {
-    /// Short sides this close (fraction) count as the same size when nothing is sharp enough.
+    /// Short sides this close (fraction) count as the same size, so the cheaper one wins.
     public static let sameSizeTolerance = 0.02
 
     public struct Variant: Sendable, Hashable {
@@ -65,12 +65,18 @@ public enum HlsVariantPicker {
         guard !variants.isEmpty else { return nil }
         let avc = variants.filter(\.isAvc)
         let pool = avc.isEmpty ? variants : avc
-        let sharp = pool.filter { $0.shortSide >= targetShortSidePx }
-        if !sharp.isEmpty {
-            return sharp.min { ($0.shortSide, $0.bandwidth) < ($1.shortSide, $1.bandwidth) }
+        // "Sharp enough" and "same size" both allow `sameSizeTolerance` (Android PR #84, 2026-12-09): the player draws a
+        // tall video full width, and a 1078x1438 at 4 Mbps must win over a 1080x1440 at 14 Mbps there (both seen live on
+        // 2026-12-04). Kotlin's Float maths.
+        let tolerance = Float(sameSizeTolerance)
+        let sharp = pool.filter { Float($0.shortSide) >= Float(targetShortSidePx) * (1 - tolerance) }
+        if let smallest = sharp.map(\.shortSide).min() {
+            let ceiling = Float(smallest) * (1 + tolerance)
+            return sharp.filter { Float($0.shortSide) <= ceiling }
+                .min { ($0.bandwidth, $0.shortSide) < ($1.bandwidth, $1.shortSide) }
         }
-        // None is sharp enough (the full-bleed player wants ~1800 px): the cheapest of the largest. "Largest" allows
-        // `sameSizeTolerance`, so a 1080x1440 at 14 Mbps never wins over a 1078x1438 at 4 Mbps (seen live 2026-12-04).
+        // None is sharp enough: the cheapest of the largest. "Largest" allows `sameSizeTolerance`, so a 1080x1440 at
+        // 14 Mbps never wins over a 1078x1438 at 4 Mbps (seen live 2026-12-04).
         // Kotlin `filter { shortSide >= largest * (1 - tol) }.minWith(bandwidth, then -shortSide)`; Float maths there.
         guard let largest = pool.map(\.shortSide).max() else { return nil }
         let floor = Float(largest) * (1 - Float(sameSizeTolerance))
