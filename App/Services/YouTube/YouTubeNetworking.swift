@@ -9,7 +9,15 @@ import PixlNet
 /// - **no rewritten User-Agent**: each request carries exactly the identity its InnerTube client declares.
 nonisolated enum YouTubeNetwork {
     /// An ephemeral session without cookie storage, URL cache or default User-Agent rewriting.
-    static func makeSession(timeout: TimeInterval = 20) -> URLSession {
+    ///
+    /// Fetch speed (2026-12-09, Android `YouTubeHttpClientFactory`): Android's pool kept idle sockets 60 s, shorter than
+    /// a song, so every next song paid DNS + TLS again; it now keeps them 5 min. URLSession has no public idle-timeout
+    /// setting (the system manages the pool's lifetime per session), so the iOS side of that fix is to keep one
+    /// long-lived session per role, never a fresh one per request: the plain session for InnerTube and the FLAC
+    /// lookups, the streaming session for googlevideo and the FLAC files. `maxConnectionsPerHost`: the streaming session
+    /// takes 12 (Android's `MAX_REQUESTS_PER_HOST`): a download's four pieces, the player's own GETs and the next
+    /// song's warm-up share one googlevideo host.
+    static func makeSession(timeout: TimeInterval = 20, maxConnectionsPerHost: Int = 6) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -17,7 +25,7 @@ nonisolated enum YouTubeNetwork {
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = timeout
-        configuration.httpMaximumConnectionsPerHost = 6
+        configuration.httpMaximumConnectionsPerHost = maxConnectionsPerHost
         return URLSession(configuration: configuration)
     }
 

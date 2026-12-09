@@ -142,3 +142,55 @@ public enum StreamRetryPolicy {
         return .retry(switchClient: attempt > 0 && !hasCachedBytes, delayMs: delayMs)
     }
 }
+
+// MARK: - Fetch speed (2026-12-09, Android PR #82)
+
+/// How a whole-song download (Settings' offline downloads) cuts the file into ranged GETs (Android
+/// `UpstreamPiecePolicy`'s download pieces). The player's own stream keeps `StreamChunkPolicy`'s small first GET; a
+/// download has no first byte to protect and only wants the file soon, so it takes 1 MiB pieces, four at a time
+/// (Android's live check: a YouTube download went from ~2.1 MB/s with one piece after another to ~5.6 MB/s).
+/// Only the bytes the cache doesn't hold yet are asked for, so a download that stopped resumes where it was.
+public enum DownloadPiecePolicy {
+    public static let pieceBytes: Int64 = 1 << 20
+    public static let parallelism = 4
+
+    /// The ranges still to fetch of a `contentLength`-byte file whose `cached` bytes are on disk, in file order, each at
+    /// most `pieceBytes` long.
+    public static func pieces(contentLength: Int64, cached: ByteRangeSet, pieceBytes: Int64 = pieceBytes) -> [Range<Int64>] {
+        guard contentLength > 0 else { return [] }
+        let size = max(pieceBytes, 1)
+        var out: [Range<Int64>] = []
+        for gap in cached.gaps(in: 0..<contentLength) {
+            var start = gap.lowerBound
+            while start < gap.upperBound {
+                let end = min(start + size, gap.upperBound)
+                out.append(start..<end)
+                start = end
+            }
+        }
+        return out
+    }
+
+    /// Whether bytes fetched now may join the `cached` ones of a stopped download (Android `AudioDownloadTransfer.decide`):
+    /// only when the answer is provably the same file — same total length, same container (FLAC or MP4, the cache
+    /// file's own split: a server's loose `Content-Type` spelling doesn't count) and, when both sides know it, the same
+    /// itag. Anything else starts the file over.
+    public static func continuesCachedFile(cachedLength: Int64, cachedType: String, cachedItag: String?,
+                                           length: Int64, type: String, itag: String?) -> Bool {
+        func isFLAC(_ type: String) -> Bool { type.lowercased().contains("flac") }
+        return cachedLength > 0 && cachedLength == length && isFLAC(cachedType) == isFLAC(type)
+            && (cachedItag == nil || itag == nil || cachedItag == itag)
+    }
+}
+
+/// The next-song warm-up re-resolves a URL that has less than two minutes left (Android
+/// `CloudStreamProxy.SPECULATIVE_REFRESH_WITHIN_MS`), so a transition never lands on one that lapsed in between and
+/// pays a fresh resolve (or a 403 and a retry) at the hand-over. The player's own request passes 0.
+public enum UpNextRefreshPolicy {
+    public static let refreshWithinMs: Int64 = 2 * 60_000
+
+    /// Whether a cached URL valid until `expiresAtMs` still counts at `nowMs` for a caller that wants `withinMs` left.
+    public static func isFresh(expiresAtMs: Int64, nowMs: Int64, withinMs: Int64) -> Bool {
+        expiresAtMs - max(withinMs, 0) > nowMs
+    }
+}

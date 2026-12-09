@@ -47,19 +47,32 @@ public struct InnerTubeError: Error, Sendable, Hashable, CustomStringConvertible
 }
 
 /// Fetches a fresh anonymous visitorData once per process (`anonymousVisitorData`), from `visitor_id`.
+///
+/// Fetch speed (2026-12-09, Android `PixelPlayPoTokenProvider`): the app calls `warmUp()` a moment after launch, so
+/// the first song of a process doesn't wait for it (Android's live check: ~1.1 s on that tap). A failed fetch is not
+/// retried by every request for `retryAfterFailureMs`: each search and player call asks, and each would wait out the
+/// same dead request.
 public actor VisitorDataProvider {
+    /// How long after a failed fetch every caller gets nil at once (Android `VISITOR_DATA_RETRY_MS`).
+    public static let retryAfterFailureMs: Int64 = 30_000
+
     private let http: any HTTPClient
+    private let clock: @Sendable () -> Int64
     private var cached: String?
     private var inFlight: Task<String?, Never>?
+    private var failedAtMs: Int64?
 
-    public init(http: any HTTPClient) {
+    public init(http: any HTTPClient,
+                clock: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1_000) }) {
         self.http = http
+        self.clock = clock
     }
 
-    /// The cached value, fetching it on first use (failures are not cached).
+    /// The cached value, fetching it on first use (failures are not cached, but hold further fetches for 30 s).
     public func visitorData() async -> String? {
         if let cached { return cached }
         if let inFlight { return await inFlight.value }
+        if let failedAtMs, clock() - failedAtMs < Self.retryAfterFailureMs { return nil }
         let http = self.http
         let task = Task<String?, Never> {
             let request = InnerTubeRequests.post(path: "visitor_id", body: InnerTubeRequests.visitorIdBody(),
@@ -71,8 +84,18 @@ public actor VisitorDataProvider {
         inFlight = task
         let value = await task.value
         inFlight = nil
-        if let value { cached = value }
+        if let value {
+            cached = value
+            failedAtMs = nil
+        } else {
+            failedAtMs = clock()
+        }
         return value
+    }
+
+    /// Fetches the value ahead of the first song (no-op once cached, or within 30 s of a failure).
+    public func warmUp() async {
+        _ = await visitorData()
     }
 }
 

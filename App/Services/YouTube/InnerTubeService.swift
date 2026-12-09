@@ -28,6 +28,9 @@ actor InnerTubeService {
     private let plainHTTP: any HTTPClient
     private let account: YouTubeAccount
     private var cache: [String: (stream: ResolvedStream, expiresAt: Date)] = [:]
+    /// A YouTube answer the race got while the FLAC file won (`PreferredSourceRace.Outcome.spareFallback`), kept 2 min:
+    /// used once, by the re-resolve after the FLAC file was refused or turned down from its first bytes.
+    private var spareYouTube: [String: (stream: ResolvedStream, at: ContinuousClock.Instant)] = [:]
     private var inFlight: [String: Task<ResolvedStream?, Never>] = [:]
     private var opusStatusProvider: (@Sendable (String) async -> String?)?
 
@@ -77,10 +80,17 @@ actor InnerTubeService {
     // MARK: Resolution
 
     /// A playable stream. Cached until the URL expires unless `excluding` names strategies that just failed
-    /// (a 403 from googlevideo) or `validate` asks for a probed URL (diagnostics, downloads).
-    func resolve(videoId: String, excluding: Set<String> = [], validate: Bool = false) async -> ResolvedStream? {
+    /// (a 403 from googlevideo) or `validate` asks for a probed URL (diagnostics, downloads). `refreshWithinMs`: a cached
+    /// URL with less than that left counts as missing (the next-song warm-up passes `UpNextRefreshPolicy`'s 2 min, so a
+    /// transition never lands on a URL about to lapse); the player's own requests pass 0.
+    func resolve(videoId: String, excluding: Set<String> = [], validate: Bool = false,
+                 refreshWithinMs: Int64 = 0) async -> ResolvedStream? {
         guard CloudStreamSecurity.validateYouTubeVideoId(videoId) else { return nil }
-        if excluding.isEmpty, !validate, let cached = cache[videoId], cached.expiresAt > Date() { return cached.stream }
+        if excluding.isEmpty, !validate, let cached = cache[videoId],
+           UpNextRefreshPolicy.isFresh(expiresAtMs: Self.epochMs(cached.expiresAt), nowMs: Self.epochMs(Date()),
+                                       withinMs: refreshWithinMs) {
+            return cached.stream
+        }
         if excluding.isEmpty, !validate, let running = inFlight[videoId] { return await running.value }
         let task = Task { await self.resolveFresh(videoId: videoId, excluding: excluding, validate: validate) }
         if excluding.isEmpty, !validate { inFlight[videoId] = task }
@@ -107,41 +117,68 @@ actor InnerTubeService {
         // when YouTube has nothing for the song (a synthetic id never has anything else).
         let quality = StreamingAudioQuality.current()
         let knownRate = SpotiFLACTrackRegistry.shared.facts(forVideoId: videoId)?.flacSampleRate
-        let flacFirst = spotiFLACUsable && (synthetic || quality.allowsFlacFirst(sampleRate: knownRate))
+        // Fetch speed: the source refused its audio lately (`SpotiFLACClient.markAudioRefused`): no lookup at all.
+        let flacRefused = await spotiFLAC.isAudioRefused
+        if flacRefused, spotiFLACUsable { attempts.append("SpotiFLAC: skipped (the source refused its audio lately)") }
+        let flacFirst = spotiFLACUsable && !flacRefused && (synthetic || quality.allowsFlacFirst(sampleRate: knownRate))
 
-        // 0. SpotiFLAC first (`tracks.monochrome.st`, then any Tidal HiFi instance).
-        if flacFirst, let flac = await resolveViaSpotiFLAC(videoId: videoId, validate: validate, lastResort: synthetic,
-                                                          quality: quality, attempts: &attempts) {
-            stream = flac
-            successful = Self.spotiFLACStrategyName
+        if flacFirst, synthetic {
+            // 0. A synthetic id: SpotiFLAC alone.
+            let flac = await resolveViaSpotiFLAC(videoId: videoId, validate: validate, lastResort: true, quality: quality)
+            attempts.append(contentsOf: flac.attempts)
+            if let found = flac.stream {
+                stream = found
+                successful = Self.spotiFLACStrategyName
+            }
+        } else if flacFirst {
+            // 0. SpotiFLAC first (`tracks.monochrome.st`, then any Tidal HiFi instance), with the YouTube chain starting
+            // 800 ms into its lookup (`PreferredSourceRace`): the FLAC file still wins whenever the source has it, but a
+            // song it doesn't have no longer waits for that answer before YouTube is even asked.
+            let outcome = await PreferredSourceRace.run(
+                fallbackHeadStartMs: PreferredSourceRace.youTubeHeadStartMs,
+                preferred: { [self] in
+                    await self.resolveViaSpotiFLAC(videoId: videoId, validate: validate, lastResort: false, quality: quality)
+                        .nonEmpty
+                },
+                fallback: { [self] in
+                    await self.resolveViaYouTube(videoId: videoId, validate: validate, excluding: excluding).nonEmpty
+                })
+            if let winner = outcome.value {
+                attempts.append(contentsOf: winner.attempts)
+                stream = winner.stream
+                successful = winner.strategy
+            } else {
+                attempts.append("SpotiFLAC (first) and YouTube (800 ms in): neither had a stream")
+            }
+            if outcome.fromPreferred, let spare = outcome.spareFallback?.stream {
+                if spareYouTube.count > 64 { spareYouTube.removeAll() }
+                spareYouTube[videoId] = (spare, .now)
+            }
         }
 
-        // 1. YouTube (`InnerTube` → `Piped`) when SpotiFLAC wasn't first, missed or was excluded.
-        if stream == nil, !synthetic {
-            stream = (try? await resolver.resolveStream(videoId: videoId, validate: validate,
-                                                        excludedStrategies: excluding)) ?? nil
-            attempts.append(contentsOf: await resolver.lastAttempts)
-            successful = await resolver.lastSuccessfulStrategy
-            if stream == nil, !excluding.contains(Self.pipedStrategyName) {
-                let fromPiped = await piped.resolve(videoId: videoId)
-                let detail = await piped.lastDetail
-                if let fromPiped {
-                    stream = ResolvedStream(url: fromPiped.url, userAgent: fromPiped.userAgent,
-                                            strategyName: Self.pipedStrategyName)
-                    successful = Self.pipedStrategyName
-                    attempts.append("Piped: \(detail ?? "resolved")")
-                } else {
-                    attempts.append("Piped: \(detail ?? "no instance answered")")
-                }
+        // 1. YouTube (`InnerTube` → `Piped`) when SpotiFLAC wasn't first or was excluded (the race already asked it
+        // when SpotiFLAC missed).
+        if stream == nil, !synthetic, !flacFirst {
+            if let spare = takeSpareYouTube(videoId: videoId, excluding: excluding) {
+                stream = spare
+                successful = spare.strategyName
+                attempts.append("\(spare.strategyName ?? "YouTube"): kept from the race (the FLAC file went unused)")
+            } else {
+                let youTube = await resolveViaYouTube(videoId: videoId, validate: validate, excluding: excluding)
+                attempts.append(contentsOf: youTube.attempts)
+                stream = youTube.stream
+                successful = youTube.strategy
             }
         }
 
         // 2. Capped quality (or a file too big for Pro): SpotiFLAC only as the last resort.
-        if stream == nil, spotiFLACUsable, !flacFirst,
-           let flac = await resolveViaSpotiFLAC(videoId: videoId, validate: validate, lastResort: true,
-                                                quality: quality, attempts: &attempts) {
-            stream = flac
-            successful = Self.spotiFLACStrategyName
+        if stream == nil, spotiFLACUsable, !flacFirst, !flacRefused {
+            let flac = await resolveViaSpotiFLAC(videoId: videoId, validate: validate, lastResort: true, quality: quality)
+            attempts.append(contentsOf: flac.attempts)
+            if let found = flac.stream {
+                stream = found
+                successful = Self.spotiFLACStrategyName
+            }
         }
         lastAttempts = attempts
         lastSuccessfulStrategy = stream == nil ? nil : successful
@@ -155,15 +192,38 @@ actor InnerTubeService {
         return stream
     }
 
+    /// One way's answer: the stream (nil when it had none), what it tried, and the strategy that served it.
+    nonisolated struct Lookup: Sendable {
+        var stream: ResolvedStream?
+        var attempts: [String]
+        var strategy: String?
+
+        /// Self when it found a stream (the race treats an empty answer as "no answer").
+        var nonEmpty: Lookup? { stream == nil ? nil : self }
+    }
+
     /// SpotiFLAC's stream for the song registered under `videoId`, or nil. `lastResort`: YouTube has nothing, so any
     /// file is taken. When `validate` (downloads, the playback test) the file's first bytes are read before it is
     /// handed out: they say what it is, and a file above the quality setting goes to YouTube before anything big is
     /// downloaded. Streams check the same bytes in `StreamFetcher.store`.
+    private func resolveViaSpotiFLAC(videoId: String, validate: Bool, lastResort: Bool,
+                                     quality: StreamingAudioQuality) async -> Lookup {
+        var attempts: [String] = []
+        let stream = await resolveViaSpotiFLAC(videoId: videoId, validate: validate, lastResort: lastResort,
+                                               quality: quality, attempts: &attempts)
+        return Lookup(stream: stream, attempts: attempts, strategy: stream == nil ? nil : Self.spotiFLACStrategyName)
+    }
+
     private func resolveViaSpotiFLAC(videoId: String, validate: Bool, lastResort: Bool, quality: StreamingAudioQuality,
                                      attempts: inout [String]) async -> ResolvedStream? {
         guard let query = SpotiFLACTrackRegistry.shared.query(forVideoId: videoId) else { return nil }
         SpotiFLACTrackRegistry.shared.setLastResort(lastResort, forVideoId: videoId)
-        guard let flac = await spotiFLAC.resolve(query) else {
+        // The performance report's `stream_flac_lookup` (found or not; no track id).
+        let lookupStarted = ContinuousClock.now
+        let found = await spotiFLAC.resolve(query)
+        FetchMetrics.shared.record(FetchMetrics.streamFlacLookup,
+                                   Int64(PlaybackStartTimings.ms(from: lookupStarted, to: .now)))
+        guard let flac = found else {
             attempts.append("SpotiFLAC: no match")
             return nil
         }
@@ -190,6 +250,44 @@ actor InnerTubeService {
                               strategyName: Self.spotiFLACStrategyName, mimeType: mimeType)
     }
 
+    /// YouTube's way: the InnerTube chain (VISIONOS first, from the remote client table), then Piped.
+    private func resolveViaYouTube(videoId: String, validate: Bool, excluding: Set<String>) async -> Lookup {
+        var attempts: [String] = []
+        var stream = (try? await resolver.resolveStream(videoId: videoId, validate: validate,
+                                                       excludedStrategies: excluding)) ?? nil
+        attempts.append(contentsOf: await resolver.lastAttempts)
+        var successful = await resolver.lastSuccessfulStrategy
+        if stream == nil, !excluding.contains(Self.pipedStrategyName) {
+            let fromPiped = await piped.resolve(videoId: videoId)
+            let detail = await piped.lastDetail
+            if let fromPiped {
+                stream = ResolvedStream(url: fromPiped.url, userAgent: fromPiped.userAgent,
+                                        strategyName: Self.pipedStrategyName)
+                successful = Self.pipedStrategyName
+                attempts.append("Piped: \(detail ?? "resolved")")
+            } else {
+                attempts.append("Piped: \(detail ?? "no instance answered")")
+            }
+        }
+        return Lookup(stream: stream, attempts: attempts, strategy: stream == nil ? nil : successful)
+    }
+
+    /// The race's spare YouTube URL for `videoId`, once, within `PreferredSourceRace.spareURLMs`, and only when its
+    /// client isn't one that just failed.
+    private func takeSpareYouTube(videoId: String, excluding: Set<String>) -> ResolvedStream? {
+        guard let spare = spareYouTube.removeValue(forKey: videoId),
+              PlaybackStartTimings.ms(from: spare.at, to: .now) <= Int(PreferredSourceRace.spareURLMs),
+              !excluding.contains(spare.stream.strategyName ?? Self.pipedStrategyName) else { return nil }
+        return spare.stream
+    }
+
+    /// The FLAC source refused its audio (401/403 on a file it handed out): every lookup is skipped for 30 min.
+    func spotiFLACAudioRefused() async {
+        await spotiFLAC.markAudioRefused()
+    }
+
+    nonisolated static func epochMs(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1_000) }
+
     /// The first `SpotiFLACAudioFileFacts.headBytes` of a SpotiFLAC file (one ranged GET), read as facts; nil when it
     /// doesn't answer with them.
     private func headFacts(url: String, userAgent: String) async -> SpotiFLACAudioFileFacts? {
@@ -197,8 +295,10 @@ actor InnerTubeService {
             HTTPHeader("User-Agent", userAgent),
             HTTPHeader("Range", "bytes=0-\(SpotiFLACAudioFileFacts.headBytes - 1)")
         ], timeout: 10)
-        guard let response = try? await plainHTTP.send(request),
-              response.statusCode == 206 || response.statusCode == 200,
+        guard let response = try? await plainHTTP.send(request) else { return nil }
+        // The source refusing its audio (Monochrome's `401 SESSION_REQUIRED`) holds for every song: stop asking it.
+        if SpotiFLACClient.isAudioRefusal(status: response.statusCode) { await spotiFLAC.markAudioRefused() }
+        guard response.statusCode == 206 || response.statusCode == 200,
               CloudStreamSecurity.isSupportedAudioContentType(response.header("Content-Type")) else { return nil }
         let facts = SpotiFLACParsing.audioFileFacts(response.body)
         return facts.format == .unknown ? nil : facts
