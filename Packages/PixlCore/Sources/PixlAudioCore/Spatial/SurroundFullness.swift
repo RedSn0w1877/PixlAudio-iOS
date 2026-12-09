@@ -161,7 +161,7 @@ public final class SurroundFullness: @unchecked Sendable {
         let d0 = delays[0], d1 = delays[1], d2 = delays[2], d3 = delays[3], d4 = delays[4], d5 = delays[5]
         let fdl = delays[6], fdr = delays[7]
         let el0 = delays[8], el1 = delays[9], er0 = delays[10], er1 = delays[11]
-        let egl0 = egl0, egl1 = egl1, egr0 = egr0, egr1 = egr1
+        let egl0 = self.egl0, egl1 = self.egl1, egr0 = self.egr0, egr1 = self.egr1
         let g = Self.allpassGain
         let fieldGain = Self.fieldGain
         let anchorGain = Self.anchorGain
@@ -170,7 +170,7 @@ public final class SurroundFullness: @unchecked Sendable {
         let ceiling = Self.ceiling
         let margin = Self.intersampleMargin
         let release = releaseCoef
-        let ahp = ahp, alp = alp, fhp = fhp, flp = flp, shelf = shelf
+        let ahp = self.ahp, alp = self.alp, fhp = self.fhp, flp = self.flp, shelf = self.shelf
         var lg = gain
         var pl1 = prevL1, pl2 = prevL2, pr1 = prevR1, pr2 = prevR2
         var p = pos
