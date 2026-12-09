@@ -8,6 +8,9 @@
 //     yR = fir(hiR, direct) + fir(hiL, cross) + Σ sparseR: gainFromLeft·rmL[n-d] + gainFromRight·rmR[n-d]
 //     out = gain · (y + lo[n - lowDelay]), then the soft limiter while the stage is active
 //
+// On the Surround profile, `SurroundFullness` (owner 2026-12-09, Android's PR #83) runs on `out` before the soft limiter
+// while `limits` is on: the reference (the golden tests, `limits` false) stays the table's maths alone.
+//
 // The reference is `process` in `cloud/runpod-worker/src/pixl_worker/spatial/preview.py`; the unit tests reproduce
 // its golden file. Real-time rules: every buffer is allocated in `init`, `process` never allocates, locks or logs.
 // The biquads run in Double (a 120 Hz low-pass in Float drifts from the reference); the FIRs and the room run on Float
@@ -235,6 +238,9 @@ public final class SpatialStage: @unchecked Sendable {
     /// Every output sample goes through `SoftLimiter` (−1 dBFS) while the stage is active (spec 7). Off only in the
     /// golden tests, which compare the stage before the limiter.
     public var limits = true
+    /// Surround's fuller layer (`SurroundFullness`) on the Surround profile while `limits` is on. Off only to compare
+    /// Surround with and without it (tests); Android's `enhanceSurround`.
+    public var enhancesSurround = true
 
     private let rateIndex: Int
     private let accelerated: Bool
@@ -253,6 +259,11 @@ public final class SpatialStage: @unchecked Sendable {
     public let ringCapacity: Int
     private let ringMask: Int
     private var ringWrite = 0
+
+    /// Surround's fuller layer, and whether it ran on the last part (else its state is stale: it starts from silence).
+    private let fuller = SurroundFullness()
+    private let surroundIndex = SpatialStageCoefficients.index(of: .surround)
+    private var fullerWarm = false
 
     private var lowL1 = SpatialBiquadState(), lowL2 = SpatialBiquadState(), roomFilterL = SpatialBiquadState()
     private var lowR1 = SpatialBiquadState(), lowR2 = SpatialBiquadState(), roomFilterR = SpatialBiquadState()
@@ -303,6 +314,7 @@ public final class SpatialStage: @unchecked Sendable {
         let rampFrames = Float(Self.rampSeconds * Double(rate))
         engageStep = 1 / rampFrames
         swapStep = 2 / rampFrames
+        fuller.configure(sampleRate: rate)
     }
 
     deinit {
@@ -372,6 +384,7 @@ public final class SpatialStage: @unchecked Sendable {
         storage.update(repeating: 0, count: storageCount)
         clearFilters()
         ringWrite = 0
+        fullerWarm = false
     }
 
     private func clearFilters() {
@@ -390,6 +403,7 @@ public final class SpatialStage: @unchecked Sendable {
         roomR.update(repeating: 0, count: ringCapacity)
         clearFilters()
         ringWrite = 0
+        fullerWarm = false
         wetWarm = true
     }
 
@@ -454,6 +468,16 @@ public final class SpatialStage: @unchecked Sendable {
             add(loR + h - table.lowDelay, into: yR, n: n)
             scale(yL, by: table.gain, n: n)
             scale(yR, by: table.gain, n: n)
+            if limits && enhancesSurround && current == surroundIndex {
+                // Surround's fuller layer, on the wet sound with the dry input lined up by `lowDelay`.
+                if !fullerWarm { fuller.reset() }
+                fuller.process(wetL: yL, wetR: yR, dryL: xL + h - table.lowDelay, dryR: xR + h - table.lowDelay, n: n)
+                fullerWarm = true
+            } else {
+                fullerWarm = false
+            }
+        } else {
+            fullerWarm = false
         }
 
         // Mix, ramps and the limiter.

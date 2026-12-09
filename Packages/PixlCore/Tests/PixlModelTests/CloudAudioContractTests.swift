@@ -23,7 +23,9 @@ enum CloudAudioFixtures {
 struct SpatialProfileTests {
     @Test func theSixProfilesHaveTheSpecsIdsInTheSpecsOrder() {
         #expect(SpatialProfile.allCases.map(\.rawValue) == ["studio", "wide", "intimate", "hall", "surround", "night"])
-        #expect(SpatialProfile.default == .studio)
+        // Owner 2026-12-09: Surround is the only profile left to pick, and the default.
+        #expect(SpatialProfile.default == .surround)
+        #expect(SpatialProfile.selectable == .surround)
         #expect(SpatialProfile(id: "hall") == .hall)
         #expect(SpatialProfile(id: "Hall") == nil)
         #expect(SpatialProfile(id: "off") == nil)
@@ -35,7 +37,7 @@ struct SpatialProfileTests {
         #expect(SpatialProfile.wide.summary == "Instruments pushed out to the sides.")
         #expect(SpatialProfile.intimate.summary == "The voice right in front of you.")
         #expect(SpatialProfile.hall.summary == "A big room, a few rows back.")
-        #expect(SpatialProfile.surround.summary == "Sound beside and behind you.")
+        #expect(SpatialProfile.surround.summary == "Full, wide sound all around you.")
         #expect(SpatialProfile.night.summary == "Softer and gentler for late listening.")
     }
 
@@ -54,17 +56,47 @@ struct SpatialProfileTests {
     @Test func aSelectionIsOffOrAProfileAndUnknownTextIsOff() {
         #expect(SpatialSelection(storageValue: nil) == .off)
         #expect(SpatialSelection(storageValue: "off") == .off)
-        #expect(SpatialSelection(storageValue: "night") == .profile(.night))
+        #expect(SpatialSelection(storageValue: "surround") == .profile(.surround))
         #expect(SpatialSelection(storageValue: "cathedral") == .off)
         #expect(SpatialSelection.off.storageValue == "off")
-        #expect(SpatialSelection.profile(.wide).storageValue == "wide")
-        #expect(SpatialSelection.profile(.wide).isOn)
+        #expect(SpatialSelection.profile(.surround).isOn)
         #expect(!SpatialSelection.off.isOn)
-        #expect(SpatialSelection.allChoices.count == 7)
-        #expect(SpatialSelection.allChoices.first == .off)
+        // Off and Surround only (owner 2026-12-09).
+        #expect(SpatialSelection.allChoices == [.off, .profile(.surround)])
         for choice in SpatialSelection.allChoices {
             #expect(SpatialSelection(storageValue: choice.storageValue) == choice)
         }
+    }
+}
+
+@Suite("Surround only (owner 2026-12-09)")
+struct SpatialSurroundOnlyTests {
+    /// A stored pick of a retired profile reads as Surround (the person had Spatial audio on, so it stays on); off,
+    /// missing and unknown text read as off. Android's `SpatialProfile.fromStoredId`.
+    @Test func everyStoredProfileReadsAsSurround() {
+        for profile in SpatialProfile.allCases {
+            #expect(SpatialSelection(storageValue: profile.rawValue) == .profile(.surround), "\(profile)")
+        }
+        #expect(SpatialSelection(storageValue: "off") == .off)
+        #expect(SpatialSelection(storageValue: nil) == .off)
+        #expect(SpatialSelection(storageValue: "Hall") == .off)
+    }
+
+    /// Picking any profile stores "surround" (Android's `setProfile`).
+    @Test func anyPickIsStoredAsSurround() {
+        for profile in SpatialProfile.allCases {
+            #expect(SpatialSelection.profile(profile).storageValue == "surround")
+            #expect(SpatialSelection.profile(profile).normalized == .profile(.surround))
+        }
+        #expect(SpatialSelection.off.normalized == .off)
+    }
+
+    /// On-device Surround makes its own level back: no lift. The retired profiles keep the table's (Android's
+    /// `SpatialLevelRule.liftFor` for `ON_DEVICE`).
+    @Test func onDeviceSurroundGetsNoLift() {
+        #expect(SpatialLevel.onDeviceHeadroomDb(profile: .surround, tableHeadroomDb: 4) == 0)
+        #expect(SpatialLevel.onDeviceHeadroomDb(profile: .studio, tableHeadroomDb: 4) == 4)
+        #expect(SpatialLevel.onDeviceHeadroomDb(profile: nil, tableHeadroomDb: 4) == 4)
     }
 }
 
@@ -642,7 +674,7 @@ struct SpatialServicesTests {
         #expect(SpatialStatusLine.allCases == [.none, .onPhoneForNow, .waitingForWifi, .cloudLimitReached,
                                                .gettingCloudVersion, .cloudVersion, .onPhoneOnly, .cloudFailed,
                                                .headphonesOnly, .pausedForSing])
-        #expect(SpatialCopy.levelNote == "Spatial plays a little quieter so the peaks stay clean.")
+        #expect(SpatialCopy.levelNote == "Just as loud as stereo, with the peaks kept clean.")
     }
 
     @Test func theStatusLineFollowsWhatPlays() {

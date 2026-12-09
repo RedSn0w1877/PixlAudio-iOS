@@ -6,8 +6,12 @@
 import Foundation
 
 /// A Spatial audio profile. The raw values are the spec's profile ids: library keys, job requests, manifests and the
-/// on-device table file all use them. The cases are in the spec's order, which is also the order of the list the
-/// person picks from.
+/// on-device table file all use them. The cases are in the spec's order.
+///
+/// Owner, 2026-12-09: "surround sound spatial audio sounds amazing, get rid of the rest of the spatial audio presets".
+/// Only `surround` can be picked now (`selectable`); the other five stay as wire ids only (the worker's table and golden
+/// file, cloud job records and renders already on the phone name them), and a stored pick of one of them plays as
+/// Surround (`SpatialSelection(storageValue:)`). Android's `SpatialProfile.SELECTABLE` / `fromStoredId` do the same.
 public enum SpatialProfile: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
     case studio
     case wide
@@ -18,13 +22,17 @@ public enum SpatialProfile: String, Sendable, Hashable, Codable, CaseIterable, I
 
     public var id: String { rawValue }
 
-    /// The spec's default profile.
-    public static let `default`: SpatialProfile = .studio
+    /// The one profile left to pick (owner 2026-12-09): Spatial audio is Surround, on or off.
+    public static let selectable: SpatialProfile = .surround
+
+    /// The profile to start on when Spatial audio is switched on: Surround (it was Studio until 2026-12-09).
+    public static let `default`: SpatialProfile = selectable
 
     /// The profile with this id, or nil for anything else (ids are lower case and exact).
     public init?(id: String) { self.init(rawValue: id) }
 
-    /// The name in the profile list (the English source text; the apps localise from it).
+    /// The profile's own name (the English source text): cloud job records and developer lines still name retired
+    /// profiles. The picker shows "Surround" for every profile (`SpatialAudioUI.name`).
     public var displayName: String {
         switch self {
         case .studio: "Studio"
@@ -36,14 +44,15 @@ public enum SpatialProfile: String, Sendable, Hashable, Codable, CaseIterable, I
         }
     }
 
-    /// The one line under the name (spec 6.5; the English source text).
+    /// The one line under the name (spec 6.5; the English source text). Surround's is the 2026-12-09 line; the retired
+    /// profiles' lines are no longer shown anywhere.
     public var summary: String {
         switch self {
         case .studio: "Clean and close, like good speakers in a quiet room."
         case .wide: "Instruments pushed out to the sides."
         case .intimate: "The voice right in front of you."
         case .hall: "A big room, a few rows back."
-        case .surround: "Sound beside and behind you."
+        case .surround: "Full, wide sound all around you."
         case .night: "Softer and gentler for late listening."
         }
     }
@@ -57,20 +66,29 @@ public enum SpatialSelection: Sendable, Hashable {
     /// What `off` is stored as.
     public static let offValue = "off"
 
-    /// From the stored text. A missing value, or one this build does not know (a profile a newer build added), is off.
+    /// From the stored text. Any profile, the retired ones included, reads as Surround (the person had Spatial audio on,
+    /// so it stays on, as Surround: owner 2026-12-09); a missing value, `off` and anything unknown are off.
     public init(storageValue: String?) {
-        if let storageValue, let profile = SpatialProfile(rawValue: storageValue) {
-            self = .profile(profile)
+        if let storageValue, SpatialProfile(rawValue: storageValue) != nil {
+            self = .profile(.selectable)
         } else {
             self = .off
         }
     }
 
-    /// `off` or the profile id.
+    /// `off`, or Surround's id for any profile (the only one left to pick, owner 2026-12-09).
     public var storageValue: String {
         switch self {
         case .off: Self.offValue
-        case .profile(let profile): profile.rawValue
+        case .profile: SpatialProfile.selectable.rawValue
+        }
+    }
+
+    /// The same selection with a retired profile read as Surround: what a pick plays as.
+    public var normalized: SpatialSelection {
+        switch self {
+        case .off: .off
+        case .profile: .profile(.selectable)
         }
     }
 
@@ -81,8 +99,8 @@ public enum SpatialSelection: Sendable, Hashable {
 
     public var isOn: Bool { profile != nil }
 
-    /// Off first, then every profile: the rows of the picker.
-    public static let allChoices: [SpatialSelection] = [.off] + SpatialProfile.allCases.map(SpatialSelection.profile)
+    /// Off, then Surround: the rows of the picker (owner 2026-12-09, Android's `SpatialAudioUi.choiceOrder`).
+    public static let allChoices: [SpatialSelection] = [.off, .profile(.selectable)]
 }
 
 /// The setting `spatial.route`: where Spatial audio may play.
@@ -161,6 +179,14 @@ public enum SpatialLevel {
     /// `min(1, gain × 10^(headroomDb / 20))`: the playback gain of an item while a spatial rendition is audible.
     /// `gain` is the item's playback gain without Spatial (1 = unchanged). A negative or non-finite headroom counts
     /// as none.
+    /// The headroom the level rule gives back while the on-device stage plays `profile`: none for Surround, whose
+    /// fuller layer (`SurroundFullness`) makes its own level back (owner 2026-12-09; lifting it too would make it
+    /// louder than stereo), the table file's `tableHeadroomDb` for the retired profiles. Android's
+    /// `SpatialLevelRule.liftFor` for `ON_DEVICE`.
+    public static func onDeviceHeadroomDb(profile: SpatialProfile?, tableHeadroomDb: Double) -> Double {
+        profile == .surround ? 0 : tableHeadroomDb
+    }
+
     public static func playbackGain(_ gain: Float, headroomDb: Double) -> Float {
         let headroom = headroomDb.isFinite ? max(headroomDb, 0) : 0
         return min(1, gain * Float(linear(db: headroom)))

@@ -12,7 +12,8 @@ nonisolated enum SpatialAudioUI {
     /// header and the Settings row.
     static let symbol = "person.wave.2"
 
-    /// The sheet's choices, in order: Off, then the six profiles in the spec's order (as on Android).
+    /// The sheet's choices, in order: Off, then Surround (owner 2026-12-09: Surround is the only profile left, so the
+    /// sheet is Spatial audio on or off; as on Android).
     static let choiceOrder: [SpatialSelection] = SpatialSelection.allChoices
 
     /// The sheet's rows for the selected profile (or Off): Off first, exactly one selected.
@@ -20,7 +21,8 @@ nonisolated enum SpatialAudioUI {
         choiceOrder.map { SpatialChoice(selection: $0, isSelected: $0 == selected) }
     }
 
-    /// A profile's name (spec 6.5; `hall` is "Concert Hall"), or "Off".
+    /// A profile's name, or "Off". Every profile is "Surround": the retired ones only still exist as wire ids (a stored
+    /// pick of one plays as Surround).
     static func name(_ selection: SpatialSelection) -> String {
         switch selection {
         case .off: L10n.spatialOff
@@ -28,27 +30,13 @@ nonisolated enum SpatialAudioUI {
         }
     }
 
-    static func name(_ profile: SpatialProfile) -> String {
-        switch profile {
-        case .studio: L10n.spatialProfileStudio
-        case .wide: L10n.spatialProfileWide
-        case .intimate: L10n.spatialProfileIntimate
-        case .hall: L10n.spatialProfileHall
-        case .surround: L10n.spatialProfileSurround
-        case .night: L10n.spatialProfileNight
-        }
-    }
+    static func name(_ profile: SpatialProfile) -> String { L10n.spatialProfileSurround }
 
-    /// A profile's one-liner (spec 6.5), or Off's own ("The normal stereo sound.", Android's choice).
+    /// Surround's one-liner, or Off's own ("The normal stereo sound.", Android's choice).
     static func line(_ selection: SpatialSelection) -> String {
         switch selection {
         case .off: L10n.spatialOffLine
-        case .profile(.studio): L10n.spatialProfileStudioLine
-        case .profile(.wide): L10n.spatialProfileWideLine
-        case .profile(.intimate): L10n.spatialProfileIntimateLine
-        case .profile(.hall): L10n.spatialProfileHallLine
-        case .profile(.surround): L10n.spatialProfileSurroundLine
-        case .profile(.night): L10n.spatialProfileNightLine
+        case .profile: L10n.spatialProfileSurroundLine
         }
     }
 
@@ -84,8 +72,8 @@ nonisolated enum SpatialAudioUI {
         }
     }
 
-    /// Developer mode's file-info label in the full player while a spatial rendition is audible ("Spatial Studio on
-    /// phone", "Spatial Studio cloud render"), or nil while the song plays in stereo.
+    /// Developer mode's file-info label in the full player while a spatial rendition is audible ("Spatial Surround on
+    /// phone", "Spatial Surround cloud render"), or nil while the song plays in stereo.
     static func fileInfo(_ audible: SpatialAudible) -> String? {
         switch audible {
         case .stereo: nil
@@ -157,7 +145,7 @@ nonisolated struct SpatialSettingsUI: Hashable, Sendable {
     /// "Remove downloaded renders" has something to remove (and isn't already removing it).
     let canRemove: Bool
 
-    /// "Studio · Clean and close, like good speakers in a quiet room."
+    /// "Surround · Full, wide sound all around you."
     var profileSubtitle: String {
         L10n.spatialSettingsProfileSubtitle(SpatialAudioUI.name(selection), SpatialAudioUI.line(selection))
     }

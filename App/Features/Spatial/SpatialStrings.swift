@@ -6,7 +6,8 @@ import Foundation
 // brings the same words; placeholders are in Swift's form (`%1$@` for Android's `%1$s`, `%1$lld` for `%1$d`), which is
 // what `tools/localization/android_strings_to_xcstrings.py` converts them to.
 //
-// The profile names, their one-liners, the status lines and the quiet line are the spec's words: the same text as
+// Since 2026-12-09 Surround is the only profile, with a new one-liner and a new level line (as on Android,
+// handoff 2026-12-09-polish). The status lines and those lines are the same text as
 // PixlModel's `SpatialProfile.displayName` / `.summary`, `SpatialStatusLine.text` and `SpatialCopy.levelNote`
 // (`AppTests/SpatialAudioUITests.swift` checks them word for word). Change them in the spec first.
 // None of the words spec 1 rules out appears here (the test checks that too); outside developer mode no row says codec,
@@ -19,26 +20,11 @@ nonisolated extension L10n {
     static let spatialOff = String(localized: "spatial_ui_off", defaultValue: "Off")
     static let spatialOffLine = String(localized: "spatial_ui_off_line", defaultValue: "The normal stereo sound.")
 
-    // MARK: The six profiles (spec 1 and 6.5), in the spec's order
+    // MARK: The one profile left (owner 2026-12-09: the other five were removed, as on Android)
 
-    static let spatialProfileStudio = String(localized: "spatial_ui_profile_studio", defaultValue: "Studio")
-    static let spatialProfileStudioLine = String(localized: "spatial_ui_profile_studio_line",
-                                                 defaultValue: "Clean and close, like good speakers in a quiet room.")
-    static let spatialProfileWide = String(localized: "spatial_ui_profile_wide", defaultValue: "Wide")
-    static let spatialProfileWideLine = String(localized: "spatial_ui_profile_wide_line",
-                                               defaultValue: "Instruments pushed out to the sides.")
-    static let spatialProfileIntimate = String(localized: "spatial_ui_profile_intimate", defaultValue: "Intimate")
-    static let spatialProfileIntimateLine = String(localized: "spatial_ui_profile_intimate_line",
-                                                   defaultValue: "The voice right in front of you.")
-    static let spatialProfileHall = String(localized: "spatial_ui_profile_hall", defaultValue: "Concert Hall")
-    static let spatialProfileHallLine = String(localized: "spatial_ui_profile_hall_line",
-                                               defaultValue: "A big room, a few rows back.")
     static let spatialProfileSurround = String(localized: "spatial_ui_profile_surround", defaultValue: "Surround")
     static let spatialProfileSurroundLine = String(localized: "spatial_ui_profile_surround_line",
-                                                   defaultValue: "Sound beside and behind you.")
-    static let spatialProfileNight = String(localized: "spatial_ui_profile_night", defaultValue: "Night")
-    static let spatialProfileNightLine = String(localized: "spatial_ui_profile_night_line",
-                                                defaultValue: "Softer and gentler for late listening.")
+                                                   defaultValue: "Full, wide sound all around you.")
 
     // MARK: The sheet's status line for the current song: one per row of 6.5's table
 
@@ -65,9 +51,9 @@ nonisolated extension L10n {
                                                     defaultValue: "Headphones only. Plug in to hear it.")
     static let spatialStatusPausedForSing = String(localized: "spatial_ui_status_paused_for_sing",
                                                    defaultValue: "Paused while Sing is on.")
-    /// Under the profile list, always (spec 6.3 "Level", 6.5).
+    /// Under the list, always: on-device Surround is loudness-matched to stereo (owner 2026-12-09).
     static let spatialQuieterNote = String(localized: "spatial_ui_quieter_note",
-                                           defaultValue: "Spatial plays a little quieter so the peaks stay clean.")
+                                           defaultValue: "Just as loud as stereo, with the peaks kept clean.")
 
     // MARK: The sheet's "This song" switch (Hoa, 2026-11-11; Android's `spatial_ui_this_song*`)
 
@@ -95,7 +81,7 @@ nonisolated extension L10n {
 
     // MARK: Settings › Playback › Sound
 
-    /// "Studio · Clean and close, like good speakers in a quiet room."
+    /// "Surround · Full, wide sound all around you."
     static func spatialSettingsProfileSubtitle(_ name: String, _ line: String) -> String {
         String(format: String(localized: "spatial_ui_settings_profile_subtitle", defaultValue: "%1$@ · %2$@"), name, line)
     }

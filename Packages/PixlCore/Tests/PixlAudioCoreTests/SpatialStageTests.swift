@@ -389,6 +389,7 @@ struct SpatialStageRampTests {
         plain.limits = false
         let unlimited = SpatialStageRig.run(plain, left: left, right: right) { _ in index }
         let limitedStage = try #require(SpatialStage(coefficients: coefficients, sampleRate: 44_100))
+        limitedStage.enhancesSurround = false   // the table alone: Surround's own limiter has its own tests
         let limited = SpatialStageRig.run(limitedStage, left: left, right: right) { _ in index }
         #expect(unlimited.left.contains { abs($0) > SoftLimiter.defaultThreshold }, "the test signal never reaches the limiter")
         for i in 0..<frames {

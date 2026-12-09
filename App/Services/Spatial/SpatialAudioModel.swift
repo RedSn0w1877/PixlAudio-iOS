@@ -188,8 +188,10 @@ final class SpatialAudioModel {
 
     // MARK: What the screens do
 
-    /// Picks a profile, or Off. Picking a profile is what turns Spatial audio on.
+    /// Picks a profile, or Off. Picking a profile is what turns Spatial audio on. Any profile is Surround now (the only
+    /// one left, owner 2026-12-09).
     func select(_ selection: SpatialSelection) {
+        let selection = selection.normalized
         guard settings.profile != selection else { return }
         settings.profile = selection
         store.setProfile(selection)
