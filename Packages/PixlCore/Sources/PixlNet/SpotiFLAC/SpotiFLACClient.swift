@@ -59,6 +59,11 @@ public actor SpotiFLACClient {
     private let negativeCacheTTLMs: Int64 = 10 * 60 * 1_000
     private let hostCooldownDurationMs: Int64 = 60 * 1_000
 
+    /// How long every lookup is skipped after the source refused its audio (Android `AUDIO_REFUSED_COOLDOWN_MS`).
+    public nonisolated static let audioRefusedCooldownMs: Int64 = 30 * 60 * 1_000
+    /// Until when (epoch ms) every lookup is skipped: the source refused its audio (`markAudioRefused`).
+    private var audioRefusedUntilMs: Int64 = 0
+
     /// Whether any request of the lookup in flight failed (network, 429, 5xx, a cooling-down host).
     private final class Lookup: @unchecked Sendable {
         var hadErrors = false
@@ -81,6 +86,8 @@ public actor SpotiFLACClient {
     /// Resolves a lossless FLAC stream for `query`, returning `nil` if no lossless provider matches (the caller then
     /// plays YouTube).
     public func resolve(_ query: SpotiFLACTrackQuery) async -> SpotiFLACResolvedStream? {
+        // The source refuses its audio to everyone right now: no lookup is worth its time (`markAudioRefused`).
+        if clock() < audioRefusedUntilMs { return nil }
         let key = query.cacheKey
         if let cached = resolvedCache[key] {
             return cached
@@ -115,6 +122,21 @@ public actor SpotiFLACClient {
         }
         return nil
     }
+
+    /// The audio URL the source gave was refused with 401/403 (Android `markAudioRefused`). Its URLs are not signed per
+    /// user or IP, so this is the source itself: on 2026-12-09 Monochrome's `/track/<id>` started answering
+    /// `401 {"error":"SESSION_REQUIRED"}` to anonymous requests while its search still answered. Every lookup is then
+    /// skipped for `audioRefusedCooldownMs`; before, each Pro start paid the lookup plus a refused request before
+    /// falling back to YouTube (Android's live check: ~1.3 s a song).
+    public func markAudioRefused() {
+        audioRefusedUntilMs = clock() + Self.audioRefusedCooldownMs
+    }
+
+    /// Whether lookups are skipped right now because the source refused its audio (diagnostics, tests).
+    public var isAudioRefused: Bool { clock() < audioRefusedUntilMs }
+
+    /// Whether an answer to an audio request means the source refuses its audio (not just a lapsed or missing file).
+    public nonisolated static func isAudioRefusal(status: Int) -> Bool { status == 401 || status == 403 }
 
     /// Evicts any cached resolution for `query` (e.g., if playback of the resolved URL fails mid-stream).
     public func invalidate(_ query: SpotiFLACTrackQuery) {

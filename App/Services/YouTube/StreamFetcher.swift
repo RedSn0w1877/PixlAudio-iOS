@@ -98,17 +98,37 @@ nonisolated struct StreamFetcher: Sendable {
         }
     }
 
-    /// Downloads every missing byte (the download fallback when a background transfer is refused).
+    /// Downloads every missing byte (offline downloads; Android `UpstreamPiecePolicy`'s download pieces): 1 MiB ranged
+    /// GETs, four at a time (`DownloadPiecePolicy`), of only the bytes the cache doesn't hold yet, so a download that
+    /// stopped resumes where it was. The bytes join the cached ones only when they are the same file (`store`: same
+    /// length, container and itag), else the cache starts the file over. Fetch speed 2026-12-09: was one 2 MiB GET
+    /// after another (Android's live check: ~2.1 → ~5.6 MB/s).
     func fillCache(videoId: String, progress: (@Sendable (Int64, Int64) async -> Void)? = nil) async throws {
         let info = try await info(videoId: videoId)
-        var offset: Int64 = 0
-        while offset < info.contentLength {
+        let cached = await cache.meta(videoId)?.ranges ?? ByteRangeSet()
+        let pieces = DownloadPiecePolicy.pieces(contentLength: info.contentLength, cached: cached)
+        var done = info.contentLength - pieces.reduce(Int64(0)) { $0 + Int64($1.count) }
+        await progress?(done, info.contentLength)
+        let fetcher = self
+        let work: @Sendable (Range<Int64>) async throws -> Int64 = { range in
             try Task.checkCancellation()
-            let data = try await read(videoId: videoId, from: offset, upTo: info.contentLength).data
+            let data = try await fetcher.fetch(videoId: videoId, range: range)
             guard !data.isEmpty else { throw Failure.badResponse("The stream ended early.") }
-            offset += Int64(data.count)
-            await progress?(offset, info.contentLength)
+            return Int64(range.count)
         }
+        try await withThrowingTaskGroup(of: Int64.self) { group in
+            var queue = pieces.makeIterator()
+            for _ in 0..<DownloadPiecePolicy.parallelism {
+                guard let range = queue.next() else { break }
+                group.addTask { try await work(range) }
+            }
+            while let bytes = try await group.next() {
+                done += bytes
+                await progress?(done, info.contentLength)
+                if let range = queue.next() { group.addTask { try await work(range) } }
+            }
+        }
+        guard await cache.isComplete(videoId) else { throw Failure.badResponse("The stream ended early.") }
     }
 
     // MARK: Network
@@ -156,6 +176,13 @@ nonisolated struct StreamFetcher: Sendable {
                 }
             }
             let hasCachedBytes = await cache.meta(videoId) != nil
+            // Fetch speed: the FLAC source refusing its file (Monochrome's `401 SESSION_REQUIRED`) holds for every song;
+            // its URLs aren't signed, so asking again can't help. Lookups stop for 30 min (this song moves to YouTube
+            // below, on this first refusal).
+            if stream.strategyName == InnerTubeService.spotiFLACStrategyName,
+               SpotiFLACClient.isAudioRefusal(status: http.statusCode) {
+                await service.spotiFLACAudioRefused()
+            }
             switch StreamRetryPolicy.decide(status: http.statusCode, attempt: attempt, hasCachedBytes: hasCachedBytes) {
             case .fail:
                 if stream.strategyName == InnerTubeService.spotiFLACStrategyName && !hasCachedBytes {
@@ -224,7 +251,8 @@ nonisolated struct StreamFetcher: Sendable {
             throw Failure.badResponse("Unexpected stream size.")
         }
         if let meta = await cache.meta(videoId), meta.contentLength > 0,
-           meta.contentLength != total || (meta.itag != nil && itag != nil && meta.itag != itag) {
+           !DownloadPiecePolicy.continuesCachedFile(cachedLength: meta.contentLength, cachedType: meta.contentType,
+                                                    cachedItag: meta.itag, length: total, type: type, itag: itag) {
             // Another file than the cached one: start over (the player gets an error and reloads).
             await cache.remove(videoId)
             throw Failure.formatChanged

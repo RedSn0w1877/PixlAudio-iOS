@@ -9,6 +9,11 @@ import PixlNet
 /// while the app is suspended). If googlevideo refuses the single transfer, the download falls back to the
 /// streaming loader's ranged fetch in the foreground. Files land in `Application Support/Downloads/<videoId>.m4a`,
 /// which the resolver plays first.
+///
+/// Fetch speed (2026-12-09, Android PR #82): a download started while the app is in front fetches the file itself,
+/// 1 MiB pieces four at a time into the streaming cache (`StreamFetcher.fillCache`, ~30 s of background grace), which
+/// also resumes a stopped download from the bytes already cached; the background transfer is what it falls back to,
+/// and what a download started from the background uses. Time and speed go to the performance report.
 @MainActor
 @Observable
 final class DownloadManager {
@@ -39,6 +44,8 @@ final class DownloadManager {
     /// background session waits for connectivity for days, and the job would sit at "downloading" for ever.
     @ObservationIgnored let stalls = StallMonitor<String>()
     @ObservationIgnored private var started = false
+    /// When each background transfer of this launch started (the report's `song_download` timings).
+    @ObservationIgnored private var transferStarts: [String: ContinuousClock.Instant] = [:]
     /// The song-row badges (kind only, no percentage): rows re-render when a download starts, ends or fails,
     /// never on progress ticks.
     @ObservationIgnored let badges = DownloadBadges()
@@ -110,6 +117,9 @@ final class DownloadManager {
                 succeed(videoId)
                 return
             }
+            // In front: the fast way first (pieces in parallel, resumable); the background transfer only if it fails.
+            if HeavyWorkGate.shared.isForeground, await downloadInPieces(videoId, fetcher: fetcher) { return }
+            guard !Task.isCancelled else { return }
             guard let stream = await service.resolve(videoId: videoId, validate: true), let url = URL(string: stream.url),
                   CloudStreamSecurity.isSafeRemoteStreamURL(stream.url, allowedHostSuffixes: await service.allowedHosts()),
                   let session else {
@@ -124,7 +134,34 @@ final class DownloadManager {
             request.setValue("bytes=0-", forHTTPHeaderField: "Range")
             let task = session.downloadTask(with: request)
             task.taskDescription = videoId
+            transferStarts[videoId] = .now
             task.resume()
+        }
+    }
+
+    /// The whole file through the streaming cache, 1 MiB pieces four at a time, then copied to Downloads. True when the
+    /// download is settled (saved, or cancelled); false when the background transfer should try instead.
+    private func downloadInPieces(_ videoId: String, fetcher: StreamFetcher) async -> Bool {
+        let started = ContinuousClock.now
+        let cachedBefore = await fetcher.cache.meta(videoId)?.ranges.coveredBytes ?? 0
+        do {
+            try await BackgroundGrace.run("Song download") {
+                try await fetcher.fillCache(videoId: videoId) { [weak self] written, total in
+                    await self?.progress(videoId, written: written, expected: total)
+                }
+            }
+            if Task.isCancelled { return true }
+            let meta = await fetcher.cache.meta(videoId)
+            let destination = DownloadFiles.fileURL(videoId: videoId, contentType: meta?.contentType)
+            guard await fetcher.cache.copyComplete(videoId, to: destination) else { return false }
+            FetchMetrics.shared.recordDownload(bytes: max((meta?.contentLength ?? 0) - cachedBefore, 0),
+                                               ms: Int64(PlaybackStartTimings.ms(from: started, to: .now)))
+            succeed(videoId)
+            return true
+        } catch is CancellationError {
+            return true
+        } catch {
+            return Task.isCancelled
         }
     }
 
@@ -239,7 +276,13 @@ final class DownloadManager {
     }
 
     fileprivate func finished(_ videoId: String, failure: String?, retryInForeground: Bool) {
+        let transferStarted = transferStarts.removeValue(forKey: videoId)
         if failure == nil {
+            if let transferStarted, let file = DownloadFiles.existingFile(videoId: videoId),
+               let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber {
+                FetchMetrics.shared.recordDownload(bytes: size.int64Value,
+                                                   ms: Int64(PlaybackStartTimings.ms(from: transferStarted, to: .now)))
+            }
             succeed(videoId)
             return
         }

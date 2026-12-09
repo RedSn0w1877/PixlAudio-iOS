@@ -51,6 +51,11 @@ actor YouTubeAccount: YouTubeSessionProviding, GoogleTokenStore {
         await visitorProvider.visitorData()
     }
 
+    /// Fetches the anonymous visitorData ahead of the first song (`YouTubeServices.start`).
+    func warmUpVisitorData() async {
+        await visitorProvider.warmUp()
+    }
+
     func webClientPoToken(videoId: String) async -> PoTokenResult? {
         guard let poTokens else { return nil }
         return await poTokens.webClientPoToken(videoId: videoId)
