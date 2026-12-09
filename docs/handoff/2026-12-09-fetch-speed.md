@@ -23,7 +23,30 @@ warm-up only fills the same per-process cache earlier). No SwiftData change, no 
 
 ## Before and after
 
-MEASUREMENTS
+`PIXL_LIVE_FETCH=1 swift test --package-path Packages/PixlCore --filter StreamFetchLiveCheck`
+(`StreamFetchLiveCheckTests`): PixlNet's real clients (`VisitorDataProvider`, `InnerTubeClient`, the VISIONOS-first
+`ChainedYouTubeStreamResolver`, `SpotiFLACClient`) against the live services, ten famous songs, anonymous (no cookie,
+no account; only public song titles leave the machine). The app's orchestration (`InnerTubeService` / `StreamFetcher` /
+`DownloadManager` only compile on a Mac) is re-stated step for step for "before" (main) and "after" (this branch),
+alternating which runs first. Windows PC, home connection, Foundation over libcurl: not CFNetwork, not a phone radio.
+ms, median / p90.
+
+| Step | Before (main) | After (this branch) |
+|---|---|---|
+| **Pro tap on a matched song, to the first 128 KiB** | **1697 / 2184** | **351 / 596** (first song 1643: it trips the FLAC breaker) |
+| FLAC lookup, found (9) / miss (1) | 1366 / 2063; miss 1834 | skipped for 30 min after the first refusal |
+| FLAC audio request | 401 SESSION_REQUIRED ×9 | same (source side), asked once |
+| visitorData, first tap of a process | 189–236 on the tap | fetched 1 s after launch, off the tap |
+| YouTube resolve (VISIONOS) | 95–97 / 103–111 (first, cold: 91–115) | unchanged |
+| googlevideo first 128 KiB | 122–174 / 135–207 | unchanged |
+| **Whole-song download, 5 songs** | one `bytes=0-` GET (background task): 5.2–6.2 MB/s; 2 MiB pieces one after another (old foreground fill): 805–814 ms median, 5.1–5.2 MB/s | **1 MiB × 4: 697–717 ms median, 5.8–6.1 MB/s**, resumable |
+
+Two runs. In run 1 the "before" taps of the last four songs were fast (125–318 ms) only because Monochrome had started
+answering 429 and its host sat in the one-minute cooldown; in run 2 Monochrome was rate-limiting this PC from the start
+(every lookup in cooldown), so run 2's taps (213 vs 220 ms) are both YouTube-only and say nothing about the FLAC path.
+The download figures held across both runs: the pieces beat the old foreground fill by ~15 %, and match the single
+background GET (googlevideo doesn't throttle that one from here); what the pieces add over it is resume and the timing
+in the report.
 
 ## Tests
 
