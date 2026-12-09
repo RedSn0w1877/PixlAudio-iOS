@@ -198,6 +198,7 @@ final class DualDeckEngine: PlaybackEngine {
             startTiming = nil
         }
         emitPlaying()
+        settleSwapAwaitingStart()
         active.pause()
         fade?.deck.pause()
         suspendCrossfadeWork()
@@ -395,6 +396,7 @@ final class DualDeckEngine: PlaybackEngine {
     /// Pitch-preserving playback rate (0.25…2; the sync editor uses 1 / 0.75 / 0.5).
     func setPlaybackRate(_ newRate: Float) {
         rate = min(max(newRate, 0.25), 2)
+        settleSwapAwaitingStart()
         active.setRate(rate)
         fade?.deck.setRate(rate)
         onTimingChanged?()

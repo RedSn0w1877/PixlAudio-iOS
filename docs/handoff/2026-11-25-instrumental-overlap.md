@@ -37,7 +37,21 @@ versions play at full gain at once:
   is left.
 - `testTwoSwitchesAtOnceTakeTurnsAndLeaveOneDeckPlaying`
 
-## Left
+## Follow-up (branch `instrumental-check`)
 
-A `play()` that arrives while a placed swap is waiting for its host-clock start (about 0.5 s) still starts the
-incoming deck right away. It is not on the toggle path.
+`testTheTwoAudiosNeverPlayTogetherAtFullGainAndOnlyOneIsLeft` failed on main after PR #44 (run 48302805559) and on
+polish-1209 (run 48334959606), both times with the same shape: `0.80 + 0.33` and `0.50 + 0.63` (≈ 1.11 > 1.1).
+
+- **The test, not the engine.** The taps render 4096-frame buffers (≈ 93 ms) and the two decks' buffers don't line
+  up. A buffer's gain is the curve's mean over that buffer, so adding the song's buffer to the other audio's buffer
+  that merely overlaps it compares two moments up to 46 ms apart, i.e. up to 0.155 of a 0.3 s linear fade. The
+  failing numbers fit exactly: both buffers sat on their own curves, 39 ms apart, with both curves starting at the
+  same media time (that assertion passed). The test now checks each audio against its own curve over its own buffer
+  (the song too, which it didn't before) and the sum on the curves at every 5 ms of the fade. Deterministic, no
+  tolerance widened.
+- **The open path from "Left" is closed.** A pause or a speed change while a placed swap waited for its host-clock
+  start (about 0.5 s) left both decks: play (or the new rate) then started the other audio at once from the start
+  ahead, on top of the song at full gain, and ahead of it in time. `FadeRun.swapStartMediaTime` marks that window;
+  `settleSwapAwaitingStart()` (called from `pause()` and `setPlaybackRate`) makes the swap there instead, at the song's
+  position, other audio at full gain, song deck emptied. Tests: `testAPauseBeforeTheSwapStartsMakesTheSwapInPlace`,
+  `testASpeedChangeBeforeTheSwapStartsMakesTheSwapInPlace`.

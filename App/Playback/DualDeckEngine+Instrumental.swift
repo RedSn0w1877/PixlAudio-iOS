@@ -311,13 +311,35 @@ extension DualDeckEngine {
         let hostNow = CMClockGetTime(CMClockGetHostTimeClock())
         deck.start(rate: rate, at: target, atHostTime: CMTimeAdd(hostNow, CMTime(seconds: remaining,
                                                                                 preferredTimescale: 1_000_000_000)))
-        fade = FadeRun(deck: active, item: outgoing, endMediaTime: outgoingStart + fadeSeconds)
+        fade = FadeRun(deck: active, item: outgoing, endMediaTime: outgoingStart + fadeSeconds,
+                       swapStartMediaTime: target)
         active = deck
         activeItem = incoming
         startFadeMonitor()
         onTimingChanged?()
         scheduleNext()
         return .switched
+    }
+
+    /// A switch whose swap is still waiting for its host-clock start (the outgoing item has not reached it yet).
+    var swapAwaitingStart: Bool {
+        guard let running = fade, let start = running.swapStartMediaTime else { return false }
+        return running.item.positionSeconds < start
+    }
+
+    /// Pause or a speed change while a placed swap waits for its host-clock start: the scheduled start is gone (pause)
+    /// or would fire now (a new rate on a deck whose rate is already set), and a resume would start the other audio
+    /// at once, ahead of the song and on top of it at full gain. Instead the swap is made here, at the song's
+    /// position, with the other audio at full gain and the song's deck emptied: one version only, in place.
+    func settleSwapAwaitingStart() {
+        guard swapAwaitingStart, let running = fade else { return }
+        let position = running.item.positionSeconds
+        active.pause()
+        finishFadeNow()
+        active.restoreStallWaiting()
+        active.seek(to: position)
+        if playWhenReady { active.play(rate: rate) }
+        onTimingChanged?()
     }
 
     /// Waits (≤ 5 s) until `item` is ready on `deck` with its seek applied, while `outgoing` is still current.

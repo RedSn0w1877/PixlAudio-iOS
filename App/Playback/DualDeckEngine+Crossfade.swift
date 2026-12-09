@@ -24,6 +24,9 @@ struct FadeRun {
     let item: DeckItem
     /// Media time of the outgoing item at which its curve ends.
     let endMediaTime: Double
+    /// An audio switch (`DualDeckEngine+Instrumental`): the outgoing item's media time at which the incoming deck's
+    /// host-clock start is scheduled. Until the outgoing item gets there, the incoming deck has not started.
+    var swapStartMediaTime: Double? = nil
 }
 
 /// The countdown's final check, as it happened: the countdown wakes on the main actor, so on a busy device it can wake
