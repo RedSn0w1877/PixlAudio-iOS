@@ -6,7 +6,8 @@ import SwiftUI
 ///   on sits in a tonal capsule — `primaryFixed` (shuffle), `secondaryFixed` (repeat), `tertiaryFixed` (like), the
 ///   colours of the toggle row it replaces (`PlayerToggleRow`, which the lyrics More sheet keeps) — and its symbol takes
 ///   the matching "on" colour; repeat-one shows `repeat.1`.
-/// - the small circle: Lyrics, opening the lyrics screen as the old lyrics circle did.
+/// - the small circle: Queue, opening the queue sheet (owner 2026-12-09, as on Android: the queue and lyrics buttons
+///   swapped places; Lyrics is the big circle of the title row now). The slot keeps its size, shape and colours.
 ///
 /// Both shapes are clear glass (the player sits over media) tinted with the player's chrome breath, in one
 /// `GlassEffectContainer` whose spacing is below their 10 pt gap. The tonal capsules are fills on the big capsule's
@@ -18,7 +19,7 @@ struct PlayerActionPills: View {
     let onShuffle: () -> Void
     let onRepeat: () -> Void
     let onFavorite: () -> Void
-    let onLyrics: () -> Void
+    let onQueue: () -> Void
 
     @Environment(\.playerTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -46,8 +47,9 @@ struct PlayerActionPills: View {
                 .frame(height: p.height)
                 .playerGlass(in: Capsule(), tint: chrome)
 
-                Button(action: onLyrics) {
-                    Image(systemName: "quote.bubble")
+                // Android rounded_queue_music_24.
+                Button(action: onQueue) {
+                    Image(systemName: "music.note.list")
                         .font(.system(size: p.iconSize, weight: .semibold))
                         .foregroundStyle(theme.primary)
                         .frame(width: p.height, height: p.height)
@@ -55,8 +57,8 @@ struct PlayerActionPills: View {
                 }
                 .buttonStyle(.plain)
                 .playerGlass(in: Circle(), tint: chrome)
-                .accessibilityLabel("Lyrics")
-                .accessibilityIdentifier("player.lyrics")
+                .accessibilityLabel("Open Queue")
+                .accessibilityIdentifier("player.queue")
             }
         }
         .frame(height: p.height)
