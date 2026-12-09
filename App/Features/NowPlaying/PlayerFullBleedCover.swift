@@ -57,11 +57,7 @@ struct PlayerFullBleedCover: View {
             AnimatedCoverLayer(songId: song.id, active: videoActive,
                                extended: .init(size: size, coverBlur: coverBlur,
                                                onOpaqueChange: { [id = song.id] opaque in
-                                                   if opaque {
-                                                       opaqueVideoSongId = id
-                                                   } else if opaqueVideoSongId == id {
-                                                       opaqueVideoSongId = nil
-                                                   }
+                                                   opaqueVideoSongId = opaque ? id : nil
                                                }))
                 .frame(width: size.width, height: size.height, alignment: .top)
         }

@@ -416,7 +416,7 @@ final class CoverVideoUIView: UIView {
         let wasVisible = alpha > 0
         alpha = 0
         // Reached from `updateUIView`: the caller's state changes on the next turn, not during the view update.
-        if wasVisible, let onVisibleChange { DispatchQueue.main.async { onVisibleChange(false) } }
+        if wasVisible { Task { @MainActor [weak self] in self?.onVisibleChange?(false) } }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
