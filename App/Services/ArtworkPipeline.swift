@@ -139,8 +139,9 @@ actor ArtworkPipeline {
     /// The pixel size a view `points` wide decodes at: its bucket, or its exact size when the bucket would be more
     /// than 1.6× larger (tiny icons) or it is larger than every bucket.
     /// Never more than `ArtworkSizing.maxSafePixels` (2048 px, 16 MB decoded; owner 2026-12-09, Android
-    /// `ArtworkSizing.playerRequestPx`): the full player's cover is scaled to the player's height, so it asks for the
-    /// screen's longest side, up to 2048 px, and at most the quality setting's cap when one is picked.
+    /// `ArtworkSizing.playerRequestPx`), and at most the quality setting's cap when one is picked. The full player's
+    /// cover is a full-width square since the extended cover (2026-12-09), so it asks for the screen's width (its
+    /// shortest side): the 1320 px bucket, shared with the album header.
     nonisolated static func displayPixelSize(forPoints points: CGFloat) -> Int {
         let size = bucket(forPixels: pixelSize(forPoints: points))
         return ArtworkSizing.playerRequestPixels(qualityMaxPixels: maxPixelSize, screenLongestPixels: size)

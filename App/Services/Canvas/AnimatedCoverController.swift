@@ -375,8 +375,9 @@ final class AnimatedCoverController {
                                      batterySaver: ProcessInfo.processInfo.isLowPowerModeEnabled)
     }
 
-    /// The shorter side, in pixels, the video is drawn at when it fills the portrait player (aspect fill on the whole
-    /// screen); the rendition must be at least this sharp, or the sharpest (Android `targetShortSidePx(shape)`).
+    /// The shorter side, in pixels, the video is drawn at in the portrait player (full width at its natural aspect, so
+    /// the screen's width since 2026-12-09); the rendition must be at least this sharp, or the sharpest (Android
+    /// `targetShortSidePx(shape)`).
     private static func targetShortSidePx(_ shape: CanvasShape) -> Int {
         let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
         guard let screen else { return 1800 }

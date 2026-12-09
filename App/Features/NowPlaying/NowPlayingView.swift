@@ -5,11 +5,12 @@ import SwiftUI
 
 /// The full player (Android `FullPlayerContent`, portrait), drawn inside the player sheet's card
 /// (`PlayerSheetHost`) over the album's `primaryContainer`. New UI (owner decisions, 2026-11-16; mockup `iOSPlayer`):
-/// - the cover (player-fullbleed, 2026-12-04; owner: "remove the blur ... just seamlessly continue the song cover instead
-///   of faking it with blurred colors"): in portrait it fills the whole player edge to edge, the top bar included,
-///   aspect fill and centre-cropped (`PlayerFullBleedCover`), and plays the song's animated cover when there is one
-///   (`AnimatedCoverController`). No card, no blurred copy, no colour band, no ambient background: only two neutral dark
-///   scrims for legibility (`PlayerFullBleedScrim`), one under the top bar and one rising behind the song block, whose
+/// - the cover (player-extend, 2026-12-09; owner: "it continues at the bottom and it looks like it's extending the image
+///   sorta but blurred, and make the album smaller"): in portrait a full-width square at the top, under the status bar
+///   and the top bar, and below it the same picture carrying on blurred down to the bottom edge
+///   (`PlayerFullBleedCover`, `PlayerCoverContinuation`); the song's animated cover plays full width at its natural
+///   aspect at the top (`AnimatedCoverController`). No card, no colour band, no tint, no ambient background: only two
+///   mild neutral scrims for legibility (`PlayerFullBleedScrim`), one under the top bar and one rising behind the song block, whose
 ///   text (title, artist, seek bar, times) takes the album's light tone (tone 90) in both themes. Swipe to skip, tap for
 ///   the album, double-tap to like and the long-press quick actions live on the picture between the top bar and the
 ///   title (`PlayerFullBleedGestureArea`). Landscape is unchanged: the rounded card (`PlayerCoverCard`) in the free
@@ -64,9 +65,9 @@ struct NowPlayingView: View {
         // themes (dark: onPrimaryContainer, light: primaryContainer, the same tone 90 of the album palette). Controls keep
         // their album colours. Landscape keeps the plain background and its usual colour.
         let onBase = landscape || theme.isDark ? theme.onPrimaryContainer : theme.primaryContainer
-        // Android `FullPlayerHeroPortraitContent` (player-fullbleed, 2026-12-04): the song block (title, seek bar,
-        // transport, pills) sits at the bottom as before; the picture between the top bar and the title takes the
-        // cover's gestures, the cover itself fills the whole player behind everything.
+        // Android `FullPlayerHeroPortraitContent` (player-fullbleed, 2026-12-04; extended 2026-12-09): the song block
+        // (title, seek bar, transport, pills) sits at the bottom as before; the picture between the top bar and the
+        // title takes the cover's gestures, the cover and its continuation fill the whole player behind everything.
         return VStack(spacing: 0) {
             PlayerTopBar(song: song)
                 .padding(.top, safeArea.top)

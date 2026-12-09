@@ -12,9 +12,10 @@ public enum ArtworkSizing {
     /// Used when the screen size is not known yet.
     public static let fallbackPlayerPixels = 1440
 
-    /// Square size for the full-screen player's cover: the screen's longest side (the cover is centre-cropped into the
-    /// whole player), never more than `maxSafePixels`, and never more than the Album art quality setting's cap when one
-    /// is picked (`qualityMaxPixels` nil or ≤ 0 = Original, no cap of its own). `screenLongestPixels` ≤ 0 = unknown.
+    /// Square size for the full-screen player's cover: the side it is drawn at (since 2026-12-09 the screen's shortest
+    /// side: a full-width square in portrait; the name is from when the cover filled the whole player), never more than
+    /// `maxSafePixels`, and never more than the Album art quality setting's cap when one is picked (`qualityMaxPixels`
+    /// nil or ≤ 0 = Original, no cap of its own). `screenLongestPixels` ≤ 0 = unknown.
     public static func playerRequestPixels(qualityMaxPixels: Int?, screenLongestPixels: Int) -> Int {
         let screen = screenLongestPixels > 0 ? screenLongestPixels : fallbackPlayerPixels
         let cap = min(screen, maxSafePixels)

@@ -127,11 +127,25 @@ struct CardDoubleTap: ViewModifier {
 /// neither Low Power Mode nor Reduce Motion is on. It is invisible until its first frame is ready, then fades in over
 /// 0.45 s; on any error it disappears and the still stays. When it stops playing it is released after 15 s; leaving the
 /// player releases it at once. Each reason it doesn't play is reported to the controller, so Developer mode can name it
-/// (Low Power Mode / Reduce Motion, no first frame after 8 s, the player's error). The video fills whatever frame it is
-/// given, aspect fill and centred (the card, or the whole portrait player).
+/// (Low Power Mode / Reduce Motion, no first frame after 8 s, the player's error). In the card the video fills it,
+/// aspect fill and centred; in the portrait player (`extended`, 2026-12-09) it plays full width at its natural aspect at
+/// the top (a tall 3:4 video is W × 4W/3, no crop) with its own blurred continuation (`PlayerFullBleed.video` ramps),
+/// and the whole layer, video and continuation, fades in over the still one.
 struct AnimatedCoverLayer: View {
     let songId: String
     let active: Bool
+    /// The portrait player's extended layout; nil = the card (the video fills the frame).
+    var extended: Extended?
+
+    /// The portrait player's layout (Android `CoverVideoSurface` in `PlayerExtendedCover`).
+    struct Extended {
+        /// The whole player.
+        var size: CGSize
+        /// The cover's copies: the continuation until a frame of the video is grabbed and baked.
+        var coverBlur: PlayerCoverBlur?
+        /// The layer turned fully opaque (true) or went (false): the still layer under it can be skipped.
+        var onOpaqueChange: (Bool) -> Void
+    }
 
     @Environment(AppEnvironment.self) private var env
     @Environment(SettingsStore.self) private var settings
@@ -139,6 +153,10 @@ struct AnimatedCoverLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var keepPlayer = false
+    /// Extended layout: the layer's opacity (0 until the first frame, then a 0.45 s fade).
+    @State private var layerAlpha = 0.0
+    /// Extended layout: the copies baked from a frame of the video (for the song in its key).
+    @State private var grabbedBlur: PlayerCoverBlur?
 
     var body: some View {
         let controller = env.animatedCovers
@@ -147,12 +165,13 @@ struct AnimatedCoverLayer: View {
         let shouldPlay = environmentOk && active && scenePhase == .active && current != nil
         // Developer mode: a found cover that this device won't play says why (only on a change).
         let deviceBlock = Self.deviceBlock(found: current != nil, lowPower: lowPower, reduceMotion: reduceMotion)
-        ZStack {
+        ZStack(alignment: .top) {
             if keepPlayer {
-                CoverVideoView(url: current?.playURL, songId: songId, playing: shouldPlay,
-                               onFirstFrame: { controller.onFirstFrame(songId: $0) },
-                               onNoFirstFrame: { controller.onNoFirstFrame(songId: $0, state: $1) },
-                               onError: { controller.onPlaybackError(songId: $0, detail: $1) })
+                if let extended {
+                    extendedLayer(extended, current: current, shouldPlay: shouldPlay)
+                } else {
+                    video(current: current, shouldPlay: shouldPlay, fadesItself: true)
+                }
             }
         }
         .allowsHitTesting(false)
@@ -167,16 +186,85 @@ struct AnimatedCoverLayer: View {
                 if current?.playURL == nil { controller.prepareVideo(songId: songId) }
             } else if !environmentOk {
                 keepPlayer = false
+                setVisible(false)
             } else {
                 try? await Task.sleep(for: .seconds(PlayerCoverLayout.releaseAfter))
                 guard !Task.isCancelled else { return }
                 keepPlayer = false
+                setVisible(false)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
     }
+
+    private func video(current: AnimatedCoverController.Playable?, shouldPlay: Bool, fadesItself: Bool,
+                       onVisibleChange: ((Bool) -> Void)? = nil) -> some View {
+        let controller = env.animatedCovers
+        return CoverVideoView(url: current?.playURL, songId: songId, playing: shouldPlay, fadesItself: fadesItself,
+                              onFirstFrame: { controller.onFirstFrame(songId: $0) },
+                              onNoFirstFrame: { controller.onNoFirstFrame(songId: $0, state: $1) },
+                              onError: { controller.onPlaybackError(songId: $0, detail: $1) },
+                              onVisibleChange: onVisibleChange)
+    }
+
+    /// The video full width at its natural aspect at the top, its continuation over the whole player, the whole layer
+    /// at `layerAlpha`. The continuation's copies: the frame's once baked, the cover's (stretched over the video's area)
+    /// until then; the change cross-fades.
+    private func extendedLayer(_ extended: Extended, current: AnimatedCoverController.Playable?,
+                               shouldPlay: Bool) -> some View {
+        let aspect = current?.shape.aspect ?? 1
+        let areaHeight = CGFloat(PlayerExtendedCover<EmptyView>.areaHeight(width: Double(extended.size.width),
+                                                                            aspect: aspect))
+        let frameKey = Self.frameBlurKey(songId)
+        let frameBlur = grabbedBlur.flatMap { $0.key == frameKey ? $0 : nil } ?? PlayerCoverBlurBaker.shared.peek(frameKey)
+        return ZStack(alignment: .top) {
+            video(current: current, shouldPlay: shouldPlay, fadesItself: false) { visible in
+                setVisible(visible)
+                if visible { grabFrame(url: current?.playURL) }
+            }
+            .frame(width: extended.size.width, height: areaHeight)
+            PlayerCoverContinuation(blur: frameBlur ?? extended.coverBlur, ramps: PlayerFullBleed.video,
+                                    areaHeight: areaHeight, size: extended.size)
+        }
+        .frame(width: extended.size.width, height: extended.size.height, alignment: .top)
+        .opacity(layerAlpha)
+    }
+
+    /// Extended layout: fades the layer in over `PlayerCoverLayout.videoFadeIn` (and reports it opaque once it is), or
+    /// hides it at once.
+    private func setVisible(_ visible: Bool) {
+        guard let extended else { return }
+        if visible {
+            guard layerAlpha < 1 else { return }
+            withAnimation(.easeInOut(duration: PlayerCoverLayout.videoFadeIn)) {
+                layerAlpha = 1
+            } completion: {
+                if layerAlpha >= 1 { extended.onOpaqueChange(true) }
+            }
+        } else {
+            extended.onOpaqueChange(false)
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { layerAlpha = 0 }
+        }
+    }
+
+    /// Once per song: one small frame (`CoverFrameGrabber.at` into the video, past any fade from black), blurred off the
+    /// main thread (Android `grabFrameBlur`). A frame only counts for the song it was taken from: it is cached under that
+    /// song's key, and the layer only shows the copies whose key is the current song's.
+    private func grabFrame(url: URL?) {
+        guard let url else { return }
+        let key = Self.frameBlurKey(songId)
+        guard PlayerCoverBlurBaker.shared.peek(key) == nil else { return }
+        Task {
+            guard let frame = await CoverFrameGrabber.frame(of: url) else { return }
+            if let baked = await PlayerCoverBlurBaker.shared.bake(key: key, frame: frame) { grabbedBlur = baked }
+        }
+    }
+
+    private static func frameBlurKey(_ songId: String) -> String { "canvas-frame:" + songId }
 
     private nonisolated struct PlayKey: Hashable {
         var shouldPlay: Bool
@@ -198,17 +286,21 @@ struct AnimatedCoverLayer: View {
 
 /// An `AVPlayerLayer` view with a muted `AVQueuePlayer` looped by `AVPlayerLooper` (Android: a dedicated `ExoPlayer`
 /// at volume 0, `REPEAT_MODE_ONE`, on a `TextureView`). Never the music engine: no audio, no session changes, no Now
-/// Playing. The video fills its frame, aspect fill and centred (`PlayerFullBleed.aspectFill`: on a portrait phone a
-/// tall 3:4 video loses a little of each side; in the square card it loses its top and bottom eighths).
+/// Playing. The video fills its frame, aspect fill and centred (in the square card a tall 3:4 video loses its top and
+/// bottom eighths; in the portrait player its frame has its own aspect, so nothing is lost).
 private struct CoverVideoView: UIViewRepresentable {
     let url: URL?
     let songId: String
     let playing: Bool
+    /// The view fades itself in (the card); false = it shows at once and the caller fades its layer (the player).
+    let fadesItself: Bool
     let onFirstFrame: (String) -> Void
     /// Asked to play, and no picture after `PlayerCoverLayout.firstFrameWatchdog` (song id, what the player is doing).
     let onNoFirstFrame: (String, String) -> Void
     /// The player failed (song id, its error).
     let onError: (String, String) -> Void
+    /// The picture showed (true) or went (new song, new file, an error).
+    var onVisibleChange: ((Bool) -> Void)?
 
     func makeUIView(context: Context) -> CoverVideoUIView {
         CoverVideoUIView()
@@ -218,6 +310,8 @@ private struct CoverVideoView: UIViewRepresentable {
         view.onFirstFrame = onFirstFrame
         view.onNoFirstFrame = onNoFirstFrame
         view.onError = onError
+        view.onVisibleChange = onVisibleChange
+        view.fadesItself = fadesItself
         view.load(url, songId: songId)
         view.setPlaying(playing)
     }
@@ -234,6 +328,8 @@ final class CoverVideoUIView: UIView {
     var onFirstFrame: ((String) -> Void)?
     var onNoFirstFrame: ((String, String) -> Void)?
     var onError: ((String, String) -> Void)?
+    var onVisibleChange: ((Bool) -> Void)?
+    var fadesItself = true
 
     private let player = AVQueuePlayer()
     private var looper: AVPlayerLooper?
@@ -296,7 +392,21 @@ final class CoverVideoUIView: UIView {
         watchdog?.cancel()
         watchdog = nil
         onFirstFrame?(songId)
-        UIView.animate(withDuration: PlayerCoverLayout.videoFadeIn) { self.alpha = 1 }
+        if fadesItself {
+            UIView.animate(withDuration: PlayerCoverLayout.videoFadeIn) { self.alpha = 1 }
+        } else {
+            alpha = 1
+        }
+        onVisibleChange?(true)
+    }
+
+    /// Back to the still: invisible at once (a new song, a new file, an error).
+    private func hide() {
+        layer.removeAllAnimations()
+        let wasVisible = alpha > 0
+        alpha = 0
+        // Reached from `updateUIView`: the caller's state changes on the next turn, not during the view update.
+        if wasVisible, let onVisibleChange { DispatchQueue.main.async { onVisibleChange(false) } }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -305,12 +415,11 @@ final class CoverVideoUIView: UIView {
     func load(_ url: URL?, songId: String) {
         if songId != self.songId {
             self.songId = songId
-            layer.removeAllAnimations()
-            alpha = 0
+            hide()
         }
         guard url != loadedURL else { return }
         loadedURL = url
-        alpha = 0
+        hide()
         showedFirstFrame = false
         stopLooping()
         guard let url else {
@@ -385,8 +494,7 @@ final class CoverVideoUIView: UIView {
 
     private func fail(_ detail: String) {
         guard loadedURL != nil else { return }
-        layer.removeAllAnimations()
-        alpha = 0
+        hide()
         watchdog?.cancel()
         watchdog = nil
         stopLooping()
@@ -402,6 +510,22 @@ final class CoverVideoUIView: UIView {
         looper?.disableLooping()
         looper = nil
         player.removeAllItems()
+    }
+}
+
+/// One small frame of a cover video for its blurred continuation (Android grabs the `TextureView` 600 ms after the first
+/// frame; the video loops from its start, so the frame at 0.6 s is the same picture). Off the main thread, at most
+/// 256 px; nil for a stream it can't read (the cover's copies then stay).
+nonisolated enum CoverFrameGrabber {
+    static let at = 0.6
+
+    static func frame(of url: URL) async -> CGImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 256, height: 256)
+        generator.requestedTimeToleranceBefore = .positiveInfinity
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+        return try? await generator.image(at: CMTime(seconds: at, preferredTimescale: 600)).image
     }
 }
 
