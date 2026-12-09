@@ -346,3 +346,19 @@ Developer row. Notes: `docs/handoff/2026-12-04-player-fullbleed.md`.
 | ISRC | any of the track's Spotify rows with an ISRC, else the file's tag, else a strict catalog search (`CatalogIsrcSearch`: exact normalised title, main artist among the credits, length within 3 s, closest wins); answers kept per process (512), a hit stored on the Spotify rows where empty | `SongIsrcResolver`, `CatalogIsrcSearch`, `CanvasIsrcFinder`, `SpotifyDao.setIsrcWhereMissing` |
 | Rendition | target = the drawn short side (`PlayerFullBleed.videoShortSidePx`); none that large = the cheapest of the largest (2 % size tolerance) | `HlsVariantPicker.kt` |
 | Developer | status · stopped at <step> · reason · ISRC from library / search · source · shape · rendition · cache hit / looked up now · video on disk. Steps 1 ISRC, 2 token, 3 lookup, 4 network rule, 5 rendition, 6 device setting, 7 video player; failures also in the diagnostics log (`AnimatedCover`, no title or ISRC) | `AnimatedCoverDiagnosticsRow.kt` |
+
+## Extended player cover (2026-12-09, branch `player-extend`; Android PR #84, `handoff/2026-12-09-player-extend.md`)
+
+Owner: "it continues at the bottom and it looks like it's extending the image sorta but blurred, and make the album
+smaller". Supersedes the 2026-12-04 portrait layout, scrim alphas and rendition rows above. Notes:
+`docs/handoff/2026-12-09-player-extend.md`.
+
+| Part | iOS | Android |
+|---|---|---|
+| Sharp cover (portrait) | full width, natural square, at y = 0 under the status bar and the top bar; decoded at the screen's width (the 1320 px bucket) | `PlayerFullBleedCover.kt`, `rememberPlayerCoverSidePx` |
+| Continuation | two copies of the cover blurred once (σ 1.8 % and 7.0 % of the width, from a 128 px copy, `SpriteBlur`), aligned with the square, reflected for 0.30 W below it, then the last row runs down to the bottom edge; ramps soft 0.62 → 0.94, deep 0.92 → 1.14 (smoothstep), baked into the copies' alpha; real colours, no tint | `PlayerCoverContinuation.kt` |
+| Scrims | same shapes; dark 0.30 / 0.40 / 0.58, light 0.26 / 0.36 / 0.52 | `PlayerFullBleed.DARK` / `LIGHT` |
+| Animated cover | full width at its natural aspect at the top (3:4 = W × 4W/3), its own continuation (video ramps 0.84 → 0.98 / 0.96 → 1.14) from one frame per song (0.6 s in, `AVAssetImageGenerator`), the cover's copies until then (320 ms cross-fade); the layer fades in over 0.45 s, the still layer is hidden under it once opaque | `CoverVideoSurface`, `grabFrameBlur` |
+| Performance | bake off the main thread, LRU of 8, next / previous prepared ahead with their covers; a frame draws the cover, three images and the scrims (no mask, no live blur) | `PlayerCoverBlurBaker`, `PrefetchHeroNeighbors` |
+| Rendition | target = the screen width; the 2 % tolerance counts for "sharp enough" too and the cheapest of the smallest sharp sizes wins | `HlsVariantPicker.kt` |
+| Gestures, reduce motion, landscape | unchanged | unchanged |

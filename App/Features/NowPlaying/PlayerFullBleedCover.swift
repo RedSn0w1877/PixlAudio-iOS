@@ -35,8 +35,8 @@ struct PlayerFullBleedCover: View {
 
     @Environment(PlaybackStore.self) private var playback
     @State private var coverBlur: PlayerCoverBlur?
-    /// The video layer is fully opaque over the still one.
-    @State private var videoOpaque = false
+    /// The song whose video layer is fully opaque over the still one (a new song shows its still at once).
+    @State private var opaqueVideoSongId: String?
 
     init(song: Song, size: CGSize, videoActive: Bool, drag: PlayerCoverDrag) {
         self.song = song
@@ -53,10 +53,16 @@ struct PlayerFullBleedCover: View {
                 ArtworkView(song: song, size: area.width, cornerRadius: 0)
             }
             // Under an opaque video nothing of this layer shows: an opacity 0 layer isn't drawn at all.
-            .opacity(videoOpaque ? 0 : 1)
+            .opacity(opaqueVideoSongId == song.id ? 0 : 1)
             AnimatedCoverLayer(songId: song.id, active: videoActive,
                                extended: .init(size: size, coverBlur: coverBlur,
-                                               onOpaqueChange: { videoOpaque = $0 }))
+                                               onOpaqueChange: { [id = song.id] opaque in
+                                                   if opaque {
+                                                       opaqueVideoSongId = id
+                                                   } else if opaqueVideoSongId == id {
+                                                       opaqueVideoSongId = nil
+                                                   }
+                                               }))
                 .frame(width: size.width, height: size.height, alignment: .top)
         }
         .frame(width: size.width, height: size.height, alignment: .top)

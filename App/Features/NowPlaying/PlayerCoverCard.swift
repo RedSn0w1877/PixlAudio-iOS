@@ -143,7 +143,8 @@ struct AnimatedCoverLayer: View {
         var size: CGSize
         /// The cover's copies: the continuation until a frame of the video is grabbed and baked.
         var coverBlur: PlayerCoverBlur?
-        /// The layer turned fully opaque (true) or went (false): the still layer under it can be skipped.
+        /// The layer turned fully opaque (true) or went (false): the still layer under it can be skipped. Called with
+        /// the `songId` the layer was built for.
         var onOpaqueChange: (Bool) -> Void
     }
 
@@ -153,8 +154,10 @@ struct AnimatedCoverLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var keepPlayer = false
-    /// Extended layout: the layer's opacity (0 until the first frame, then a 0.45 s fade).
+    /// Extended layout: the layer's opacity (0 until the first frame, then a 0.45 s fade), for the song that showed it
+    /// (a new song hides the layer in the same frame, before the video view reports it).
     @State private var layerAlpha = 0.0
+    @State private var layerSongId: String?
     /// Extended layout: the copies baked from a frame of the video (for the song in its key).
     @State private var grabbedBlur: PlayerCoverBlur?
 
@@ -229,7 +232,7 @@ struct AnimatedCoverLayer: View {
                                     areaHeight: areaHeight, size: extended.size)
         }
         .frame(width: extended.size.width, height: extended.size.height, alignment: .top)
-        .opacity(layerAlpha)
+        .opacity(layerSongId == songId ? layerAlpha : 0)
     }
 
     /// Extended layout: fades the layer in over `PlayerCoverLayout.videoFadeIn` (and reports it opaque once it is), or
@@ -237,11 +240,18 @@ struct AnimatedCoverLayer: View {
     private func setVisible(_ visible: Bool) {
         guard let extended else { return }
         if visible {
-            guard layerAlpha < 1 else { return }
+            let id = songId
+            guard layerAlpha < 1 || layerSongId != id else { return }
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) {
+                layerSongId = id
+                layerAlpha = 0
+            }
             withAnimation(.easeInOut(duration: PlayerCoverLayout.videoFadeIn)) {
                 layerAlpha = 1
             } completion: {
-                if layerAlpha >= 1 { extended.onOpaqueChange(true) }
+                if layerAlpha >= 1, layerSongId == id { extended.onOpaqueChange(true) }
             }
         } else {
             extended.onOpaqueChange(false)
