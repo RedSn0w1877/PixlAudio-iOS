@@ -3,6 +3,7 @@ import AVFoundation
 import Combine
 import os
 import PixlModel
+import PixlNet
 import SwiftUI
 import UIKit
 
@@ -289,6 +290,12 @@ final class DeviceCapabilitiesModel {
                 + "\($0.librarySongCount) songs"
         }
         lines.append("Unknown format: \(s.unknownFormatSongCount), above output rate: \(s.resampledSongCount)")
+        // Fetch speed (Android `stream_flac_lookup`, `song_download`, `song_download_kb_per_s`): aggregates of this
+        // launch, no track ids.
+        lines.append("")
+        lines.append("[Streaming]")
+        let fetchLines = FetchMetrics.shared.reportLines()
+        lines += fetchLines.isEmpty ? ["No song lookups or downloads timed yet."] : fetchLines
         if !lagMarks.isEmpty {
             lines.append("")
             lines.append("[Lag marks]")

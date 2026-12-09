@@ -207,6 +207,8 @@ final class YouTubePrefetcher {
             var videoId = prepared.first { $0.songId == topUpSong.id }?.videoId
             if videoId == nil { videoId = await Self.prepare(topUpSong, resolver: resolver, service: service) }
             guard let videoId, !Task.isCancelled else { return }
+            // Fetch speed: a URL resolved early with under 2 min left is resolved again now, not at the hand-over.
+            _ = await service.resolve(videoId: videoId, refreshWithinMs: UpNextRefreshPolicy.refreshWithinMs)
             await fetcher.prefetch(videoId: videoId, bytes: StreamPrefetchPolicy.topUpBytes)
         }
     }
@@ -278,7 +280,7 @@ final class YouTubePrefetcher {
         guard let url = await resolver.playableURL(for: song), let videoId = YouTubeSongIdentity.videoId(from: url) else {
             return nil
         }
-        _ = await service.resolve(videoId: videoId)
+        _ = await service.resolve(videoId: videoId, refreshWithinMs: UpNextRefreshPolicy.refreshWithinMs)
         return videoId
     }
 }

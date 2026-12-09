@@ -82,7 +82,7 @@ final class YouTubeServices {
         self.service = service
         let cache = StreamCache()
         self.cache = cache
-        let fetcher = StreamFetcher(service: service, cache: cache, session: YouTubeNetwork.makeSession(timeout: 25))
+        let fetcher = StreamFetcher(service: service, cache: cache, session: YouTubeNetwork.makeSession(timeout: 25, maxConnectionsPerHost: 12))
         self.fetcher = fetcher
         let opus = OpusStreamStore()
         self.opus = opus
@@ -126,11 +126,13 @@ final class YouTubeServices {
         downloads.start()
         Task { await refreshAccountState() }
         // The first play after launch otherwise waits for YouTube's visitor id (one small request, fetched once per
-        // process) before it can ask for the stream. Quietly, a little after launch.
-        if let account, HeavyWorkGate.shared.allowsLaunchWork, !ProcessInfo.processInfo.isLowPowerModeEnabled {
+        // process) before it can ask for the stream (Android's live check: ~1.1 s on that tap). Quietly, a second after
+        // launch (fetch speed 2026-12-09: was 3 s, and skipped in Low Power Mode, where the first tap then paid it); a
+        // failed fetch holds further ones for 30 s (`VisitorDataProvider`).
+        if let account, HeavyWorkGate.shared.allowsLaunchWork {
             Task(priority: .utility) {
-                try? await Task.sleep(for: .seconds(3))
-                _ = await account.anonymousVisitorData()
+                try? await Task.sleep(for: .seconds(1))
+                await account.warmUpVisitorData()
             }
         }
         if let cache { Task.detached(priority: .utility) { await cache.evictIfNeeded(keeping: nil) } }
