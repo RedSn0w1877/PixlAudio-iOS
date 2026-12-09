@@ -439,6 +439,17 @@ final class Deck {
         player.setRate(rate, time: CMTime(seconds: itemSeconds, preferredTimescale: 1_000_000_000), atHostTime: hostTime)
     }
 
+    /// Drops a start scheduled with `start(rate:at:atHostTime:)` that has not fired yet, and leaves the deck paused
+    /// with the default stall handling. The pending start is superseded by a rate change of the same kind (rate 0,
+    /// now): on CI a plain pause followed by a new rate still ended up at the scheduled start's rate.
+    func cancelScheduledStart() {
+        if !player.automaticallyWaitsToMinimizeStalling {
+            player.setRate(0, time: .invalid, atHostTime: .invalid)
+        }
+        player.pause()
+        restoreStallWaiting()
+    }
+
     /// Back to the default stall handling (for streamed items) once no scheduled start is pending.
     func restoreStallWaiting() {
         if !player.automaticallyWaitsToMinimizeStalling { player.automaticallyWaitsToMinimizeStalling = true }

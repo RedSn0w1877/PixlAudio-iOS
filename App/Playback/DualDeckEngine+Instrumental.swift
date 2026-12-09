@@ -334,9 +334,8 @@ extension DualDeckEngine {
     func settleSwapAwaitingStart() {
         guard swapAwaitingStart, let running = fade else { return }
         let position = running.item.positionSeconds
-        active.pause()
+        active.cancelScheduledStart()
         finishFadeNow()
-        active.restoreStallWaiting()
         active.seek(to: position)
         if playWhenReady { active.play(rate: rate) }
         onTimingChanged?()

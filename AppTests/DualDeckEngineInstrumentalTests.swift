@@ -320,6 +320,10 @@ final class DualDeckEngineInstrumentalTests: XCTestCase {
         XCTAssertTrue(engine.active.currentItem === second)
         XCTAssertNil(second.tap.ramp.read(), "the other audio at full gain")
         XCTAssertEqual(second.positionSeconds, pausedAt, accuracy: 0.1, "where the song was")
+        // Past the host time the swap was scheduled for (about 1.5 s ahead): the scheduled start never fires.
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(engine.active.player.rate, 0, "still paused after the scheduled start's time")
+        XCTAssertEqual(second.positionSeconds, pausedAt, accuracy: 0.1, "nothing played while paused")
 
         engine.play()
         let playing = await waitUntil(timeout: 3) { second.positionSeconds > pausedAt + 0.2 }
@@ -354,6 +358,9 @@ final class DualDeckEngineInstrumentalTests: XCTestCase {
         let playing = await waitUntil(timeout: 3) { second.positionSeconds > songAt + 0.2 }
         XCTAssertTrue(playing)
         XCTAssertEqual(engine.active.player.rate, 0.75, accuracy: 0.001)
+        // Past the host time the swap was scheduled for: its old rate never takes over.
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(engine.active.player.rate, 0.75, accuracy: 0.001, "the new speed after the scheduled start's time")
         XCTAssertEqual(engine.idle.player.rate, 0)
     }
 
