@@ -266,7 +266,11 @@ struct HomeView: View {
     private func mixTiles(plan: HomePlanUi, content: HomeContent) -> [HomeMixTile] {
         let cards = planMixCards(plan)
         if plan.owned || !cards.isEmpty {
-            return cards.map { HomeMixTile(key: $0.mixId, title: $0.title, subtitle: $0.subtitle) }
+            // The cards' album covers (MixCoverPick, owner 2026-12-09): the plan keeps its own (a plan saved before keeps
+            // three or fewer and shows one cover until it is rebuilt).
+            return cards.map {
+                HomeMixTile(key: $0.mixId, title: $0.title, subtitle: $0.subtitle, covers: MixCoverPick.pickUris($0.covers))
+            }
         }
         guard !content.dailyMix.isEmpty else { return [] }
         var seen = Set<String>()
@@ -275,7 +279,8 @@ struct HomeView: View {
             let name = song.displayArtist
             if !name.isEmpty, seen.insert(name).inserted { artists.append(name) }
         }
-        return [HomeMixTile(key: "daily", title: BrainStrings.mixDaily, subtitle: artists.joined(separator: ", "))]
+        return [HomeMixTile(key: "daily", title: BrainStrings.mixDaily, subtitle: artists.joined(separator: ", "),
+                            covers: MixCoverPick.pick(songs: content.dailyMix))]
     }
 
     private func openMixTile(_ tile: HomeMixTile, plan: HomePlanUi) {

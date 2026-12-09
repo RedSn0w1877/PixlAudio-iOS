@@ -7,7 +7,10 @@ import SwiftUI
 //
 //   cover    400 pt edge to edge behind the top: the mix's container colour with a 320 pt Flower (accent) at right −90 / top −110, a 150 pt
 //            Cookie9 (onContainer) at 30 / 60 and a 220 pt circle (primaryContainer; the accent on Your Mix) at −90 / 200; a scrim
-//            surface 40 % → 0 (18 %) → 0 (46 %) → 62 % (70 %) → 100 %. No blur.
+//            surface 40 % → 0 (18 %) → 0 (46 %) → 62 % (70 %) → 100 %. No blur. With album art (owner 2026-12-09, Android PR #83):
+//            the mix's covers fill the 400 pt instead of the shapes (`MixCoverArt`: 2 × 2 with 2 pt gaps in the container colour,
+//            or one cover), washed with the container colour at 22 %, and the Flower stays as a 40 pt badge in the accent at
+//            right 16 pt / safe area + 84 pt (under the buttons); the scrim is unchanged.
 //   buttons  safe area + 20 pt, 16 pt gutter: Back left, Save (+) and More right, 48 pt neutral glass circles, 8 pt apart.
 //   block    214 pt under the safe area, 14 pt gaps: tag pill 26 pt (13 pt corners, onContainer / container, 12/16 bold 0.3), title
 //            52/56 heavy −1.2 (first word expanded, the rest compressed in onContainer), meta 14/20 onSurfaceVariant, "Why these?" card
@@ -73,9 +76,11 @@ nonisolated enum MixPageText {
     }
 }
 
-/// The cover drawn behind the top 400 pt.
+/// The cover drawn behind the top 400 pt. `covers` empty = the shape art.
 private struct MixCover: View {
     let tone: MixPageTone
+    let covers: [String]
+    let safeTop: CGFloat
     @Environment(\.appTheme) private var theme
 
     var body: some View {
@@ -83,16 +88,26 @@ private struct MixCover: View {
         let surface = theme.surface
         ZStack(alignment: .topLeading) {
             c.container
-            ExpressiveBadgeShape(.flower).fill(c.accent)
-                .frame(width: 320, height: 320)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .offset(x: 90, y: -110)
-            ExpressiveBadgeShape(.cookie9).fill(c.onContainer)
-                .frame(width: 150, height: 150)
-                .offset(x: 30, y: 60)
-            Circle().fill(tone == .primary ? c.accent : theme.primaryContainer)
-                .frame(width: 220, height: 220)
-                .offset(x: -90, y: 200)
+            if covers.isEmpty {
+                ExpressiveBadgeShape(.flower).fill(c.accent)
+                    .frame(width: 320, height: 320)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .offset(x: 90, y: -110)
+                ExpressiveBadgeShape(.cookie9).fill(c.onContainer)
+                    .frame(width: 150, height: 150)
+                    .offset(x: 30, y: 60)
+                Circle().fill(tone == .primary ? c.accent : theme.primaryContainer)
+                    .frame(width: 220, height: 220)
+                    .offset(x: -90, y: 200)
+            } else {
+                MixCoverArt(covers: covers, placeholderColor: c.container)
+                c.container.opacity(0.22)
+                ExpressiveBadgeShape(.flower).fill(c.accent)
+                    .frame(width: 40, height: 40)
+                    .padding(.top, safeTop + 84)
+                    .padding(.trailing, 16)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             LinearGradient(stops: [.init(color: surface.opacity(0.4), location: 0),
                                    .init(color: surface.opacity(0), location: 0.18),
                                    .init(color: surface.opacity(0), location: 0.46),
@@ -121,6 +136,8 @@ struct MixPageHero: View {
     var onRemix: (() -> Void)?
     var remixBusy = false
     var screenID = "mix"
+    /// The mix's album covers (`MixCoverPick`); empty = the shape art.
+    var covers: [String] = []
 
     @Environment(\.appTheme) private var theme
 
@@ -128,7 +145,7 @@ struct MixPageHero: View {
         let c = MixColors(tone, theme)
         let parts = MixPageText.split(title)
         ZStack(alignment: .topLeading) {
-            MixCover(tone: tone)
+            MixCover(tone: tone, covers: covers, safeTop: safeTop)
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: tag)

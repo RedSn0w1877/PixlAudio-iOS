@@ -17,7 +17,10 @@ import SwiftUI
 //              (tertiary) at right 92 / top 84; tag pill, title 38/40 expanded −1 and line 14/20 at 16 / bottom 16; 64 pt play fill.
 //   endless    72 pt pill, tertiaryContainer glass, 10/14 pt padding, 14 pt gap; 52 pt circle with the infinity; title + line; chevron.
 //   sections   title 22/26 semibold −0.3 (was 30/32 heavy −0.6; expanded + compressed accent in primary); "See all" 14/20 medium primary; 12 pt to the content.
-//   mixes      148 pt squares, 28 pt corners, 10 pt apart; the expressive shape top right; title 20/24 heavy, line 12/16.
+//   mixes      148 pt squares, 28 pt corners, 10 pt apart; the expressive shape top right; title 20/24 heavy, line 12/16. With album
+//              art (owner 2026-12-09, Android PR #83): the covers fill the card (`MixCoverArt`: 2 × 2, 2 pt gaps, or one), a
+//              container scrim 0 % to 32 %, 78 % at 62 %, 95 % at the bottom, and the shape shrinks to a 26 pt badge in the accent
+//              at top right, 10 pt in.
 //   rewind     2 columns, 8 pt gaps; 64 pt tiles, 16 pt corners, surfaceContainer glass; 64 pt art 16/4/4/16; title 14/18 medium.
 //   fresh      124 pt items 12 pt apart: art clipped to Sunny / Clover4 / Flower, 8 pt, title 14/20 medium, artist 13/18.
 //   taizo      28 pt corners, secondaryContainer glass, 16/14 pt padding, 40 pt Sunny, 14 pt; title 16/24 medium, example 14/20.
@@ -485,11 +488,12 @@ struct HomeEndlessEntry: View {
 
 // MARK: - Mix & match
 
-/// One mix card's words (a plan card or the legacy Daily Mix).
+/// One mix card's words (a plan card or the legacy Daily Mix) and its album covers (`MixCoverPick`; empty = the shape art).
 struct HomeMixTile: Identifiable, Equatable {
     let key: String
     let title: String
     let subtitle: String
+    var covers: [String] = []
     var id: String { key }
 }
 
@@ -514,13 +518,30 @@ struct HomeMixSquareCard: View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         Button(action: onTap) {
             ZStack(alignment: .bottomLeading) {
-                ZStack(alignment: .topTrailing) {
-                    Color.clear
+                if tile.covers.isEmpty {
+                    ZStack(alignment: .topTrailing) {
+                        Color.clear
+                        ExpressiveBadgeShape(kind).fill(deco)
+                            .frame(width: decoSize, height: decoSize)
+                            .offset(x: decoX, y: decoY)
+                    }
+                    .accessibilityHidden(true)
+                } else {
+                    // The mix's real covers, a scrim of its container colour under the words, and its shape as a 26 pt badge
+                    // in its accent, so the colour and the shape still say which mix it is.
+                    MixCoverArt(covers: tile.covers, placeholderColor: container)
+                    LinearGradient(stops: [.init(color: container.opacity(0), location: 0),
+                                           .init(color: container.opacity(0), location: 0.32),
+                                           .init(color: container.opacity(0.78), location: 0.62),
+                                           .init(color: container.opacity(0.95), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .accessibilityHidden(true)
                     ExpressiveBadgeShape(kind).fill(deco)
-                        .frame(width: decoSize, height: decoSize)
-                        .offset(x: decoX, y: decoY)
+                        .frame(width: 26, height: 26)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .accessibilityHidden(true)
                 }
-                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: tile.title)
                         .font(HomeFaces.standardHeavy(20).font())

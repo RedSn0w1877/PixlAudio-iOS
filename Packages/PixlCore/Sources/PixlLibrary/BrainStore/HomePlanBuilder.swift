@@ -96,11 +96,8 @@ public actor HomePlanBuilder {
     }
 
     private func cardOf(_ view: MixView) -> PlanMix {
-        var covers: [String] = []
-        for song in view.songs {
-            if let art = song.albumArtUriString, !art.isEmpty, !covers.contains(art) { covers.append(art) }
-            if covers.count >= 3 { break }
-        }
+        // Four covers distinct by album and image: the card's 2 × 2 collage (MixCoverPick, owner 2026-12-09; was 3).
+        let covers = MixCoverPick.pick(songs: view.songs)
         return PlanMix(mixId: view.spec.surfaceId, kind: view.spec.kind, number: view.number, subtitle: view.subtitle,
                        count: view.songs.count, covers: covers, builtAtMs: view.builtAtMs)
     }
