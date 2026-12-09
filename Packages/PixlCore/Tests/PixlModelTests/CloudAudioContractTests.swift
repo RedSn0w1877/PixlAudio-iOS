@@ -187,7 +187,7 @@ struct CloudAudioSettingsTests {
         let stored = CloudAudioStoredSettings(profile: "hall", route: "always", cloud: false, prepareAhead: false,
                                               storageMB: 1, monthlyCapUSD: 500, dailyAhead: 0)
         let settings = CloudAudioSettings(stored: stored, builtInCloudKeys: true)
-        #expect(settings.profile == .profile(.hall))
+        #expect(settings.profile == .profile(.surround))   // a retired profile reads as Surround (owner 2026-12-09)
         // A stored `always` is honoured whether or not Developer mode is on.
         #expect(settings.route == .always)
         #expect(!settings.cloud)
