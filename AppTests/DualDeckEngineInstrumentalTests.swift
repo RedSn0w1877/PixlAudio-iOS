@@ -250,7 +250,8 @@ final class DualDeckEngineInstrumentalTests: XCTestCase {
         func gains(_ item: DeckItem) -> [(start: Double, end: Double, gain: Double)] {
             (item.tap.log?.snapshot() ?? []).compactMap { entry in
                 guard entry.rmsIn > 0.05, entry.frames > 0 else { return nil }
-                return (entry.mediaTime, entry.mediaTime + Double(entry.frames) / rate, Double(entry.rmsOut / entry.rmsIn))
+                return (start: entry.mediaTime, end: entry.mediaTime + Double(entry.frames) / rate,
+                        gain: Double(entry.rmsOut / entry.rmsIn))
             }
         }
         let songGains = gains(first)
