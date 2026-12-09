@@ -296,7 +296,7 @@ struct SpotifyArtistBubble: View {
     var body: some View {
         Button(action: onTap) {
             VStack(spacing: 6) {
-                SpotifyArtistImage(url: artist.images?.first?.url, size: 80)
+                SpotifyArtistImage(url: artist.images?.largestImageURL, size: 80)
                 Text(artist.name ?? "")
                     .pixlFont(.bodySmall)
                     .foregroundStyle(theme.onSurface)
@@ -318,7 +318,7 @@ struct SpotifyArtistHeader: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            SpotifyArtistImage(url: artist.images?.first?.url, size: 72)
+            SpotifyArtistImage(url: artist.images?.largestImageURL, size: 72)
             VStack(alignment: .leading, spacing: 0) {
                 Text(artist.name ?? "")
                     .pixlFont(.titleLarge, weight: .bold)
@@ -341,7 +341,7 @@ struct SpotifyAlbumHeader: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            ArtworkView(source: ArtworkSource(uriString: album.images?.first?.url), size: 72, cornerRadius: 12)
+            ArtworkView(source: ArtworkSource(uriString: album.images?.largestImageURL), size: 72, cornerRadius: 12)
             VStack(alignment: .leading, spacing: 0) {
                 Text(album.name ?? "")
                     .pixlFont(.titleLarge, weight: .bold)
@@ -365,7 +365,7 @@ struct SpotifyAlbumRow: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 12) {
-                ArtworkView(source: ArtworkSource(uriString: album.images?.first?.url), size: 48, cornerRadius: 10)
+                ArtworkView(source: ArtworkSource(uriString: album.images?.largestImageURL), size: 48, cornerRadius: 10)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(album.name ?? "")
                         .pixlFont(.bodyLarge)
@@ -402,7 +402,7 @@ struct SpotifyTrackRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ArtworkView(source: ArtworkSource(uriString: track.album?.images?.first?.url), size: 48, cornerRadius: 10)
+            ArtworkView(source: ArtworkSource(uriString: track.album?.images?.largestImageURL), size: 48, cornerRadius: 10)
             VStack(alignment: .leading, spacing: 0) {
                 Text(track.name ?? "")
                     .pixlFont(.bodyLarge)

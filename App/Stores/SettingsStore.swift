@@ -346,7 +346,10 @@ final class AppearanceSettings {
     var fullPlayerShowFileInfo: Bool {
         didSet { defaults.set(fullPlayerShowFileInfo, forKey: PreferenceKeys.fullPlayerShowFileInfo) }
     }
-    /// Android `AlbumArtQuality.name` (`MEDIUM` default).
+    /// Android `AlbumArtQuality.name`. Default `ORIGINAL` since 2026-12-09 (owner: the crispest cover; it was `MEDIUM`): a
+    /// stored choice is kept. Original is still capped by the view (the full player asks for at most the screen's longest
+    /// side, 2048 px at most), so it costs no more memory than the screen can show.
+    static let defaultAlbumArtQuality = "ORIGINAL"
     var albumArtQuality: String {
         didSet {
             defaults.set(albumArtQuality, forKey: PreferenceKeys.albumArtQuality)
@@ -365,7 +368,7 @@ final class AppearanceSettings {
         collageAutoRotate = defaults.bool(PreferenceKeys.collageAutoRotate, default: false)
         libraryNavigationMode = defaults.string(PreferenceKeys.libraryNavigationMode, default: "tab_row")
         fullPlayerShowFileInfo = defaults.bool(PreferenceKeys.fullPlayerShowFileInfo, default: true)
-        let quality = defaults.string(PreferenceKeys.albumArtQuality, default: "MEDIUM")
+        let quality = defaults.string(PreferenceKeys.albumArtQuality, default: Self.defaultAlbumArtQuality)
         albumArtQuality = quality
         ArtworkPipeline.applyAlbumArtQuality(quality)
         appThemeMode = AppThemeMode(rawValue: defaults.string(PreferenceKeys.appThemeMode, default: "")) ?? .followSystem

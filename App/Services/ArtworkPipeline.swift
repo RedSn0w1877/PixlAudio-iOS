@@ -138,10 +138,12 @@ actor ArtworkPipeline {
 
     /// The pixel size a view `points` wide decodes at: its bucket, or its exact size when the bucket would be more
     /// than 1.6× larger (tiny icons) or it is larger than every bucket.
+    /// Never more than `ArtworkSizing.maxSafePixels` (2048 px, 16 MB decoded; owner 2026-12-09, Android
+    /// `ArtworkSizing.playerRequestPx`): the full player's cover is scaled to the player's height, so it asks for the
+    /// screen's longest side, up to 2048 px, and at most the quality setting's cap when one is picked.
     nonisolated static func displayPixelSize(forPoints points: CGFloat) -> Int {
         let size = bucket(forPixels: pixelSize(forPoints: points))
-        if let cap = maxPixelSize, size > cap { return cap }
-        return size
+        return ArtworkSizing.playerRequestPixels(qualityMaxPixels: maxPixelSize, screenLongestPixels: size)
     }
 
     /// Developer › Experimental › Album art quality (Android `AlbumArtQuality.maxSize`: 256 / 512 / 800 px, or the
@@ -290,6 +292,22 @@ actor ArtworkPipeline {
 
     // MARK: - Loading (off the actor)
 
+    /// Remote covers whose larger variant failed once (a 404, offline): loaded as given for the rest of the launch.
+    private nonisolated static let upgradeFailed = UpgradeFailures()
+
+    nonisolated final class UpgradeFailures: Sendable {
+        private let urls = Mutex(Set<String>())
+        func contains(_ url: String) -> Bool { urls.withLock { $0.contains(url) } }
+        func insert(_ url: String) { urls.withLock { _ = $0.insert(url) } }
+    }
+
+    /// The bytes at `url`, or nil (a network error or a status outside 2xx).
+    private nonisolated static func download(_ url: URL) async -> Data? {
+        guard let result = try? await URLSession.shared.data(from: url) else { return nil }
+        if let http = result.1 as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
+        return result.0
+    }
+
     private nonisolated static func key(_ source: ArtworkSource, _ pixelSize: Int) -> String {
         "\(source.cacheKey)#\(pixelSize)"
     }
@@ -321,9 +339,20 @@ actor ArtworkPipeline {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             imageSource = CGImageSourceCreateWithURL(url as CFURL, nil)
         case .remote(let url):
-            guard let result = try? await URLSession.shared.data(from: url) else { return nil }
-            if let http = result.1 as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-            imageSource = CGImageSourceCreateWithData(result.0 as CFData, nil)
+            // The crispest cover (owner 2026-12-09, Android `RemoteThumbnailInterceptor`): when the view needs more pixels
+            // than the URL holds, load the largest variant the source offers (Google's resizer, YouTube's maxres,
+            // Spotify's uploaded size). A variant that fails falls back to the URL as given, which is not upgraded again
+            // this launch. Small sizes (rows, colour extraction) never upgrade. The cache keys stay the original URL's.
+            var data: Data?
+            if !upgradeFailed.contains(url.absoluteString),
+               let larger = ArtworkURLUpgrade.upgrade(url.absoluteString, targetPixels: pixelSize).flatMap(URL.init(string:)) {
+                data = await download(larger)
+                if Task.isCancelled { return nil }
+                if data == nil { upgradeFailed.insert(url.absoluteString) }
+            }
+            if data == nil { data = await download(url) }
+            guard let data else { return nil }
+            imageSource = CGImageSourceCreateWithData(data as CFData, nil)
         case .embedded(let url):
             guard let loader = embeddedArtworkLoader, let data = await loader(url), !Task.isCancelled else { return nil }
             // The bytes are in hand: learn which picture this file has (a library scanned before the index existed),

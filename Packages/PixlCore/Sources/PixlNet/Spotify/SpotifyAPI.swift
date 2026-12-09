@@ -373,7 +373,7 @@ public enum SpotifyLibrary {
             artist: NetText.isBlank(joined) ? "Unknown Artist" : joined,
             album: track.album?.name.flatMap { NetText.isBlank($0) ? nil : $0 } ?? "Unknown Album",
             albumId: track.album?.id, durationMs: track.durationMs ?? 0,
-            albumArtUrl: track.album?.images?.first?.url, isrc: track.isrc,
+            albumArtUrl: track.album?.images?.largestImageURL, isrc: track.isrc,
             dateAdded: parseAddedAt(addedAt, nowMs: nowMs), genre: genre)
     }
 
