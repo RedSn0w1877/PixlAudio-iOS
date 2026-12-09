@@ -53,7 +53,8 @@ final class LyricsScreenshotTests: XCTestCase {
     }
     func testDuetInterlude() throws { try capture("lyricsDuetInterlude", demo: "duet", freezeMs: 61_000) }
 
-    /// The lyrics screen opened the way people open it: the full player's Lyrics pill (the new player layout).
+    /// The lyrics screen opened the way people open it: the full player's Lyrics button (the title row's circle since
+    /// 2026-12-09, when Lyrics and Queue swapped places).
     func testOpenedFromPlayer() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -61,7 +62,7 @@ final class LyricsScreenshotTests: XCTestCase {
                                "-lyricsFreezeMs", "42300"]
         app.launch()
         let lyricsButton = app.buttons["player.lyrics"].firstMatch
-        XCTAssertTrue(lyricsButton.waitForExistence(timeout: 20), "the player's Lyrics pill is missing")
+        XCTAssertTrue(lyricsButton.waitForExistence(timeout: 20), "the player's Lyrics button is missing")
         lyricsButton.tap()
         XCTAssertTrue(app.descendants(matching: .any)["screen.lyrics"].firstMatch.waitForExistence(timeout: 20),
                       "the lyrics screen did not open from the player")

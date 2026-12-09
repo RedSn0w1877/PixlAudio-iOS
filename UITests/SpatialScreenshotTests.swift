@@ -15,47 +15,47 @@ final class SpatialScreenshotTests: XCTestCase {
     // MARK: The sheet, one shot per line of 6.5's table
 
     func testSheetOnPhoneForNowLight() throws {
-        try captureSheet("spatialAudio", "light", selected: "studio",
+        try captureSheet("spatialAudio", "light", selected: "surround",
                          line: "On your phone for now. The cloud version takes about a minute.")
     }
     func testSheetOnPhoneForNowDark() throws {
-        try captureSheet("spatialAudio", "dark", selected: "studio",
+        try captureSheet("spatialAudio", "dark", selected: "surround",
                          line: "On your phone for now. The cloud version takes about a minute.")
     }
     func testSheetOffLight() throws { try captureSheet("spatialAudio.off", "light", selected: "off", line: nil) }
     func testSheetWaitingForWifiLight() throws {
-        try captureSheet("spatialAudio.waitingForWifi", "light", selected: "hall",
+        try captureSheet("spatialAudio.waitingForWifi", "light", selected: "surround",
                          line: "On your phone for now. The cloud version waits for Wi-Fi.")
     }
     func testSheetCloudLimitLight() throws {
-        try captureSheet("spatialAudio.cloudLimit", "light", selected: "wide",
+        try captureSheet("spatialAudio.cloudLimit", "light", selected: "surround",
                          line: "On your phone only. This month's cloud limit is reached.")
     }
     func testSheetGettingCloudVersionDark() throws {
-        try captureSheet("spatialAudio.gettingCloudVersion", "dark", selected: "intimate",
+        try captureSheet("spatialAudio.gettingCloudVersion", "dark", selected: "surround",
                          line: "Getting the cloud version.")
     }
     func testSheetCloudVersionLight() throws {
-        try captureSheet("spatialAudio.cloudVersion", "light", selected: "night", line: "Playing the cloud version.")
+        try captureSheet("spatialAudio.cloudVersion", "light", selected: "surround", line: "Playing the cloud version.")
     }
     func testSheetOnPhoneOnlyLight() throws {
         try captureSheet("spatialAudio.onPhoneOnly", "light", selected: "surround",
                          line: "On your phone only. Turn on cloud renders for the full version.")
     }
     func testSheetCloudFailedDark() throws {
-        try captureSheet("spatialAudio.cloudFailed", "dark", selected: "studio",
+        try captureSheet("spatialAudio.cloudFailed", "dark", selected: "surround",
                          line: "The cloud version didn't work this time. Still playing on your phone.")
     }
     func testSheetHeadphonesOnlyLight() throws {
-        try captureSheet("spatialAudio.headphonesOnly", "light", selected: "hall",
+        try captureSheet("spatialAudio.headphonesOnly", "light", selected: "surround",
                          line: "Headphones only. Plug in to hear it.")
     }
     func testSheetPausedForSingLight() throws {
-        try captureSheet("spatialAudio.pausedForSing", "light", selected: "studio", line: "Paused while Sing is on.")
+        try captureSheet("spatialAudio.pausedForSing", "light", selected: "surround", line: "Paused while Sing is on.")
     }
     /// Cloud Studio's own switch off: the cloud lines give way to "On your phone only".
     func testSheetMasterSwitchOffLight() throws {
-        try captureSheet("spatialAudio", "light", selected: "studio",
+        try captureSheet("spatialAudio", "light", selected: "surround",
                          line: "On your phone only. Turn on cloud renders for the full version.",
                          cloudStudioOn: false, suffix: "-masterOff")
     }
@@ -66,7 +66,7 @@ final class SpatialScreenshotTests: XCTestCase {
         continueAfterFailure = false
         let app = launch("nowPlaying.spatial", "light")
         let row = openSpatialRow(app)
-        assertRow(row, in: app, mentions: "Studio")
+        assertRow(row, in: app, mentions: "Surround")
         snapshot(app, "nowPlaying.spatial-light")
     }
 
@@ -74,12 +74,12 @@ final class SpatialScreenshotTests: XCTestCase {
         continueAfterFailure = false
         let app = launch("nowPlaying.spatialHeld", "dark")
         let row = openSpatialRow(app)
-        assertRow(row, in: app, mentions: "Concert Hall. Not playing right now.")
+        assertRow(row, in: app, mentions: "Surround. Not playing right now.")
         snapshot(app, "nowPlaying.spatialHeld-dark")
     }
 
-    /// Off in the player's menu; a tap opens the sheet with Off selected; picking Wide applies at once and the sheet
-    /// stays open; closed, the menu row names the pick.
+    /// Off in the player's menu; a tap opens the sheet with Off selected; picking Surround (the only profile since
+    /// 2026-12-09) applies at once and the sheet stays open; closed, the menu row names the pick.
     func testTheButtonOpensTheSheetAndAPickApplies() throws {
         continueAfterFailure = false
         let app = launch("nowPlaying", "light")
@@ -91,8 +91,9 @@ final class SpatialScreenshotTests: XCTestCase {
         let sheet = app.descendants(matching: .any)["screen.spatialAudio"].firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 10), "the sheet did not open")
         let off = app.buttons["spatialAudio.choice.off"].firstMatch
-        let wide = app.buttons["spatialAudio.choice.wide"].firstMatch
-        XCTAssertTrue(wide.waitForExistence(timeout: 5), "the Wide row is missing")
+        let wide = app.buttons["spatialAudio.choice.surround"].firstMatch
+        XCTAssertTrue(wide.waitForExistence(timeout: 5), "the Surround row is missing")
+        XCTAssertFalse(app.buttons["spatialAudio.choice.studio"].firstMatch.exists, "a retired profile is listed")
         XCTAssertTrue(off.isSelected, "Off is not the selected row")
         XCTAssertFalse(wide.isSelected)
         XCTAssertFalse(app.descendants(matching: .any)["spatialAudio.status"].firstMatch.exists,
@@ -100,7 +101,7 @@ final class SpatialScreenshotTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["spatialAudio.levelNote"].firstMatch.exists)
 
         wide.tap()
-        waitFor(NSPredicate(format: "isSelected == true"), wide, "Wide did not become the selected row")
+        waitFor(NSPredicate(format: "isSelected == true"), wide, "Surround did not become the selected row")
         XCTAssertFalse(off.isSelected)
         XCTAssertTrue(sheet.exists, "the sheet closed after a pick")
         Thread.sleep(forTimeInterval: 1.0)
@@ -111,7 +112,7 @@ final class SpatialScreenshotTests: XCTestCase {
         top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
         waitFor(NSPredicate(format: "exists == false"), sheet, "the sheet did not close")
         Thread.sleep(forTimeInterval: 1.0)
-        assertRow(openSpatialRow(app), in: app, mentions: "Wide")
+        assertRow(openSpatialRow(app), in: app, mentions: "Surround")
         app.terminate()
     }
 
@@ -186,7 +187,7 @@ final class SpatialScreenshotTests: XCTestCase {
         scroll(app, toShow: songsReady)
         let profile = app.buttons["settings.spatial.profile"].firstMatch
         XCTAssertTrue(profile.exists, "the Spatial audio row is missing")
-        XCTAssertTrue(profile.label.contains("Studio · Clean and close, like good speakers in a quiet room."),
+        XCTAssertTrue(profile.label.contains("Surround · Full, wide sound all around you."),
                       "the profile row says \(profile.label)")
         XCTAssertTrue(app.staticTexts["Songs ready: 12 · 1.4 GB on this phone"].firstMatch.exists)
         XCTAssertFalse(app.descendants(matching: .any)["settings.spatial.masterOff"].firstMatch.exists)
@@ -212,7 +213,7 @@ final class SpatialScreenshotTests: XCTestCase {
             .waitForExistence(timeout: 20), "Settings › Playback did not appear")
         let diagnostics = app.descendants(matching: .any)["settings.spatial.diagnostics"].firstMatch
         scroll(app, toShow: diagnostics)
-        XCTAssertTrue(diagnostics.label.contains("Rendition: on device · studio"), "diagnostics say \(diagnostics.label)")
+        XCTAssertTrue(diagnostics.label.contains("Rendition: on device · surround"), "diagnostics say \(diagnostics.label)")
         XCTAssertTrue(app.descendants(matching: .any)["settings.choice.Spatial cloud limit per month"].firstMatch.exists)
         snapshot(app, "settingsCategory.playback.spatial-light-developer")
     }
