@@ -1,0 +1,68 @@
+host_new	ok
+host_tracks a=s1 b=s2	-
+host_time seq=1 key=s1 play=1 pos=5 at=10 rate=1000000	changed
+host_connected c=1 now=0	ok
+host_line c=1 line=hello%20v%3D1%20id%3Dg1%20name%3DPhone%2520g1%20os%3Dandroid now=0	to 1 wait host=Hoa%27s%20iPhone; changed
+host_approve c=1	to 1 welcome v=1 party=p1 host=Hoa%27s%20iPhone token=tok1; to 1 track key=s1 title=Song%20s1 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 1 time seq=1 key=s1 play=1 pos=5 at=10 rate=1000000; to 1 next key=s2 title=Song%20s2 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 1 roster n=2 id0=host name0=Hoa%27s%20iPhone os0=ios st0=synced id1=g1 name1=Phone%20g1 os1=android st1=loading; changed
+host_fetch token=tok1 key=s1	true
+host_fetch token=tok1 key=s3	false
+host_fetch token=x key=s1	false
+host_line c=1 line=ping%20t0%3D77 now=123	to 1 pong t0=77 t1=123 t2=123
+host_line c=1 line=state%20st%3Dsynced%20drift%3D-120 now=0	to 1 roster n=2 id0=host name0=Hoa%27s%20iPhone os0=ios st0=synced id1=g1 name1=Phone%20g1 os1=android st1=synced; changed
+host_line c=1 line=state%20st%3Dsynced%20drift%3D3 now=0	-
+host_line c=1 line=dance%20a%3D1 now=0	-
+host_connected c=2 now=0	ok
+host_line c=2 line=hello%20v%3D1%20id%3Dg2%20name%3DPhone%2520g2%20os%3Dandroid%20code%3DCODE42 now=0	to 2 welcome v=1 party=p1 host=Hoa%27s%20iPhone token=tok2; to 2 track key=s1 title=Song%20s1 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 2 time seq=1 key=s1 play=1 pos=5 at=10 rate=1000000; to 2 next key=s2 title=Song%20s2 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 1 roster n=3 id0=host name0=Hoa%27s%20iPhone os0=ios st0=synced id1=g1 name1=Phone%20g1 os1=android st1=synced id2=g2 name2=Phone%20g2 os2=android st2=loading; to 2 roster n=3 id0=host name0=Hoa%27s%20iPhone os0=ios st0=synced id1=g1 name1=Phone%20g1 os1=android st1=synced id2=g2 name2=Phone%20g2 os2=android st2=loading; changed
+host_connected c=3 now=0	ok
+host_line c=3 line=hello%20v%3D1%20id%3Dg3%20name%3DPhone%2520g3%20os%3Dandroid%20code%3DNOPE now=0	to 3 wait host=Hoa%27s%20iPhone; changed
+host_connected c=4 now=0	ok
+host_line c=4 line=hello%20v%3D1%20id%3Dg4%20name%3DPhone%2520g4%20os%3Dandroid now=0	to 4 wait host=Hoa%27s%20iPhone; changed
+host_approve c=3	to 3 welcome v=1 party=p1 host=Hoa%27s%20iPhone token=tok3; to 3 track key=s1 title=Song%20s1 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 3 time seq=1 key=s1 play=1 pos=5 at=10 rate=1000000; to 3 next key=s2 title=Song%20s2 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 1 roster n=4 id0=host name0=Hoa%27s%20iPhone os0=ios st0=synced id1=g1 name1=Phone%20g1 os1=android st1=synced id2=g2 name2=Phone%20g2 os2=android st2=loading id3=g3 name3=Phone%20g3 os3=android st3=loading; to 2 roster n=4 id0=host name0=Hoa%27s%20iPhone os0=ios st0=synced id1=g1 name1=Phone%20g1 os1=android st1=synced id2=g2 name2=Phone%20g2 os2=android st2=loading id3=g3 name3=Phone%20g3 os3=android st3=loading; to 3 roster n=4 id0=host name0=Hoa%27s%20iPhone os0=ios st0=synced id1=g1 name1=Phone%20g1 os1=android st1=synced id2=g2 name2=Phone%20g2 os2=android st2=loading id3=g3 name3=Phone%20g3 os3=android st3=loading; changed
+host_approve c=4	to 4 refuse reason=full; close 4; changed
+host_connected c=5 now=0	ok
+host_line c=5 line=hello%20v%3D1%20id%3Dg5%20name%3DPhone%2520g5%20os%3Dandroid now=0	to 5 refuse reason=full; close 5
+host_tracks a=s2	to 1 track key=s2 title=Song%20s2 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 2 track key=s2 title=Song%20s2 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 3 track key=s2 title=Song%20s2 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 1 next; to 2 next; to 3 next
+host_tracks a=s2	-
+host_tracks a=s2 b=s3	to 1 next key=s3 title=Song%20s3 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 2 next key=s3 title=Song%20s3 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 3 next key=s3 title=Song%20s3 artist=Artist album= art= dur=180000 mime=audio%2Fmp4
+host_time seq=2 key=s2 play=0 pos=0 at=20 rate=1000000	to 1 time seq=2 key=s2 play=0 pos=0 at=20 rate=1000000; to 2 time seq=2 key=s2 play=0 pos=0 at=20 rate=1000000; to 3 time seq=2 key=s2 play=0 pos=0 at=20 rate=1000000; changed
+host_closed c=1	to 2 roster n=3 id0=host name0=Hoa%27s%20iPhone os0=ios st0=paused id1=g2 name1=Phone%20g2 os1=android st1=loading id2=g3 name2=Phone%20g3 os2=android st2=loading; to 3 roster n=3 id0=host name0=Hoa%27s%20iPhone os0=ios st0=paused id1=g2 name1=Phone%20g2 os1=android st1=loading id2=g3 name2=Phone%20g3 os2=android st2=loading; changed
+host_connected c=6 now=0	ok
+host_line c=6 line=hello%20v%3D1%20id%3Dg1%20name%3DPhone%2520g1%20os%3Dandroid%20token%3Dtok1 now=0	to 6 welcome v=1 party=p1 host=Hoa%27s%20iPhone token=tok4; to 6 track key=s2 title=Song%20s2 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 6 time seq=2 key=s2 play=0 pos=0 at=20 rate=1000000; to 6 next key=s3 title=Song%20s3 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 2 roster n=4 id0=host name0=Hoa%27s%20iPhone os0=ios st0=paused id1=g2 name1=Phone%20g2 os1=android st1=loading id2=g3 name2=Phone%20g3 os2=android st2=loading id3=g1 name3=Phone%20g1 os3=android st3=loading; to 3 roster n=4 id0=host name0=Hoa%27s%20iPhone os0=ios st0=paused id1=g2 name1=Phone%20g2 os1=android st1=loading id2=g3 name2=Phone%20g3 os2=android st2=loading id3=g1 name3=Phone%20g1 os3=android st3=loading; to 6 roster n=4 id0=host name0=Hoa%27s%20iPhone os0=ios st0=paused id1=g2 name1=Phone%20g2 os1=android st1=loading id2=g3 name2=Phone%20g3 os2=android st2=loading id3=g1 name3=Phone%20g1 os3=android st3=loading; changed
+host_connected c=7 now=0	ok
+host_line c=7 line=hello%20v%3D1%20id%3Dg1%20name%3DPhone%2520g1%20os%3Dandroid%20token%3Dtok4 now=0	close 6; to 7 welcome v=1 party=p1 host=Hoa%27s%20iPhone token=tok5; to 7 track key=s2 title=Song%20s2 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 7 time seq=2 key=s2 play=0 pos=0 at=20 rate=1000000; to 7 next key=s3 title=Song%20s3 artist=Artist album= art= dur=180000 mime=audio%2Fmp4; to 2 roster n=4 id0=host name0=Hoa%27s%20iPhone os0=ios st0=paused id1=g2 name1=Phone%20g2 os1=android st1=loading id2=g3 name2=Phone%20g3 os2=android st2=loading id3=g1 name3=Phone%20g1 os3=android st3=loading; to 3 roster n=4 id0=host name0=Hoa%27s%20iPhone os0=ios st0=paused id1=g2 name1=Phone%20g2 os1=android st1=loading id2=g3 name2=Phone%20g3 os2=android st2=loading id3=g1 name3=Phone%20g1 os3=android st3=loading; to 7 roster n=4 id0=host name0=Hoa%27s%20iPhone os0=ios st0=paused id1=g2 name1=Phone%20g2 os1=android st1=loading id2=g3 name2=Phone%20g3 os2=android st2=loading id3=g1 name3=Phone%20g1 os3=android st3=loading; changed
+host_connected c=8 now=0	ok
+host_line c=8 line=hello%20v%3D1%20id%3Dg1%20name%3DPhone%2520g1%20os%3Dandroid%20token%3Dwrong now=0	to 8 refuse reason=bad; close 8
+host_line c=2 line=bye now=0	close 2; to 3 roster n=3 id0=host name0=Hoa%27s%20iPhone os0=ios st0=paused id1=g3 name1=Phone%20g3 os1=android st1=loading id2=g1 name2=Phone%20g1 os2=android st2=loading; to 7 roster n=3 id0=host name0=Hoa%27s%20iPhone os0=ios st0=paused id1=g3 name1=Phone%20g3 os1=android st1=loading id2=g1 name2=Phone%20g1 os2=android st2=loading; changed
+host_remove id=g3 now=5	to 3 end reason=removed; close 3; to 7 roster n=2 id0=host name0=Hoa%27s%20iPhone os0=ios st0=paused id1=g1 name1=Phone%20g1 os1=android st1=loading; changed
+host_remove id=g9 now=5	-
+host_connected c=9 now=6	ok
+host_line c=9 line=hello%20v%3D1%20id%3Dg3%20name%3DPhone%2520g3%20os%3Dandroid now=6	to 9 refuse reason=denied; close 9
+host_connected c=10 now=6	ok
+host_line c=10 line=hello%20v%3D1%20id%3Dg6%20name%3DPhone%2520g6%20os%3Dandroid now=6	to 10 wait host=Hoa%27s%20iPhone; changed
+host_deny c=10 now=7	to 10 refuse reason=denied; close 10; changed
+host_connected c=11 now=8	ok
+host_line c=11 line=hello%20v%3D1%20id%3Dg6%20name%3DPhone%2520g6%20os%3Dandroid now=8	to 11 refuse reason=denied; close 11
+host_connected c=12 now=8	ok
+host_line c=12 line=hello%20v%3D2%20id%3Dx now=0	to 12 refuse reason=version; close 12
+host_connected c=13 now=8	ok
+host_line c=13 line=Garbage now=0	close 13
+host_connected c=14 now=8	ok
+host_line c=14 line=hello%20v%3D1%20id%3Da%2520b now=0	to 14 refuse reason=bad; close 14
+host_connected c=20 now=9	ok
+host_line c=20 line=hello%20v%3D1%20id%3Dp20%20name%3DPhone%2520p20%20os%3Dandroid now=9	to 20 wait host=Hoa%27s%20iPhone; changed
+host_connected c=21 now=9	ok
+host_line c=21 line=hello%20v%3D1%20id%3Dp21%20name%3DPhone%2520p21%20os%3Dandroid now=9	to 21 wait host=Hoa%27s%20iPhone; changed
+host_connected c=22 now=9	ok
+host_line c=22 line=hello%20v%3D1%20id%3Dp22%20name%3DPhone%2520p22%20os%3Dandroid now=9	to 22 wait host=Hoa%27s%20iPhone; changed
+host_connected c=23 now=9	ok
+host_line c=23 line=hello%20v%3D1%20id%3Dp23%20name%3DPhone%2520p23%20os%3Dandroid now=9	to 23 wait host=Hoa%27s%20iPhone; changed
+host_connected c=24 now=9	ok
+host_line c=24 line=hello%20v%3D1%20id%3Dp24%20name%3DPhone%2520p24%20os%3Dandroid now=9	to 24 refuse reason=busy; close 24
+host_alive c=7 now=9000000	ok
+host_tick now=5000000	-
+host_tick now=12000000	close 20; changed; close 21; changed; close 22; changed; close 23; changed
+host_connected c=30 now=12000000	ok
+host_line c=30 line=hello%20v%3D1%20id%3Dlate%20name%3DPhone%2520late%20os%3Dandroid now=12000000	to 30 wait host=Hoa%27s%20iPhone; changed
+host_end	to 7 end reason=over; close 7; to 30 end reason=over; close 30; changed
+host_connected c=31 now=0	ok
+host_line c=31 line=hello%20v%3D1%20id%3Dafter%20name%3DPhone%2520after%20os%3Dandroid now=0	-

@@ -1,0 +1,95 @@
+wire line=bye	bye
+wire line=time%20seq%3D1%20key%3Da%20play%3D1	time seq=1 key=a play=1
+wire line=track%20title%3D50%2525%2520off%250A	track title=50%25%20off%0A
+wire line=track%20title%3DXin%2520ch%25C3%25A0o	track title=Xin%20ch%C3%A0o
+wire line=track%20title%3D%25F0%259F%258E%25A7	track title=%F0%9F%8E%A7
+wire line=a%20b%3D	a b=
+wire line=a%20b%3D%25c3	-
+wire line=a%20b%3D%25C3	-
+wire line=a%20b%3D%25	-
+wire line=a%20%3D1	-
+wire line=A%20b%3D1	-
+wire line=a%20b	-
+wire line=	-
+wire line=%20	-
+wire line=a%20%20b%3D1	-
+wire line=a%20b%3D1%20b%3D2	a b=1 b=2
+wire line=a%20b%3Dc%3Dd	-
+wire line=a_1%20z9%3D~-_.	a_1 z9=~-_.
+wire line=toolongatypenameforthis%20b%3D1	-
+wire line=a%20b%3Dxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	a b=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+clean t=%20%20Hoa%27s%20Pixel%20 max=2	out t=
+clean t=%20%20Hoa%27s%20Pixel%20 max=40	out t=Hoa%27s%20Pixel
+clean t=a%07b%E2%80%AEc max=2	out t=ab
+clean t=a%07b%E2%80%AEc max=40	out t=abc
+clean t=%F0%9F%8E%A7%F0%9F%8E%A7%F0%9F%8E%A7%F0%9F%8E%A7 max=2	out t=%F0%9F%8E%A7%F0%9F%8E%A7
+clean t=%F0%9F%8E%A7%F0%9F%8E%A7%F0%9F%8E%A7%F0%9F%8E%A7 max=40	out t=%F0%9F%8E%A7%F0%9F%8E%A7%F0%9F%8E%A7%F0%9F%8E%A7
+clean t=%C3%A9%CC%80 max=2	out t=%C3%A9%CC%80
+clean t=%C3%A9%CC%80 max=40	out t=%C3%A9%CC%80
+clean t=%E2%80%8Fabc max=2	out t=ab
+clean t=%E2%80%8Fabc max=40	out t=abc
+clean t=Tab%09here max=2	out t=Ta
+clean t=Tab%09here max=40	out t=Tabhere
+clean t=%F0%9F%91%A9%E2%80%8D%F0%9F%91%A9%E2%80%8D%F0%9F%91%A7 max=2	out t=%F0%9F%91%A9%E2%80%8D
+clean t=%F0%9F%91%A9%E2%80%8D%F0%9F%91%A9%E2%80%8D%F0%9F%91%A7 max=40	out t=%F0%9F%91%A9%E2%80%8D%F0%9F%91%A9%E2%80%8D%F0%9F%91%A7
+art u=https%3A%2F%2Fi.scdn.co%2Fimage%2Fab	https://i.scdn.co/image/ab
+art u=http%3A%2F%2Fx%2Fa	
+art u=https%3A%2F%2Fa%20b	
+art u=https%3A%2F%2F%C3%A9	
+art u=	
+mime t=audio%2Fmp4	audio/mp4 m4a
+mime t=video%2Fmp4%3B%20codecs%3D%22mp4a%22	audio/mp4 m4a
+mime t=audio%2Fwebm	audio/webm webm
+mime t=audio%2Fflac	audio/flac flac
+mime t=audio%2Fmpeg	audio/mpeg mp3
+mime t=text%2Fhtml	application/octet-stream bin
+mime t=audio%2Fogg	application/octet-stream bin
+mime t=	application/octet-stream bin
+track key=abc title=%20A%00%20 artist=B album= art=http%3A%2F%2Fx dur=-5 mime=audio%2Faac	track key=abc title=A artist=B album= art= dur=0 mime=audio%2Fmp4
+track key=a%2Fb title=A	-
+invite t=pixlaudio%3A%2F%2Fparty%3Fh%3D192.168.1.20%26p%3D40123%26c%3DABC	pixlaudio://party?h=192.168.1.20&p=40123&c=ABC
+invite t=pixlaudio%3A%2F%2Fparty%3Fc%3DABC%26p%3D1%26h%3D10.0.0.1	pixlaudio://party?h=10.0.0.1&p=1&c=ABC
+invite t=pixlaudio%3A%2F%2Fparty%3Fh%3D8.8.8.8%26p%3D80%26c%3Da	-
+invite t=pixlaudio%3A%2F%2Fparty%3Fh%3D172.32.0.1%26p%3D80%26c%3Da	-
+invite t=pixlaudio%3A%2F%2Fparty%3Fh%3D172.16.0.1%26p%3D65536%26c%3Da	-
+invite t=pixlaudio%3A%2F%2Fparty	-
+invite t=pixlaudio%3A%2F%2Fparty%3Fh%3D192.168.1%26p%3D1%26c%3Da	-
+invite t=pixlaudio%3A%2F%2Fparty%3Fh%3D192.168.1.256%26p%3D1%26c%3Da	-
+invite t=pixlaudio%3A%2F%2Fparty%3Fh%3D192.168.1.2%26p%3D1%26c%3Da%2520b	-
+invite t=https%3A%2F%2Fparty%3Fh%3D192.168.1.2%26p%3D1%26c%3Da	-
+slice total=100	200 0 99 100
+head total=100 mime=audio%2Fflac	HTTP/1.1 200 OK|Content-Type: audio/flac|Accept-Ranges: bytes|Content-Length: 100|Cache-Control: no-store|Connection: close||
+slice r=bytes%3D0-1 total=100	206 0 1 2
+head r=bytes%3D0-1 total=100 mime=audio%2Fflac	HTTP/1.1 206 Partial Content|Content-Type: audio/flac|Content-Range: bytes 0-1/100|Accept-Ranges: bytes|Content-Length: 2|Cache-Control: no-store|Connection: close||
+slice r=bytes%3D0- total=100	206 0 99 100
+head r=bytes%3D0- total=100 mime=audio%2Fflac	HTTP/1.1 206 Partial Content|Content-Type: audio/flac|Content-Range: bytes 0-99/100|Accept-Ranges: bytes|Content-Length: 100|Cache-Control: no-store|Connection: close||
+slice r=bytes%3D10- total=100	206 10 99 90
+head r=bytes%3D10- total=100 mime=audio%2Fflac	HTTP/1.1 206 Partial Content|Content-Type: audio/flac|Content-Range: bytes 10-99/100|Accept-Ranges: bytes|Content-Length: 90|Cache-Control: no-store|Connection: close||
+slice r=bytes%3D99- total=100	206 99 99 1
+head r=bytes%3D99- total=100 mime=audio%2Fflac	HTTP/1.1 206 Partial Content|Content-Type: audio/flac|Content-Range: bytes 99-99/100|Accept-Ranges: bytes|Content-Length: 1|Cache-Control: no-store|Connection: close||
+slice r=bytes%3D100- total=100	416 0 0 0
+head r=bytes%3D100- total=100 mime=audio%2Fflac	HTTP/1.1 416 Range Not Satisfiable|Content-Range: bytes */100|Accept-Ranges: bytes|Content-Length: 0|Cache-Control: no-store|Connection: close||
+slice r=bytes%3D-5 total=100	206 95 99 5
+head r=bytes%3D-5 total=100 mime=audio%2Fflac	HTTP/1.1 206 Partial Content|Content-Type: audio/flac|Content-Range: bytes 95-99/100|Accept-Ranges: bytes|Content-Length: 5|Cache-Control: no-store|Connection: close||
+slice r=bytes%3D-500 total=100	206 0 99 100
+head r=bytes%3D-500 total=100 mime=audio%2Fflac	HTTP/1.1 206 Partial Content|Content-Type: audio/flac|Content-Range: bytes 0-99/100|Accept-Ranges: bytes|Content-Length: 100|Cache-Control: no-store|Connection: close||
+slice r=bytes%3D-0 total=100	416 0 0 0
+head r=bytes%3D-0 total=100 mime=audio%2Fflac	HTTP/1.1 416 Range Not Satisfiable|Content-Range: bytes */100|Accept-Ranges: bytes|Content-Length: 0|Cache-Control: no-store|Connection: close||
+slice r=bytes%3D5-2 total=100	416 0 0 0
+head r=bytes%3D5-2 total=100 mime=audio%2Fflac	HTTP/1.1 416 Range Not Satisfiable|Content-Range: bytes */100|Accept-Ranges: bytes|Content-Length: 0|Cache-Control: no-store|Connection: close||
+slice r=bytes%3D5-900 total=100	206 5 99 95
+head r=bytes%3D5-900 total=100 mime=audio%2Fflac	HTTP/1.1 206 Partial Content|Content-Type: audio/flac|Content-Range: bytes 5-99/100|Accept-Ranges: bytes|Content-Length: 95|Cache-Control: no-store|Connection: close||
+slice r=bytes%3D0-1%2C3-4 total=100	200 0 99 100
+head r=bytes%3D0-1%2C3-4 total=100 mime=audio%2Fflac	HTTP/1.1 200 OK|Content-Type: audio/flac|Accept-Ranges: bytes|Content-Length: 100|Cache-Control: no-store|Connection: close||
+slice r=items%3D0-1 total=100	200 0 99 100
+head r=items%3D0-1 total=100 mime=audio%2Fflac	HTTP/1.1 200 OK|Content-Type: audio/flac|Accept-Ranges: bytes|Content-Length: 100|Cache-Control: no-store|Connection: close||
+slice r=bytes%3Da-b total=100	200 0 99 100
+head r=bytes%3Da-b total=100 mime=audio%2Fflac	HTTP/1.1 200 OK|Content-Type: audio/flac|Accept-Ranges: bytes|Content-Length: 100|Cache-Control: no-store|Connection: close||
+request t=GET%20%2Ft%2Fabc.flac%3Fk%3Dtok%20HTTP%2F1.1%7CHost%3A%20x%7CRange%3A%20bytes%3D0-1	abc tok false bytes=0-1
+request t=HEAD%20%2Ft%2Fabc.m4a%3Fa%3D1%26k%3Dtok%20HTTP%2F1.1%7CrAnGe%3Abytes%3D5-	abc tok true bytes=5-
+request t=GET%20%2Ft%2Fabc%3Fk%3Dtok%20HTTP%2F1.0	abc tok false -
+request t=GET%20%2Ft%2Fabc.flac%20HTTP%2F1.1	-
+request t=GET%20%2Ft%2F..%2Fa%3Fk%3Dt%20HTTP%2F1.1	-
+request t=PUT%20%2Ft%2Fabc%3Fk%3Dtok%20HTTP%2F1.1	-
+request t=GET%20%2Fu%2Fabc%3Fk%3Dtok%20HTTP%2F1.1	-
+request t=GET%20%2Ft%2Fabc%3Fk%3Dtok	-
