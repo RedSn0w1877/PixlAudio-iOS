@@ -1,0 +1,377 @@
+import AVFoundation
+import Network
+import PixlLibrary
+import PixlModel
+import Synchronization
+import XCTest
+@testable import PixlAudio
+
+/// Listen Party on this phone (docs/listen-party-spec.md): a real host and real guests over Network.framework on the loopback
+/// interface, the audio route, and the guest's player held to the host's line. The rules themselves are PixlCore's
+/// (`ListenPartyGoldenTests`, `ListenPartySyncTests`).
+@MainActor
+final class ListenPartyTests: XCTestCase {
+    // MARK: Entry points and words
+
+    func testListenPartyIsASettingsCategoryAfterSongTapAndACover() {
+        XCTAssertEqual(SettingsCategory.listenParty.rawValue, "listen_party")
+        XCTAssertEqual(SettingsCategory.allCases.firstIndex(of: .listenParty),
+                       (SettingsCategory.allCases.firstIndex(of: .songTap) ?? 0) + 1)
+        XCTAssertEqual(AppCover.listenParty.id, "listenParty")
+    }
+
+    func testEveryWayAPartyEndsHasWords() {
+        let reasons: [PartyEnd] = [.over, .removed, .full, .denied, .timeout, .busy, .version, .unreachable, .lost, .bad]
+        for reason in reasons {
+            for host in ["Pixel", ""] {
+                let text = ListenPartyStrings.ended(reason, host: host) ?? ""
+                XCTAssertTrue(text.hasSuffix("."), "\(reason): \(text)")
+                XCTAssertFalse(text.contains("—"), text)
+            }
+        }
+        XCTAssertNil(ListenPartyStrings.ended(.left, host: "Pixel"), "leaving by choice needs no explanation")
+        XCTAssertEqual(ListenPartyStrings.timing(0), "no change")
+        XCTAssertEqual(ListenPartyStrings.timing(40), "40 ms earlier")
+        XCTAssertEqual(ListenPartyStrings.timing(-40), "40 ms later")
+    }
+
+    // MARK: Pieces
+
+    func testTheLineBufferCutsLinesAndRefusesEndlessOnes() {
+        var buffer = PartyLineBuffer()
+        XCTAssertEqual(buffer.next(limit: 10), .more)
+        buffer.append(Data("ab\r\nc".utf8))
+        XCTAssertEqual(buffer.next(limit: 10), .line("ab"))
+        XCTAssertEqual(buffer.next(limit: 10), .more)
+        buffer.append(Data("d\n\n".utf8))
+        XCTAssertEqual(buffer.next(limit: 10), .line("cd"))
+        XCTAssertEqual(buffer.next(limit: 10), .line(""))
+        buffer.append(Data("0123456789x".utf8))
+        XCTAssertEqual(buffer.next(limit: 10), .tooLong)
+    }
+
+    func testSecretsAreLettersAndDigitsAndDiffer() {
+        let secrets = (0..<50).map { _ in PartyNetwork.secret(32) }
+        XCTAssertEqual(Set(secrets).count, 50)
+        XCTAssertTrue(secrets.allSatisfy { $0.count == 32 && PartyText.isKey($0) })
+    }
+
+    func testASongIsNamedByItsVideoOrAFingerprintNeverByItsPath() throws {
+        let file = try TestAudio.sine(frequency: 440, seconds: 0.1)
+        let song = TestAudio.song(file, id: "f:Music/My secret folder/a.wav", seconds: 0.1)
+        let key = PartySongs.key(song, address: file)
+        XCTAssertTrue(PartyText.isKey(key), key)
+        XCTAssertEqual(key, PartySongs.key(song, address: file), "stable")
+        XCTAssertFalse(key.contains("secret"))
+        let track = PartySongs.track(song, address: file, durationMs: 100, mime: PartyMime.unknown)
+        XCTAssertEqual(track.title, "Test")
+        XCTAssertFalse(track.fields.contains { $0.value.contains("secret") }, "a file's path never leaves this phone")
+    }
+
+    func testAFileIsReadInPiecesAndNamedByItsFirstBytes() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try TestAudioFiles.writeM4A(to: url, seconds: 1)
+        let bytes = try Data(contentsOf: url)
+        let source = PartyFileAudio(url: url)
+        let info = try await source.info()
+        XCTAssertEqual(info.length, Int64(bytes.count))
+        XCTAssertEqual(info.mime, PartyMime.mp4)
+        let piece = try await source.read(from: 10, upTo: 30)
+        XCTAssertEqual(piece, bytes.subdata(in: 10..<30))
+    }
+
+    // MARK: A real party over the loopback interface
+
+    /// The host's clock runs 7 s ahead of the guests': what no phone may notice.
+    private nonisolated static let hostAheadUs: Int64 = 7_000_000
+
+    /// A host on a real port with these files to give, and what it said.
+    private final class Host {
+        private struct State: Sendable {
+            var port: UInt16?
+            var snapshot = PartyServer.Snapshot()
+            var failure: String?
+        }
+
+        private final class Box: Sendable { let state = Mutex(State()) }
+
+        private let box = Box()
+        let server: PartyServer
+
+        init(files: [String: URL] = [:]) {
+            let box = box
+            let host = PartyHost(partyId: PartyNetwork.secret(12), hostName: "Host phone", hostPlatform: "ios", inviteCode: "invite42",
+                                 newToken: { PartyNetwork.secret(32) })
+            server = PartyServer(host: host, advertisedName: nil, clockUs: { PartyClock.nowUs() + ListenPartyTests.hostAheadUs },
+                                 audio: { key in files[key].map { PartyFileAudio(url: $0) } }, onEvent: { event in
+                box.state.withLock {
+                    switch event {
+                    case .ready(let port): $0.port = port
+                    case .changed(let snapshot): $0.snapshot = snapshot
+                    case .failed(let why): $0.failure = why
+                    }
+                }
+            })
+            server.start()
+        }
+
+        var port: UInt16? { box.state.withLock { $0.port } }
+        var members: [PartyMember] { box.state.withLock { $0.snapshot.members } }
+        var requests: [PartyJoinRequest] { box.state.withLock { $0.snapshot.requests } }
+        var failure: String? { box.state.withLock { $0.failure } }
+        static func nowUs() -> Int64 { PartyClock.nowUs() + ListenPartyTests.hostAheadUs }
+    }
+
+    private func openHost(files: [String: URL] = [:]) async throws -> (host: Host, port: UInt16) {
+        let host = Host(files: files)
+        _ = await waitUntil(timeout: 10) { host.port != nil || host.failure != nil }
+        XCTAssertNil(host.failure)
+        return (host, try XCTUnwrap(host.port, "the host never listened"))
+    }
+
+    private func guest(_ id: String, port: UInt16, code: String = "") throws -> PartyClient {
+        let client = PartyClient(endpoint: .hostPort(host: .ipv4(.loopback), port: try XCTUnwrap(NWEndpoint.Port(rawValue: port))),
+                                 guest: PartyGuest(guestId: id, name: "Phone \(id)", platform: "ios", inviteCode: code), onChanged: {})
+        client.start()
+        return client
+    }
+
+    private func track(_ key: String, seconds: Int64, mime: String = PartyMime.mp4) -> PartyTrack {
+        PartyTrack(key: key, title: "Song \(key)", artist: "Artist", album: "Album", artURL: "", durationMs: seconds * 1_000, mime: mime)
+    }
+
+    private func m4a(seconds: Int) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("party-\(UUID().uuidString).m4a")
+        try TestAudioFiles.writeM4A(to: url, seconds: seconds)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    func testAskingLettingInTheClockTheRosterAndTheEnd() async throws {
+        let (host, port) = try await openHost()
+        defer { host.server.close() }
+        let asker = try guest("a", port: port)
+        defer { asker.leave() }
+        let asked = await waitUntil(timeout: 10) { host.requests.count == 1 }
+        XCTAssertTrue(asked, "the host was not asked")
+        XCTAssertEqual(asker.snapshot.stage, .waiting)
+        XCTAssertEqual(asker.snapshot.hostName, "Host phone")
+        let conn = try XCTUnwrap(host.requests.first?.conn)
+        host.server.run { $0.approve(conn) }
+        let isIn = await waitUntil(timeout: 5) { asker.snapshot.stage == .inside }
+        XCTAssertTrue(isIn)
+
+        let scanner = try guest("b", port: port, code: "invite42")
+        defer { scanner.leave() }
+        let joined = await waitUntil(timeout: 10) { scanner.snapshot.stage == .inside && asker.snapshot.members.count == 3 }
+        XCTAssertTrue(joined, "the code lets a phone in without a question, and everyone hears of it")
+        XCTAssertTrue(host.requests.isEmpty)
+        XCTAssertEqual(asker.snapshot.members.map(\.name), ["Host phone", "Phone a", "Phone b"])
+
+        let timed = await waitUntil(timeout: 5) { asker.snapshot.offsetUs != nil && scanner.snapshot.offsetUs != nil }
+        XCTAssertTrue(timed, "no clock")
+        try await Task.sleep(for: .seconds(1))
+        for client in [asker, scanner] {
+            let offset = try XCTUnwrap(client.snapshot.offsetUs)
+            XCTAssertLessThan(abs(offset - Self.hostAheadUs), 5_000, "the host's clock is \(offset - Self.hostAheadUs) µs off")
+        }
+
+        asker.report(.inSync, driftUs: 1_000)
+        let told = await waitUntil(timeout: 5) { host.members.first { $0.id == "a" }?.status == .inSync }
+        XCTAssertTrue(told, "the host does not see how the phone is doing")
+
+        host.server.run { $0.remove("b", nowUs: Host.nowUs()) }
+        let removed = await waitUntil(timeout: 5) { scanner.snapshot.stage == .ended }
+        XCTAssertTrue(removed)
+        XCTAssertEqual(scanner.snapshot.end, .removed)
+
+        host.server.close()
+        let over = await waitUntil(timeout: 5) { asker.snapshot.stage == .ended }
+        XCTAssertTrue(over)
+        XCTAssertEqual(asker.snapshot.end, .over)
+    }
+
+    func testAGuestThatLosesTheConnectionComesBackByItself() async throws {
+        let (host, port) = try await openHost()
+        defer { host.server.close() }
+        let client = try guest("a", port: port, code: "invite42")
+        defer { client.leave() }
+        let isIn = await waitUntil(timeout: 10) { client.snapshot.stage == .inside }
+        XCTAssertTrue(isIn)
+        client.dropConnectionForTesting()
+        let noticed = await waitUntil(timeout: 5) { client.snapshot.stage == .reconnecting }
+        XCTAssertTrue(noticed)
+        let isBack = await waitUntil(timeout: 10) { client.snapshot.stage == .inside && client.snapshot.offsetUs != nil }
+        XCTAssertTrue(isBack, "it did not come back")
+        XCTAssertEqual(host.members.map(\.id), [PartyHost.hostId, "a"], "one phone, not two")
+        XCTAssertTrue(host.requests.isEmpty, "a phone that was in is not asked about again")
+    }
+
+    func testAPartyNobodyHostsCannotBeReached() async throws {
+        let (host, port) = try await openHost()
+        host.server.close()
+        try await Task.sleep(for: .seconds(1))
+        let client = try guest("a", port: port)
+        let ended = await waitUntil(timeout: 40) { client.snapshot.stage == .ended }
+        XCTAssertTrue(ended)
+        XCTAssertEqual(client.snapshot.end, .unreachable)
+    }
+
+    func testTheAudioRouteGivesRangesToGuestsAndNothingToAnyoneElse() async throws {
+        let file = try m4a(seconds: 2)
+        let bytes = try Data(contentsOf: file)
+        let (host, port) = try await openHost(files: ["song1": file, "other": file])
+        defer { host.server.close() }
+        let current = track("song1", seconds: 2)
+        host.server.run { $0.setTracks(current, next: nil) }
+        let client = try guest("a", port: port, code: "invite42")
+        defer { client.leave() }
+        let knows = await waitUntil(timeout: 10) { client.snapshot.track != nil }
+        XCTAssertTrue(knows)
+        XCTAssertEqual(client.snapshot.track, current)
+        let url = try XCTUnwrap(client.snapshot.url(for: current))
+
+        let (whole, wholeAnswer) = try await fetch(url)
+        XCTAssertEqual(wholeAnswer.statusCode, 200)
+        XCTAssertEqual(whole, bytes)
+        XCTAssertEqual(wholeAnswer.value(forHTTPHeaderField: "Content-Type"), PartyMime.mp4)
+        let (piece, pieceAnswer) = try await fetch(url, range: "bytes=100-299")
+        XCTAssertEqual(pieceAnswer.statusCode, 206)
+        XCTAssertEqual(piece, bytes.subdata(in: 100..<300))
+        XCTAssertEqual(pieceAnswer.value(forHTTPHeaderField: "Content-Range"), "bytes 100-299/\(bytes.count)")
+        let (_, past) = try await fetch(url, range: "bytes=\(bytes.count)-")
+        XCTAssertEqual(past.statusCode, 416)
+
+        let noToken = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/t/song1.m4a?k=\(PartyNetwork.secret(32))"))
+        let (_, refused) = try await fetch(noToken)
+        XCTAssertEqual(refused.statusCode, 403, "a stranger on the Wi-Fi gets nothing")
+        let notPlaying = try XCTUnwrap(client.snapshot.url(for: track("other", seconds: 2)))
+        let (_, alsoRefused) = try await fetch(notPlaying)
+        XCTAssertEqual(alsoRefused.statusCode, 403, "a guest gets what plays now and next, not the library")
+    }
+
+    private func fetch(_ url: URL, range: String? = nil) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        if let range { request.setValue(range, forHTTPHeaderField: "Range") }
+        let (data, answer) = try await URLSession.shared.data(for: request)
+        return (data, try XCTUnwrap(answer as? HTTPURLResponse))
+    }
+
+    // MARK: The guest's player
+
+    /// What the controller does ten times a second, for a guest.
+    private func follow(_ client: PartyClient, with player: PartyGuestPlayer, _ sync: inout PartySyncController) {
+        let now = client.snapshot
+        let source: (String) -> (url: URL, mime: String)? = { key in
+            for track in [now.track, now.next] {
+                if let track, track.key == key, let url = now.url(for: track) { return (url, track.mime) }
+            }
+            return nil
+        }
+        let (state, nowUs) = player.snapshot()
+        let commands = sync.tick(nowUs: nowUs, offsetUs: now.offsetUs, timeline: now.timeline, durationMs: now.track?.durationMs ?? 0,
+                                 nudgeUs: 0, player: state)
+        for command in commands { player.carryOut(command, source: source) }
+        if state.key == now.track?.key, state.ready || state.playing { player.setNext(now.next?.key, source: source) }
+    }
+
+    /// The host plays; the guest fetches the song from it, starts, and is where the host is. Then the next song.
+    func testAGuestPlaysTheHostsSongOnTheHostsLineAndGoesOnToTheNext() async throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback)
+        try session.setActive(true)
+        let (host, port) = try await openHost(files: ["song1": try m4a(seconds: 60), "song2": try m4a(seconds: 60)])
+        defer { host.server.close() }
+        let first = track("song1", seconds: 60), second = track("song2", seconds: 60)
+        let startUs = Host.nowUs()
+        host.server.run { $0.setTracks(first, next: second) }
+        host.server.run { $0.setTimeline(PartyTimeline(seq: 1, key: "song1", playing: true, posUs: 5_000_000, atUs: startUs,
+                                                       ratePpm: PartyTimeline.normalPpm)) }
+        let client = try guest("a", port: port, code: "invite42")
+        let player = PartyGuestPlayer()
+        defer {
+            player.stop()
+            client.leave()
+        }
+        var sync = PartySyncController()
+
+        try await waitForSync(client, player, &sync, key: "song1")
+        // Where the guest is against where the host's line says, read here and not by the controller that steers by it.
+        let (heard, atUs) = player.snapshot()
+        let lineUs = 5_000_000 + (atUs + Self.hostAheadUs - startUs)
+        XCTAssertLessThan(abs(heard.posUs - lineUs), 40_000, "the guest is \(heard.posUs - lineUs) µs off the host's line")
+
+        let prepared = await waitUntil(timeout: 10) {
+            follow(client, with: player, &sync)
+            return player.snapshot().player.nextKey == "song2"
+        }
+        XCTAssertTrue(prepared, "the next song is fetched ahead")
+        let secondUs = Host.nowUs()
+        host.server.run { $0.setTracks(second, next: nil) }
+        host.server.run { $0.setTimeline(PartyTimeline(seq: 2, key: "song2", playing: true, posUs: 0, atUs: secondUs,
+                                                       ratePpm: PartyTimeline.normalPpm)) }
+        try await waitForSync(client, player, &sync, key: "song2")
+
+        let pausedUs = Host.nowUs()
+        host.server.run { $0.setTimeline(PartyTimeline(seq: 3, key: "song2", playing: false, posUs: 20_000_000, atUs: pausedUs,
+                                                       ratePpm: PartyTimeline.normalPpm)) }
+        let paused = await waitUntil(timeout: 8) {
+            follow(client, with: player, &sync)
+            let state = player.snapshot().player
+            return !state.playing && abs(state.posUs - 20_000_000) < 50_000
+        }
+        XCTAssertTrue(paused, "the host paused: \(player.snapshot())")
+    }
+
+    private func waitForSync(_ client: PartyClient, _ player: PartyGuestPlayer, _ sync: inout PartySyncController, key: String) async throws {
+        var history: [String] = []
+        let deadline = Date().addingTimeInterval(40)
+        while Date() < deadline {
+            follow(client, with: player, &sync)
+            let state = player.snapshot().player
+            if state.key == key, state.playing, sync.status == .inSync { return }
+            let line = "\(state.key ?? "-") ready \(state.ready) playing \(state.playing) \(sync.status) drift \(sync.driftUs.map(String.init) ?? "-")"
+            if history.last != line { history.append(line) }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("the guest never got in time on \(key):\n" + history.suffix(40).joined(separator: "\n"))
+        throw CancellationError()
+    }
+
+    /// YouTube's Opus comes in WebM, which AVFoundation does not open: the guest repackages it.
+    func testAWebmSongIsRepackagedOnTheGuest() async throws {
+        let webm = FileManager.default.temporaryDirectory.appendingPathComponent("party-\(UUID().uuidString).webm")
+        try XCTUnwrap(OpusTestFixture.webm).write(to: webm)
+        defer { try? FileManager.default.removeItem(at: webm) }
+        let info = try await PartyFileAudio(url: webm).info()
+        XCTAssertEqual(info.mime, PartyMime.webm)
+        let (host, port) = try await openHost(files: ["opus": webm])
+        defer { host.server.close() }
+        let song = track("opus", seconds: 1, mime: PartyMime.webm)
+        let now = Host.nowUs()
+        host.server.run { $0.setTracks(song, next: nil) }
+        host.server.run { $0.setTimeline(PartyTimeline(seq: 1, key: "opus", playing: false, posUs: 200_000, atUs: now,
+                                                       ratePpm: PartyTimeline.normalPpm)) }
+        let client = try guest("a", port: port, code: "invite42")
+        let player = PartyGuestPlayer()
+        defer {
+            player.stop()
+            client.leave()
+        }
+        var sync = PartySyncController()
+        let ready = await waitUntil(timeout: 20) {
+            follow(client, with: player, &sync)
+            let state = player.snapshot().player
+            return state.key == "opus" && state.ready && !state.failed
+        }
+        XCTAssertTrue(ready, "\(player.snapshot())")
+    }
+
+    func testASongTheHostNoLongerHasIsSaidToBeUnplayable() {
+        let player = PartyGuestPlayer()
+        defer { player.stop() }
+        player.carryOut(.load(key: "gone", posUs: 0), source: { _ in nil })
+        XCTAssertTrue(player.snapshot().player.failed)
+    }
+}

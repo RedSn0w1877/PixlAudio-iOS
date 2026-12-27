@@ -100,10 +100,12 @@ targets:
           - io.github.redsn0w1877.pixlaudio.cloud-prepare
           - io.github.redsn0w1877.pixlaudio.cloud-processing
           - io.github.redsn0w1877.pixlaudio.brain-refresh
-        NSLocalNetworkUsageDescription: PixlAudio connects to AI servers you run on your local network.
+        # Listen Party finds and plays with phones on the same Wi-Fi (Bonjour, then plain TCP); AI servers are the other use.
+        NSLocalNetworkUsageDescription: PixlAudio finds phones nearby for a Listen Party and plays music with them over your Wi-Fi. It also connects to AI servers you run on your local network.
+        NSBonjourServices: [_pixlparty._tcp]
         # Song Tap: the camera reads another phone's code; Bluetooth finds a phone nearby (milestone 2). Both are asked for
         # only when the listener first uses that part of Song Tap. No entitlements: neither needs one.
-        NSCameraUsageDescription: PixlAudio uses the camera to read a Song Tap code from another phone.
+        NSCameraUsageDescription: PixlAudio uses the camera to read a Song Tap or Listen Party code from another phone.
         NSBluetoothAlwaysUsageDescription: PixlAudio uses Bluetooth to find a phone nearby for Song Tap.
         # Ask Taizo's mic (redesign 2, as Android's recognizer): asked for on the first tap of the mic only.
         NSMicrophoneUsageDescription: PixlAudio listens when you tap the mic to ask Taizo something.

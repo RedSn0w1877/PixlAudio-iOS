@@ -61,6 +61,8 @@ nonisolated enum SettingsCategory: String, Hashable, Sendable, CaseIterable, Ide
     case sing = "sing"
     /// Song Tap (2026-11-20): send the song that is playing to a phone nearby; its own category, after Sing, on Android too.
     case songTap = "song_tap"
+    /// Listen Party (2026-12-27): two to four phones in one room play one song together; after Song Tap, on Android too.
+    case listenParty = "listen_party"
     case behavior = "behavior"
     case ai = "ai"
     /// Endless Listening's own small category (host notes, how it works): shown without developer mode.
@@ -83,6 +85,7 @@ nonisolated enum SettingsCategory: String, Hashable, Sendable, CaseIterable, Ide
         case .lyrics: "Lyrics"
         case .sing: "Sing"
         case .songTap: "Song Tap"
+        case .listenParty: "Listen Party"
         case .behavior: "Gestures & haptics"
         case .ai: "AI features"
         case .endless: "Endless Listening"
@@ -103,6 +106,7 @@ nonisolated enum SettingsCategory: String, Hashable, Sendable, CaseIterable, Ide
         case .lyrics: "quote.bubble"
         case .sing: "music.mic"
         case .songTap: "iphone.radiowaves.left.and.right"
+        case .listenParty: "hifispeaker.2"
         case .behavior: "hand.tap"
         case .ai: "sparkles"
         case .endless: "infinity"
@@ -306,6 +310,8 @@ nonisolated enum AppCover: Hashable, Sendable, Identifiable {
     case endlessIntro
     /// Song Tap (2026-11-20, Android `Screen.SongTap`): send the song that is playing to a phone nearby, or take one.
     case songTap
+    /// Listen Party (2026-12-27, Android `Screen.ListenParty`): host one, or join one nearby.
+    case listenParty
     /// Cover Flow (2026-12-03, Android `Screen.CoverFlow`): the iPod-style carousel and shuffle, from Library's header
     /// button or by turning the phone on Library (`rotated`: then turning it back closes it).
     case coverFlow(rotated: Bool)
@@ -322,6 +328,7 @@ nonisolated enum AppCover: Hashable, Sendable, Identifiable {
         case .backupExport: "backupExport"
         case .endlessIntro: "endlessIntro"
         case .songTap: "songTap"
+        case .listenParty: "listenParty"
         case .coverFlow: "coverFlow"
         }
     }

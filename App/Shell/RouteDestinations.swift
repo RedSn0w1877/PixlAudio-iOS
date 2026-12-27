@@ -102,6 +102,7 @@ struct CoverDestination: View {
             case .backupExport: BackupExportCover()
             case .endlessIntro: EndlessIntroView()
             case .songTap: SongTapView()
+            case .listenParty: ListenPartyView()
             case .coverFlow(let rotated): CoverFlowView(openedByRotation: rotated)
             }
         }

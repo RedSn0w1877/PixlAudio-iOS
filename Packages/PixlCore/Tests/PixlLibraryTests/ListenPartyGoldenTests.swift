@@ -57,6 +57,7 @@ struct PartyGoldenScript {
             PartyTimeline(seq: l("seq"), key: s("key"), playing: m.flag("play"), posUs: l("pos"), atUs: l("at"), ratePpm: l("rate"))
         }
         let c = Int(l("c"))
+        let effects: [PartyGuestEffect]
         let now = l("now")
         switch m.type {
         case "wire":
@@ -130,13 +131,15 @@ struct PartyGoldenScript {
         case "guest_new":
             guest = PartyGuest(guestId: "g1", name: "Pixel", platform: "android", inviteCode: s("code"))
             return "ok"
-        case "guest_connected": return showGuest(guest.connected(nowUs: now))
-        case "guest_closed": return showGuest(guest.closed(nowUs: now))
-        case "guest_line": return showGuest(guest.line(s("line"), nowUs: now))
-        case "guest_tick": return showGuest(guest.tick(nowUs: now, status: PartyStatus(wire: m["st"]), driftUs: m.long("drift")))
-        case "guest_leave": return showGuest(guest.leave())
+        case "guest_connected": effects = guest.connected(nowUs: now)
+        case "guest_closed": effects = guest.closed(nowUs: now)
+        case "guest_line": effects = guest.line(s("line"), nowUs: now)
+        case "guest_tick": effects = guest.tick(nowUs: now, status: PartyStatus(wire: m["st"]), driftUs: m.long("drift"))
+        case "guest_leave": effects = guest.leave()
         default: return "unknown"
         }
+        // Only now: the line says how the guest stands after the step.
+        return showGuest(effects)
     }
 
     private static func track(_ key: String?) -> PartyTrack? {

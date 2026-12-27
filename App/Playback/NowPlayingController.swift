@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import MediaPlayer
 import Observation
+import PixlLibrary
 import PixlModel
 import UIKit
 
@@ -27,6 +28,31 @@ final class NowPlayingController {
     /// Spotify Connect while it drives playback: the transport commands go there and the published position, rate
     /// and duration are the remote device's.
     weak var remote: (any RemotePlaybackOutput)?
+
+    /// What a Listen Party guest hears: it is the host's song, not one of this phone's queue. While it is set the Lock Screen
+    /// shows it, `remote` takes play and pause (this phone only), and the buttons that would change the music are off.
+    struct Party {
+        /// Nil until the host has said what plays.
+        var track: PartyTrack?
+        var hostName: String
+        var positionSeconds: Double
+        var isPlaying: Bool
+    }
+
+    var party: Party? {
+        didSet {
+            if (oldValue == nil) != (party == nil) {
+                let center = MPRemoteCommandCenter.shared()
+                for command in [center.nextTrackCommand, center.previousTrackCommand, center.changePlaybackPositionCommand,
+                                center.changeShuffleModeCommand, center.changeRepeatModeCommand] {
+                    command.isEnabled = party == nil
+                }
+                currentSongId = nil
+                currentArtwork = nil
+            }
+            update()
+        }
+    }
 
     init(engine: DualDeckEngine, artwork: ArtworkPipeline = .shared) {
         self.engine = engine
@@ -146,6 +172,10 @@ final class NowPlayingController {
     /// Republishes everything (song change, play/pause, seek, rate, queue).
     func update() {
         let center = MPNowPlayingInfoCenter.default()
+        if let party {
+            publish(party, to: center)
+            return
+        }
         guard let entry = engine.queue.current else {
             center.nowPlayingInfo = nil
             currentSongId = nil
@@ -186,11 +216,33 @@ final class NowPlayingController {
         if song.id != currentSongId {
             currentSongId = song.id
             currentArtwork = nil
-            loadArtwork(for: song)
+            loadArtwork(ArtworkSource(song: song), id: song.id)
         }
         if let currentArtwork { info[MPMediaItemPropertyArtwork] = currentArtwork }
         center.nowPlayingInfo = info
         refreshCommandStates()
+    }
+
+    private func publish(_ party: Party, to center: MPNowPlayingInfoCenter) {
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: party.track?.title ?? ListenPartyStrings.title,
+            MPMediaItemPropertyArtist: party.track?.artist ?? party.hostName,
+            MPMediaItemPropertyAlbumTitle: party.track?.album ?? "",
+            MPMediaItemPropertyPlaybackDuration: Double(party.track?.durationMs ?? 0) / 1000,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: party.positionSeconds,
+            MPNowPlayingInfoPropertyPlaybackRate: party.isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+        ]
+        let id = "party:" + (party.track?.key ?? "")
+        if id != currentSongId {
+            currentSongId = id
+            currentArtwork = nil
+            loadArtwork(ArtworkSource(uriString: party.track?.artURL), id: id)
+        }
+        if let currentArtwork { info[MPMediaItemPropertyArtwork] = currentArtwork }
+        center.nowPlayingInfo = info
+        MPRemoteCommandCenter.shared().likeCommand.isEnabled = false
     }
 
     private func refreshCommandStates() {
@@ -207,10 +259,9 @@ final class NowPlayingController {
         }
     }
 
-    private func loadArtwork(for song: Song) {
+    private func loadArtwork(_ source: ArtworkSource?, id songId: String) {
         artworkTask?.cancel()
-        guard let source = ArtworkSource(song: song) else { return }
-        let songId = song.id
+        guard let source else { return }
         artworkTask = Task { [weak self] in
             guard let self else { return }
             // 768 px (was 600): the Lock Screen and Control Center cover, iOS's stand-in for Android's widgets, which

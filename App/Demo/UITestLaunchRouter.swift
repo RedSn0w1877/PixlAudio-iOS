@@ -26,6 +26,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
     case settingsLyrics = "settingsCategory.lyrics"
     case settingsSing = "settingsCategory.sing"
     case settingsSongTap = "settingsCategory.song_tap"
+    case settingsListenParty = "settingsCategory.listen_party"
     case settingsAI = "settingsCategory.ai"
     /// AI features with a cloud assistant switched on (Gemini, the demo key): the optional "Cloud assistants" rows.
     case settingsAICloud = "settingsCategory.ai.cloud"
@@ -123,6 +124,11 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
     case aiPlaylist, taisChat, taisChatConversation, aiPlaylistLab
     /// Song Tap (2026-11-20): the full-screen surface, switched off (the turn-on card).
     case songTap
+    /// Listen Party (2026-12-27): a party nearby to join, hosting with three phones and one asking, being a guest, and after the end.
+    case listenParty
+    case listenPartyHost = "listenParty.host"
+    case listenPartyGuest = "listenParty.guest"
+    case listenPartyEnded = "listenParty.ended"
     /// Redesign batch 3: Endless Listening's introduction (a cover). The station itself plays in the normal player (2026-12-03).
     case endlessIntro
     /// Cover Flow full screen (2026-12-03; since 2026-12-04 opened by turning the phone on Library > Albums): the
@@ -235,6 +241,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
         case .settingsLyrics: return .settingsCategory(.lyrics)
         case .settingsSing: return .settingsCategory(.sing)
         case .settingsSongTap: return .settingsCategory(.songTap)
+        case .settingsListenParty: return .settingsCategory(.listenParty)
         case .settingsAI, .settingsAICloud, .settingsAILocalModel, .settingsAILocalModelReady,
              .settingsAILocalModelFailed:
             return .settingsCategory(.ai)
@@ -288,6 +295,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
         case .settingsPlaybackSpatial: return .settingsCategory(.playback)
         case .howPicksWork, .whyThisSong: return nil
         case .songTap: return nil
+        case .listenParty, .listenPartyHost, .listenPartyGuest, .listenPartyEnded: return nil
         case .endlessIntro: return nil
         case .coverFlow: return nil
         }
@@ -385,6 +393,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
             .setup
         case .aiPlaylistLab: .aiPlaylistLab
         case .songTap: .songTap
+        case .listenParty, .listenPartyHost, .listenPartyGuest, .listenPartyEnded: .listenParty
         case .endlessIntro: .endlessIntro
         case .coverFlow: .coverFlow(rotated: false)
         case .backupRestorePlan, .backupImportReport: .backupImport
