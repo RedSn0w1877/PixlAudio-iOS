@@ -1,9 +1,5 @@
 # PixlAudio for iOS
 
-<p align="center">
-  <img src="docs/brand/pixlaudio-icon.png" alt="PixlAudio icon" width="128"/>
-</p>
-
 A native iPhone music player — the iOS port of the PixlAudio Android app. Swift 6 and SwiftUI,
 **Liquid Glass only**, built exclusively from Apple's system frameworks (no third-party code in the app).
 A streaming player for your Spotify library: your liked songs and playlists come from Spotify, and each song plays
