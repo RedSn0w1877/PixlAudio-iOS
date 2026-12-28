@@ -199,10 +199,14 @@ final class ListenPartyTests: XCTestCase {
         defer { client.leave() }
         let isIn = await waitUntil(timeout: 10) { client.snapshot.stage == .inside }
         XCTAssertTrue(isIn)
+        let firstToken = client.snapshot.token
+        XCTAssertFalse(firstToken.isEmpty)
         client.dropConnectionForTesting()
-        let noticed = await waitUntil(timeout: 5) { client.snapshot.stage == .reconnecting }
-        XCTAssertTrue(noticed)
-        let isBack = await waitUntil(timeout: 10) { client.snapshot.stage == .inside && client.snapshot.offsetUs != nil }
+        // On this interface it is back within one look at the state: that it was let in anew shows in its new token.
+        let isBack = await waitUntil(timeout: 10) {
+            let now = client.snapshot
+            return now.stage == .inside && now.token != firstToken && now.offsetUs != nil
+        }
         XCTAssertTrue(isBack, "it did not come back")
         XCTAssertEqual(host.members.map(\.id), [PartyHost.hostId, "a"], "one phone, not two")
         XCTAssertTrue(host.requests.isEmpty, "a phone that was in is not asked about again")
