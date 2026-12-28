@@ -31,7 +31,8 @@ both repos; change both or neither). One phone hosts, up to three others hear th
 
 A Pixel 10 Pro hosted, an iPhone 16 Pro joined, both on their speakers: "90 % of the time catching up, and when it works it stutters".
 A correction was pause, seek, preroll and start on an AVPlayer. On a song that is still coming over the network that throws away what
-was loaded and takes seconds; the rules gave up on it after 2.5 s and began again. When it did play, the speed changed up to twice a
+was loaded: measured on a simulator with a FLAC arriving at 900 kB/s, the first jump took 7.2 s to sound and later ones 0.2 to 0.55 s.
+The rules gave up on it after 2.5 s and began again. When it did play, the speed changed up to twice a
 second, each time a possible dropout. Android's `RealRoomTest` reproduces both with the old rules (table in the Android handoff). The
 player and the rules were both replaced. Nobody measured the phones themselves.
 
@@ -39,7 +40,8 @@ player and the rules were both replaced. Nobody measured the phones themselves.
 
 Nothing ran on a phone. CI proves the rules, a real party over the loopback interface and the player against the host's line as
 AVFoundation reports it. It cannot prove: what is heard in the room (each phone's own output delay differs; that is what the timing
-slider is for), Bonjour and the Local Network question, a locked phone over a long party, and a weak Wi-Fi.
+slider is for; an AAC file that does not name its encoder padding is cut by 48 ms by AVFoundation and, as far as we know, not by
+ExoPlayer), Bonjour and the Local Network question, a locked phone over a long party, and a weak Wi-Fi.
 
 ## CI
 
