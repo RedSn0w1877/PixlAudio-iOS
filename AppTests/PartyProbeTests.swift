@@ -10,7 +10,7 @@ import XCTest
 @MainActor
 final class PartyProbeTests: XCTestCase {
     /// A file that arrives at `bytesPerSecond` from the moment it was made, as the host's own download does.
-    private struct SlowAudio: PartyAudioSource {
+    private nonisolated struct SlowAudio: PartyAudioSource {
         let file: PartyFileAudio
         let startedUs: Int64
         let bytesPerSecond: Int64
@@ -50,12 +50,10 @@ final class PartyProbeTests: XCTestCase {
         try AVAudioSession.sharedInstance().setCategory(.playback)
         try AVAudioSession.sharedInstance().setActive(true)
         let source = SlowAudio(file: PartyFileAudio(url: url), startedUs: PartyClock.nowUs(), bytesPerSecond: bytesPerSecond)
-        let port = Mutex<UInt16?>(nil)
         let ready = expectation(description: "port")
         let host = PartyHost(partyId: "p", hostName: "Host", hostPlatform: "ios", inviteCode: "invite42", newToken: { PartyNetwork.secret(32) })
-        final class Box: Sendable { let port = Mutex<UInt16?>(nil) }
+        nonisolated final class Box: Sendable { let port = Mutex<UInt16?>(nil) }
         let box = Box()
-        _ = port
         let server = PartyServer(host: host, advertisedName: nil, clockUs: PartyClock.nowUs, audio: { _ in source }, onEvent: { event in
             if case .ready(let p) = event { box.port.withLock { $0 = p }; ready.fulfill() }
         })
@@ -117,7 +115,7 @@ final class PartyProbeTests: XCTestCase {
         }
     }
 
-    private final class Growing: Sendable {
+    private nonisolated final class Growing: Sendable {
         let data: Data
         let startedUs = PartyClock.nowUs()
         let log = Mutex<[String]>([])
@@ -184,10 +182,10 @@ final class PartyProbeTests: XCTestCase {
         try session.setCategory(.playback)
         try session.setActive(true)
         let engine = AVAudioEngine()
-        final class Box: Sendable { let log = Mutex<[String]>([]) }
+        nonisolated final class Box: Sendable { let log = Mutex<[String]>([]) }
         let box = Box()
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
-        let node = AVAudioSourceNode(format: format) { silent, stamp, frames, _ in
+        let node = AVAudioSourceNode(format: format) { @Sendable silent, stamp, frames, _ in
             let now = mach_absolute_time()
             let host = stamp.pointee.mHostTime
             let flags = stamp.pointee.mFlags.rawValue
