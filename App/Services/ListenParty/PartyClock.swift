@@ -1,4 +1,3 @@
-import CoreMedia
 import Darwin
 import Foundation
 
@@ -15,10 +14,15 @@ nonisolated enum PartyClock {
         Int64(mach_continuous_time() * UInt64(timebase.numer) / UInt64(timebase.denom) / 1_000)
     }
 
-    /// The moment `partyUs` on the clock AVFoundation starts players by. The two only drift apart while the phone sleeps, so
-    /// the difference is measured afresh every time.
-    static func hostTime(at partyUs: Int64) -> CMTime {
-        let host = CMClockGetTime(CMClockGetHostTimeClock())
-        return CMTimeAdd(host, CMTime(value: partyUs - nowUs(), timescale: 1_000_000))
+    /// The clock the audio system stamps its buffers with; it stops while the phone sleeps.
+    static func uptimeUs(ticks: UInt64 = mach_absolute_time()) -> Int64 {
+        Int64(ticks * UInt64(timebase.numer) / UInt64(timebase.denom) / 1_000)
+    }
+
+    /// How far `nowUs` is ahead of `uptimeUs`: it only grows while the phone sleeps, so it is measured afresh now and then.
+    static func aheadOfUptimeUs() -> Int64 {
+        let before = uptimeUs()
+        let now = nowUs()
+        return now - before - (uptimeUs() - before) / 2
     }
 }

@@ -15,6 +15,8 @@ struct ListenPartyView: View {
     @State private var isScanning = false
     @State private var wrongCode = false
     @State private var camera: SongTapCamera?
+    @State private var showsDetails = false
+    @State private var hasCopied = false
     @State private var cameraStatus = SongTapCameraAccess.current()
 
     var body: some View {
@@ -311,6 +313,7 @@ struct ListenPartyView: View {
             timing(party)
             sectionTitle(ListenPartyStrings.phones(screen.members.count))
             memberList(screen.members) { _ in EmptyView() }
+            details(party)
         }
         glassButton(ListenPartyStrings.leave, systemImage: "rectangle.portrait.and.arrow.right", id: "listenParty.leave") { party.leave() }
     }
@@ -375,6 +378,53 @@ struct ListenPartyView: View {
                     .foregroundStyle(theme.onSurfaceVariant)
             }
             .padding(16)
+        }
+    }
+
+    /// Closed until asked for: how this phone keeps time, twice a second, and a button that copies all of it.
+    private func details(_ party: ListenPartyController) -> some View {
+        GlassCard(cornerRadius: 24, tint: theme.surfaceContainerHigh) {
+            VStack(alignment: .leading, spacing: 10) {
+                Button {
+                    showsDetails.toggle()
+                    hasCopied = false
+                } label: {
+                    HStack {
+                        Text(ListenPartyStrings.details)
+                            .pixlFont(.titleMedium)
+                            .foregroundStyle(theme.onSurface)
+                        Spacer()
+                        Image(systemName: showsDetails ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(theme.onSurfaceVariant)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("listenParty.details")
+                if showsDetails {
+                    TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(party.syncDetails()?.lines ?? [], id: \.self) { line in
+                                Text(line)
+                                    .pixlFont(.bodyMedium)
+                                    .foregroundStyle(theme.onSurface)
+                            }
+                        }
+                    }
+                    Text(ListenPartyStrings.detailsHint)
+                        .pixlFont(.bodySmall)
+                        .foregroundStyle(theme.onSurfaceVariant)
+                    smallButton(hasCopied ? ListenPartyStrings.detailsCopied : ListenPartyStrings.detailsCopy, fill: theme.primary, text: theme.onPrimary) {
+                        guard let details = party.syncDetails() else { return }
+                        UIPasteboard.general.string = details.report
+                        hasCopied = true
+                    }
+                    .accessibilityIdentifier("listenParty.copyDetails")
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

@@ -69,24 +69,57 @@ and keeps playing meanwhile.
 
 ## 5. The clock
 
-Four timestamps per ping: offset = ((t1 - t0) + (t2 - t3)) / 2, round trip = (t3 - t0) - (t2 - t1). Of the last 32 answers (30 s), the
-fastest round trip and up to four others within 1.5 times of it (+ 1 ms) are averaged; slower ones waited somewhere and say nothing. Ten
-pings on joining, then three every two seconds. After a reconnect the last known offset is used until the new one is measured. Timestamps are taken where the line is read and written, never on a UI thread.
+Four timestamps per ping: offset = ((t1 - t0) + (t2 - t3)) / 2, round trip = (t3 - t0) - (t2 - t1). One answer does not say when in between
+the host answered: the true offset is within half the round trip of the middle, and that range widens by 100 ppm as the answer ages (two
+crystals drift). `ClockSync` keeps up to 32 answers, dropping the widest, and holds the offset where all their ranges overlap. It moves only
+when an answer proves it wrong, and then only as far as it has to. An answer that waited for a sleeping radio has a wide range and moves
+nothing: phones sleep between Wi-Fi beacons, so most answers are like that, and all late in the same direction. When the ranges stop
+overlapping (a clock was set anew) the oldest answers go.
+
+Ten pings on joining, then three every two seconds. After a reconnect the last known offset is used until the new one is measured.
+Timestamps are taken where the line is read and written, never on a UI thread.
 
 ## 6. The timeline (host)
 
-Ten times a second the host reads what is audible: key, playing, position, rate. `AnchorTracker` sends a new `time` line at once for a
-pause, a seek, another song or speed, and otherwise the median of nine readings when it moved more than 3 ms or is two seconds old. While a
-party runs the host does not crossfade.
+Ten times a second the host reads what is audible: key, playing, position, rate. Every move of the line is a correction each guest has to
+make, so `AnchorTracker` moves it only for a reason: at once for a pause, another song or another speed; for a seek (more than 400 ms) with
+the second reading that shows it; for 80 to 400 ms when it lasts for eight readings, because a player's own word about its position wanders
+for a second or two after a start; otherwise to the median of nine readings when that is more than 6 ms away. The unmoved line is repeated
+every two seconds. While a party runs the host does not crossfade.
 
 ## 7. Staying on it (guest)
 
-`SyncController` runs ten times a second. Target = host position now + the listener's own correction.
+The music comes first: a correction nobody asked for must not be heard. `SyncController` runs ten times a second. Target = host position now
++ the listener's own correction.
 
-- A song is loaded silent. The guest starts a moment ahead of the line, exactly when the line gets there.
-- More than 60 ms off: start again, silently, having learned how late this phone's starts are.
-- Less: play up to 1.5 % faster or slower until it is within 2 ms. 15 ms or less counts as in sync.
+- A song is loaded silent and put on the line when it can play. It is silent until its place is known the first time; once it is heard it is
+  not muted or stopped again for a small difference.
+- After sound begins the player's position is believed only when two medians of five readings agree within 12 ms.
+- A small difference is walked off with one steady change of speed until it is gone, not a new one with every look.
+- A large one is a jump. Every jump makes the next one wait twice as long (up to a minute, until half a minute went well).
+- Told to play and silent: it is left alone for 3, then 6, 12 and 24 s before it is started again. A start that is slow must not be cancelled
+  by the next one, or it never comes.
 - The next song is queued in the guest's player and follows by itself; the `time` line then confirms it.
+- 30 ms or less counts as in sync, and still does up to 45.
+
+There are two kinds of player, and `seamless` says which:
+
+| | stops for a jump (ExoPlayer) | seamless (`PartyMixer`) |
+| --- | --- | --- |
+| position believed after | 700 ms | 200 ms |
+| walks off from / until | 15 ms / 5 ms | 8 ms / 2 ms |
+| at most | 1.2 % | 1 % |
+| jumps beyond | 90 ms | 60 ms |
+| first wait between jumps | 4 s | 1 s |
+| learns how late its starts are | yes | no, it knows |
+
+**iOS** plays a party through its own player and not through AVPlayer, which throws its buffer away for every change of place and drops out
+for a moment at a change of speed. The song is fetched once, first byte to last, decoded ahead into memory (`PartySongFeed`; FLAC while it
+still arrives) and handed out by `PartyMixer`, which knows at which moment each sample is heard: a jump is a 15 ms cross-fade, a change of
+speed is resampling, and after running dry it takes up its place on the line by itself once half a second is there.
+
+**Sync details** on a guest's screen says how it keeps time and what it did last (`SyncDetails`, the same lines on both), with a button that
+copies them. It names no song, phone or address.
 
 ## 8. The timing slider
 

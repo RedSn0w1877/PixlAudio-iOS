@@ -324,7 +324,7 @@ final class ListenPartyTests: XCTestCase {
             player.stop()
             client.leave()
         }
-        var sync = PartySyncController()
+        var sync = PartySyncController(seamless: true)
 
         try await waitForSync(client, player, &sync, key: "song1")
         // Where the guest is against where the host's line says, read here and not by the controller that steers by it.
@@ -369,6 +369,155 @@ final class ListenPartyTests: XCTestCase {
         throw CancellationError()
     }
 
+    // MARK: The first real party's trouble
+
+    /// A file that arrives at `bytesPerSecond` from the moment it was made, as the host's own download does.
+    private nonisolated struct SlowAudio: PartyAudioSource {
+        let file: PartyFileAudio
+        let startedUs = PartyClock.nowUs()
+        let bytesPerSecond: Int64
+
+        private func arrived() -> Int64 { (PartyClock.nowUs() - startedUs) * bytesPerSecond / 1_000_000 }
+
+        @concurrent func info() async throws -> (length: Int64, mime: String) { try await file.info() }
+
+        @concurrent func read(from offset: Int64, upTo end: Int64) async throws -> Data {
+            while arrived() <= offset { try await Task.sleep(for: .milliseconds(20)) }
+            return try await file.read(from: offset, upTo: min(end, arrived()))
+        }
+    }
+
+    private nonisolated final class Port: Sendable { let value = Mutex<UInt16?>(nil) }
+
+    /// Two channels at 44.1 kHz: noise (so that it is as big as music), and a loud tick of 5 ms at every full second.
+    private func ticking(_ ext: String, seconds: Int, noise: Float) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("party-\(UUID().uuidString).\(ext)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        let settings: [String: Any] = ext == "flac"
+            ? [AVFormatIDKey: kAudioFormatFLAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16]
+            : [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 256_000]
+        let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44_100))
+        buffer.frameLength = 44_100
+        var state: UInt64 = 1
+        for _ in 0..<seconds {
+            for c in 0..<2 {
+                let lane = try XCTUnwrap(buffer.floatChannelData)[c]
+                for i in 0..<44_100 {
+                    state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                    lane[i] = noise * (Float(state >> 40) / Float(1 << 24) - 0.5) + (i < 220 ? 0.8 * sin(Float(i) * 0.3) : 0)
+                }
+            }
+            try file.write(from: buffer)
+        }
+        return url
+    }
+
+    /// The host is still fetching the song, and the guest joins in its middle. The first version stopped, looked for its place
+    /// and started over for nine tenths of the time; now nothing but the wait for the first bytes may be silent.
+    func testASongThatIsStillArrivingPlaysOnOnceItPlays() async throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback)
+        try session.setActive(true)
+        for (ext, mime) in [("flac", PartyMime.flac), ("m4a", PartyMime.mp4)] {
+            let slow = SlowAudio(file: PartyFileAudio(url: try ticking(ext, seconds: 100, noise: 0.05)), bytesPerSecond: 900_000)
+            let rules = PartyHost(partyId: "p", hostName: "Host", hostPlatform: "ios", inviteCode: "invite42",
+                                  newToken: { PartyNetwork.secret(32) })
+            let port = Port()
+            let server = PartyServer(host: rules, advertisedName: nil, clockUs: { PartyClock.nowUs() + Self.hostAheadUs }, audio: { _ in slow },
+                                     onEvent: { event in if case .ready(let number) = event { port.value.withLock { $0 = number } } })
+            server.start()
+            defer { server.close() }
+            _ = await waitUntil(timeout: 10) { port.value.withLock { $0 } != nil }
+            let song = track("song", seconds: 100, mime: mime)
+            let beganUs = PartyClock.nowUs() + Self.hostAheadUs
+            server.run { $0.setTracks(song, next: nil) }
+            server.run { $0.setTimeline(PartyTimeline(seq: 1, key: "song", playing: true, posUs: 30_000_000, atUs: beganUs,
+                                                      ratePpm: PartyTimeline.normalPpm)) }
+            let client = try guest("a", port: try XCTUnwrap(port.value.withLock { $0 }), code: "invite42")
+            let player = PartyGuestPlayer()
+            defer {
+                player.stop()
+                client.leave()
+            }
+            var sync = PartySyncController(seamless: true)
+            let sounds = await waitUntil(timeout: 30) {
+                follow(client, with: player, &sync)
+                return player.snapshot().player.playing
+            }
+            XCTAssertTrue(sounds, "\(ext) never played: \(player.details)")
+            var silent = 0, looks = 0, late = 0
+            var worst: Int64 = 0
+            let until = PartyClock.nowUs() + 20_000_000
+            while PartyClock.nowUs() < until {
+                follow(client, with: player, &sync)
+                let (state, atUs) = player.snapshot()
+                looks += 1
+                if !state.playing { silent += 1 }
+                let off = abs(state.posUs - (30_000_000 + atUs + Self.hostAheadUs - beganUs))
+                worst = max(worst, off)
+                if off > 30_000 { late += 1 }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            let said = "\(ext): silent \(silent), late \(late) of \(looks), \(worst) us at worst\n\(player.details)\n"
+                + sync.notes.map { "\($0.what) \($0.driftUs)" }.joined(separator: ", ")
+            XCTAssertEqual(silent, 0, said)
+            XCTAssertEqual(sync.starts, 1, said)
+            XCTAssertLessThan(late, looks / 20, said)
+            XCTAssertEqual(sync.status, .inSync, said)
+        }
+    }
+
+    /// What reaches the speaker, against what was written into the file: the ticks have to come at the full seconds, wherever
+    /// in the song the guest comes in.
+    func testEveryFormatIsHeardWhereItBelongsInTheSong() async throws {
+        for (ext, mime) in [("flac", PartyMime.flac), ("m4a", PartyMime.mp4)] {
+            let (host, port) = try await openHost(files: ["song": try ticking(ext, seconds: 60, noise: 0)])
+            defer { host.server.close() }
+            let song = track("song", seconds: 60, mime: mime)
+            host.server.run { $0.setTracks(song, next: nil) }
+            let client = try guest("a", port: port, code: "invite42")
+            defer { client.leave() }
+            let knows = await waitUntil(timeout: 10) { client.snapshot.track != nil }
+            XCTAssertTrue(knows)
+            let url = try XCTUnwrap(client.snapshot.url(for: song))
+            for startUs in [100_000, 7_300_000, 41_600_000] as [Int64] {
+                let ticks = try await tickTimes(url, mime, from: startUs)
+                XCTAssertGreaterThanOrEqual(ticks.count, 2, "\(ext) from \(startUs)")
+                for tick in ticks {
+                    let off = tick - (tick + 500_000) / 1_000_000 * 1_000_000
+                    XCTAssertLessThan(abs(off), 1_500, "\(ext) from \(startUs): a tick at \(tick)")
+                }
+            }
+        }
+    }
+
+    /// Decodes three seconds from `startUs` on and returns where in the song (µs) a tick begins.
+    private func tickTimes(_ url: URL, _ mime: String, from startUs: Int64) async throws -> [Int64] {
+        let mixer = PartyMixer()
+        let feed = try PartySongFeed(id: 1, url: url, mime: mime) { mixer.wantedFrame(1, nowUs: 0) }
+        defer { feed.close() }
+        mixer.load(feed.reel, id: 1, posUs: startUs)
+        let isThere = await waitUntil(timeout: 20) { feed.reel.window.to > startUs * 48 / 1_000 + 170_000 || feed.failure != nil }
+        XCTAssertTrue(isThere && feed.failure == nil, feed.failure ?? "nothing was decoded")
+        mixer.start(PartyLocalLine(posUs: startUs, atUs: 0, ratePpm: PartyTimeline.normalPpm))
+        var left = [Float](repeating: 0, count: 480), right = left
+        var found: [Int64] = []
+        var quiet = 48_000
+        for step in 0..<300 {
+            mixer.render(left: &left, right: &right, frames: 480, heardAtUs: Int64(step) * 10_000)
+            for i in 0..<480 {
+                if abs(left[i]) > 0.25 {
+                    if quiet > 4_800 { found.append(startUs + Int64(step) * 10_000 + Int64(i) * 1_000 / 48) }
+                    quiet = 0
+                } else {
+                    quiet += 1
+                }
+            }
+        }
+        return found
+    }
+
     /// YouTube's Opus comes in WebM, which AVFoundation does not open: the guest repackages it.
     func testAWebmSongIsRepackagedOnTheGuest() async throws {
         let webm = FileManager.default.temporaryDirectory.appendingPathComponent("party-\(UUID().uuidString).webm")
@@ -389,7 +538,7 @@ final class ListenPartyTests: XCTestCase {
             player.stop()
             client.leave()
         }
-        var sync = PartySyncController()
+        var sync = PartySyncController(seamless: true)
         let ready = await waitUntil(timeout: 20) {
             follow(client, with: player, &sync)
             let state = player.snapshot().player

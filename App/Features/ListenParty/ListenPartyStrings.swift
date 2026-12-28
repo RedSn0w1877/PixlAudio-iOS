@@ -76,6 +76,12 @@ nonisolated enum ListenPartyStrings {
     static var held: String { String(localized: "Paused on this phone") }
     static var leave: String { String(localized: "Leave party") }
 
+    // How this phone keeps time, for a report when phones drift apart.
+    static var details: String { String(localized: "Sync details") }
+    static var detailsHint: String { String(localized: "Phones out of step? Copy this while it happens and send it along.") }
+    static var detailsCopy: String { String(localized: "Copy details") }
+    static var detailsCopied: String { String(localized: "Copied") }
+
     static func status(_ status: PartyStatus) -> String {
         switch status {
         case .loading: String(localized: "Loading")

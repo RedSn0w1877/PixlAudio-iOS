@@ -88,7 +88,7 @@ struct PartyGoldenScript {
             return "ok"
         case "clock":
             let ok = clock.add(t0: l("t0"), t1: l("t1"), t2: l("t2"), t3: l("t3"))
-            return "\(ok) \(Self.show(clock.offsetUs)) \(Self.show(clock.bestRttUs))"
+            return "\(ok) \(Self.show(clock.offsetUs)) \(Self.show(clock.boundUs)) \(Self.show(clock.bestRttUs))"
 
         case "anchor_new":
             anchor = PartyAnchorTracker()
@@ -98,14 +98,14 @@ struct PartyGoldenScript {
                 .message.encode() ?? "-"
 
         case "sync_new":
-            sync = PartySyncController()
+            sync = PartySyncController(seamless: m.flag("seamless"))
             return "ok"
         case "sync":
             let player = PartyPlayerSnapshot(key: m["pkey"], nextKey: m["pnext"], ready: m.flag("pready"), playing: m.flag("pplay"),
                                              posUs: l("ppos"), failed: m.flag("pfail"))
             let commands = sync.tick(nowUs: now, offsetUs: m.long("off"), timeline: m["seq"] == nil ? nil : timeline(),
                                      durationMs: l("dur"), nudgeUs: l("nudge"), player: player)
-            let state = "\(sync.status.rawValue) \(Self.show(sync.driftUs)) \(sync.startCompensationUs)"
+            let state = "\(sync.status.rawValue) \(Self.show(sync.driftUs)) \(sync.startCompensationUs) \(sync.starts) \(sync.notes.last?.what ?? "-")"
             return (commands.map(Self.show) + [state]).joined(separator: "; ")
 
         case "host_new":

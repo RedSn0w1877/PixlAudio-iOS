@@ -79,7 +79,7 @@ final class ListenPartyController {
     // Guest
     @ObservationIgnored private var client: PartyClient?
     @ObservationIgnored private var sound: PartyGuestPlayer?
-    @ObservationIgnored private var sync = PartySyncController()
+    @ObservationIgnored private var sync = PartySyncController(seamless: true)
     @ObservationIgnored private var isInterrupted = false
     @ObservationIgnored private var ownMusicWasQuiet = false
     @ObservationIgnored private var remote: PartyGuestRemote?
@@ -306,7 +306,7 @@ final class ListenPartyController {
         ownMusicWasQuiet = false
         shownTimeline = nil
         lastOffsetUs = nil
-        sync.reset()
+        sync.newParty()
         sound = PartyGuestPlayer()
         let rules = PartyGuest(guestId: PartyNetwork.secret(16), name: name, platform: "ios", inviteCode: code)
         let client = PartyClient(endpoint: endpoint, guest: rules) { [weak self] in
@@ -378,6 +378,21 @@ final class ListenPartyController {
         if player.key == now.track?.key, player.ready || player.playing { sound.setNext(now.next?.key, source: source) }
         show(sync.status, driftUs: sync.driftUs)
         updateLockScreen(now)
+    }
+
+    /// How this phone keeps time as a guest, for the listener to read and to send; nil in no party.
+    func syncDetails() -> PartySyncDetails? {
+        guard let client, let sound else { return nil }
+        let now = client.snapshot
+        let facts = sound.details
+        var player = facts.kind.isEmpty ? "nothing" : facts.kind
+        if let failure = facts.failure { player += " (\(failure))" }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        return PartySyncDetails(nowUs: PartyClock.nowUs(), app: "iOS \(version)", status: sync.status, driftUs: sync.driftUs,
+                                startCompensationUs: sync.startCompensationUs, starts: sync.starts, gaps: facts.dryRuns,
+                                clockBoundUs: now.clockBoundUs, bestRttUs: now.bestRttUs, lastRttUs: now.lastRttUs, player: player,
+                                fetchedPercent: facts.fetchedPercent, aheadMs: facts.aheadMs, latencyUs: Int64(facts.latencyMs * 1_000),
+                                nudgeMs: nudgeMs, notes: sync.notes)
     }
 
     private func show(_ status: PartyStatus, driftUs: Int64?) {

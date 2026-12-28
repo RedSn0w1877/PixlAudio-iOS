@@ -254,4 +254,30 @@ struct ListenPartySyncTests {
         }
         #expect(guest.stage == .inside)
     }
+
+    /// The Android `PartyCoreTest` says the same lines.
+    @Test func theSyncDetailsSayItInTheSameWordsOnBothPhones() {
+        var details = PartySyncDetails(
+            nowUs: 60 * Self.second, app: "Test 1", status: .inSync, driftUs: -3_600, startCompensationUs: 71_200, starts: 2, gaps: 1,
+            clockBoundUs: 2_400, bestRttUs: 4_100, lastRttUs: 87_900, player: "FLAC", fetchedPercent: 62, aheadMs: 35_400, latencyUs: 12_300,
+            nudgeMs: 0, notes: [PartySyncNote(atUs: 10 * Self.second, what: "place", driftUs: 0),
+                                PartySyncNote(atUs: 47_550_000, what: "rate 3000", driftUs: -12_400)])
+        #expect(details.report == """
+            Listen Party sync, Test 1
+            Now: synced, off by -4 ms
+            Host clock: within 2 ms, ping 4 ms at best, 88 ms last
+            Song: FLAC, 62 % here, 35 s ahead
+            Starts: 2, gaps: 1, start delay 71 ms, output 12 ms
+            12.4 s ago: rate 3000, -12 ms
+            50.0 s ago: place
+
+            """)
+        details.driftUs = nil
+        details.clockBoundUs = nil
+        details.fetchedPercent = -1
+        details.latencyUs = nil
+        details.nudgeMs = 40
+        #expect(details.lines == ["Now: synced, finding its place", "Host clock: not known yet", "Song: FLAC, 35 s ahead",
+                                  "Starts: 2, gaps: 1, start delay 71 ms, slider 40 ms"])
+    }
 }

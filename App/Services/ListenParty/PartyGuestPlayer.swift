@@ -1,113 +1,89 @@
 import AVFoundation
-import CoreMedia
 import Foundation
 import PixlLibrary
 import PixlNet
+import Synchronization
 
-/// The player a guest hears the party through: its own `AVQueuePlayer`, apart from PixlAudio's decks (their queue stays as it
-/// was). It carries out `PartySyncController`'s commands: songs come from the host's media route, starts are scheduled on the
-/// host clock (`setRate(_:time:atHostTime:)`), and small differences are walked off with a rate a listener can't hear.
+/// The player a guest hears the party through, apart from PixlAudio's decks (their queue stays as it was).
+///
+/// It is not an `AVPlayer`: one of those has to stop, throw away what it has loaded and start again to change its place, and
+/// drops out for a moment when its speed changes, so every correction was a hole in the music and the next reason for one.
+/// Here the song is decoded into memory (`PartySongFeed`) and `PartyMixer` hands the speaker the sample that belongs to each
+/// moment. Being early or late is corrected inside the sound.
 @MainActor
 final class PartyGuestPlayer {
     /// One song of the party on this phone.
-    private final class Entry {
+    private struct Entry {
+        let id: Int
         let key: String
-        var item: AVPlayerItem?
-        /// Fetching and repackaging a WebM file (AVFoundation plays Opus only out of MP4).
-        var preparing: Task<Void, Never>?
-        var file: URL?
-        var failed = false
-        /// Where to be once the item can seek.
-        var wantedUs: Int64?
-        var seeking = false
-
-        init(key: String) { self.key = key }
+        /// Nil when the host does not have the song any more.
+        let feed: PartySongFeed?
+        /// Where it waits before its first start.
+        var restUs: Int64 = 0
     }
 
-    /// How far ahead of the line a start aims: time for the seek and for the first samples. Longer when the first try was late.
-    private static let leadsUs: [Int64] = [280_000, 550_000, 1_100_000]
+    /// For the details screen.
+    struct Details: Equatable {
+        var kind = ""
+        var fetchedPercent = 0
+        var aheadMs: Int64 = 0
+        var latencyMs = 0.0
+        var dryRuns = 0
+        var jumps = 0
+        var failure: String?
+    }
 
-    private var player = PartyGuestPlayer.makePlayer()
+    private let mixer = PartyMixer()
+    private let output: PartyOutput
     private var current: Entry?
     private var queued: Entry?
-    private var startTask: Task<Void, Never>?
-    /// The sound of the last start begins at this moment.
-    private var soundFromUs = Int64.max
-    private var generation = 0
-    private var audible = true
+    private var nextId = 1
+    /// Told to play and not told to stop: the engine has to run.
+    private var wantsSound = false
+    private var line: PartyLocalLine?
 
-    private static func makePlayer() -> AVQueuePlayer {
-        let player = AVQueuePlayer()
-        // A scheduled start needs this off; a stall then stops the player and the controller starts it again in the right place.
-        player.automaticallyWaitsToMinimizeStalling = false
-        player.allowsExternalPlayback = false
-        player.actionAtItemEnd = .pause
-        return player
-    }
+    init() { output = PartyOutput(mixer: mixer) }
 
     // MARK: What it is doing
 
     /// The state for the controller and the moment it was read.
     func snapshot() -> (player: PartyPlayerSnapshot, nowUs: Int64) {
         followQueue()
-        settle()
-        let before = PartyClock.nowUs()
-        let position = positionUs
-        let nowUs = before + (PartyClock.nowUs() - before) / 2
-        let moving = player.rate != 0 && player.timeControlStatus == .playing && nowUs >= soundFromUs
-        return (PartyPlayerSnapshot(key: current?.key, nextKey: queued?.item == nil ? nil : queued?.key, ready: isReady,
-                                    playing: moving, posUs: position, failed: hasFailed), nowUs)
+        if wantsSound { output.keepRunning() }
+        let nowUs = PartyClock.nowUs()
+        let report = mixer.report
+        let isMine = report.id == current?.id
+        let playing = isMine && report.isSounding && output.isRunning
+        return (PartyPlayerSnapshot(key: current?.key, nextKey: queued?.key, ready: isReady(nowUs), playing: playing,
+                                    posUs: isMine ? report.position(at: nowUs) : current?.restUs ?? 0,
+                                    failed: current.map { $0.feed == nil || $0.feed?.failure != nil } ?? false), nowUs)
     }
 
-    private var positionUs: Int64 {
-        guard let current else { return 0 }
-        if let wanted = current.wantedUs { return wanted }
-        guard let item = current.item else { return 0 }
-        let timebase = item.timebase.map { CMTimebaseGetTime($0) } ?? .invalid
-        let time = timebase.isNumeric ? timebase : item.currentTime()
-        return time.isNumeric ? max(0, Int64(time.seconds * 1_000_000)) : 0
+    /// Enough of the song around the place it would start from.
+    private func isReady(_ nowUs: Int64) -> Bool {
+        guard let current, let feed = current.feed else { return false }
+        return feed.isReady(at: mixer.wantedFrame(current.id, nowUs: nowUs) ?? 0)
     }
 
-    private var hasFailed: Bool {
-        guard let current else { return false }
-        return current.failed || current.item?.status == .failed || player.status == .failed
+    var details: Details {
+        let report = mixer.report
+        var details = Details(latencyMs: output.latencyMs, dryRuns: report.dryRuns, jumps: report.jumps)
+        guard let feed = current?.feed else { return details }
+        let progress = feed.fetch.progress
+        details.kind = feed.kind
+        details.failure = feed.failure
+        if let total = progress.total, total > 0 { details.fetchedPercent = Int(progress.received * 100 / total) }
+        let here = report.position(at: PartyClock.nowUs()) * 48 / 1_000
+        details.aheadMs = max(0, feed.reel.window.to - here) / 48
+        return details
     }
 
-    /// Enough of the song around the place it stands to start at once.
-    private var isReady: Bool {
-        guard let current, let item = current.item, item.status == .readyToPlay, !current.seeking, current.wantedUs == nil else {
-            return false
-        }
-        if item.isPlaybackLikelyToKeepUp || item.isPlaybackBufferFull { return true }
-        let now = item.currentTime()
-        let duration = item.duration
-        if duration.isNumeric, CMTimeSubtract(duration, now).seconds < 0.5 { return true }
-        return item.loadedTimeRanges.contains { value in
-            let range = value.timeRangeValue
-            guard CMTimeRangeContainsTime(range, time: now) else { return false }
-            return CMTimeSubtract(range.end, now).seconds >= 2 || (duration.isNumeric && CMTimeSubtract(duration, range.end).seconds < 0.5)
-        }
-    }
-
-    /// The queue went on to the next song by itself.
+    /// The mixer went on to the next song by itself.
     private func followQueue() {
-        guard let queued, let item = queued.item, player.currentItem === item else { return }
-        discard(current)
+        guard let queued, mixer.report.id == queued.id else { return }
+        current?.feed?.close()
         current = queued
         self.queued = nil
-        player.actionAtItemEnd = .pause
-    }
-
-    /// A freshly loaded song goes to its place as soon as it can.
-    private func settle() {
-        guard let entry = current, let wanted = entry.wantedUs, !entry.seeking, let item = entry.item, item.status == .readyToPlay,
-              startTask == nil else { return }
-        entry.seeking = true
-        Task {
-            _ = await player.seek(to: Self.time(wanted), toleranceBefore: .zero, toleranceAfter: .zero)
-            entry.seeking = false
-            if entry.wantedUs == wanted { entry.wantedUs = nil }
-        }
     }
 
     // MARK: What it is told
@@ -116,193 +92,191 @@ final class PartyGuestPlayer {
     func carryOut(_ command: PartyPlayerCommand, source: (String) -> (url: URL, mime: String)?) {
         switch command {
         case .load(let key, let posUs):
-            cancelStart()
-            if player.status == .failed { player = Self.makePlayer() }
-            player.pause()
-            player.removeAllItems()
-            player.actionAtItemEnd = .pause
-            discard(current)
-            discard(queued)
+            current?.feed?.close()
+            queued?.feed?.close()
             queued = nil
-            let entry = Entry(key: key)
-            entry.wantedUs = posUs
+            wantsSound = false
+            var entry = makeEntry(key, source)
+            entry.restUs = max(posUs, 0)
             current = entry
-            applyVolume()
-            guard let source = source(key) else {
-                entry.failed = true
-                return
-            }
-            prepare(entry, source)
+            if let feed = entry.feed { mixer.load(feed.reel, id: entry.id, posUs: posUs) }
         case .start(let key, let line):
-            start(key, line)
+            guard goTo(key) else { return }
+            wantsSound = true
+            output.keepRunning()
+            mixer.start(line)
         case .pause(let key, let posUs):
-            cancelStart()
-            player.pause()
-            guard goTo(key), let current else { return }
-            current.wantedUs = posUs
+            wantsSound = false
+            guard goTo(key) else { return }
+            mixer.pause(at: posUs)
         case .rate(let ppm):
-            let rate = Self.rate(ppm)
-            player.defaultRate = rate
-            if player.rate != 0, startTask == nil { player.rate = rate }
+            mixer.setRate(ppm: ppm)
         case .audible(let on):
-            audible = on
-            applyVolume()
+            mixer.setAudible(on)
         }
     }
 
     /// The song after this one: fetched ahead, and played on into without a gap.
     func setNext(_ key: String?, source: (String) -> (url: URL, mime: String)?) {
         guard queued?.key != key else { return }
-        if let item = queued?.item { player.remove(item) }
-        discard(queued)
+        // The mixer may be on it by now.
+        followQueue()
+        guard queued?.key != key, current?.key != key else { return }
+        mixer.follow(nil, id: 0)
+        queued?.feed?.close()
         queued = nil
-        player.actionAtItemEnd = .pause
-        guard let key, let current, current.key != key, let source = source(key) else { return }
-        let entry = Entry(key: key)
+        guard let key, current != nil else { return }
+        let entry = makeEntry(key, source)
+        guard let feed = entry.feed else { return }
         queued = entry
-        prepare(entry, source)
+        mixer.follow(feed.reel, id: entry.id)
     }
 
     /// Paused on this phone, whatever the party does.
     func hold() {
-        cancelStart()
-        player.pause()
+        wantsSound = false
+        mixer.pause(at: nil)
+        // The rules start over from here and take it that nothing was muted.
+        mixer.setAudible(true)
     }
 
     func stop() {
-        cancelStart()
-        player.pause()
-        player.removeAllItems()
-        discard(current)
-        discard(queued)
+        wantsSound = false
+        mixer.pause(at: nil)
+        output.stop()
+        current?.feed?.close()
+        queued?.feed?.close()
         current = nil
         queued = nil
-    }
-
-    // MARK: Loading
-
-    private func prepare(_ entry: Entry, _ source: (url: URL, mime: String)) {
-        guard source.mime == PartyMime.webm else {
-            var options: [String: Any] = [:]
-            // The host said what it is; the address alone may not (`.bin`).
-            if source.mime != PartyMime.unknown { options[AVURLAssetOverrideMIMETypeKey] = source.mime }
-            if source.mime == PartyMime.mpeg { options[AVURLAssetPreferPreciseDurationAndTimingKey] = true }
-            install(AVURLAsset(url: source.url, options: options), in: entry)
-            return
-        }
-        entry.preparing = Task { [weak self] in
-            do {
-                let file = try await Self.repackage(source.url)
-                guard !Task.isCancelled, let self else {
-                    try? FileManager.default.removeItem(at: file)
-                    return
-                }
-                entry.file = file
-                install(AVURLAsset(url: file), in: entry)
-            } catch {
-                if !Task.isCancelled { entry.failed = true }
-            }
-        }
-    }
-
-    private func install(_ asset: AVURLAsset, in entry: Entry) {
-        let item = AVPlayerItem(asset: asset)
-        // Rate changes of a percent or less by resampling: no artefacts, and the pitch moves less than anyone hears.
-        item.audioTimePitchAlgorithm = .varispeed
-        item.preferredForwardBufferDuration = 60
-        entry.item = item
-        if entry === current {
-            player.insert(item, after: nil)
-        } else if entry === queued, let playing = current?.item, player.canInsert(item, after: playing) {
-            player.insert(item, after: playing)
-            player.actionAtItemEnd = .advance
-        }
-    }
-
-    /// Fetches a whole WebM file from the host and writes its Opus audio into an MP4 file, bit for bit (`OpusRemuxer`).
-    @concurrent
-    nonisolated private static func repackage(_ url: URL) async throws -> URL {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 30
-        let session = URLSession(configuration: configuration)
-        defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        let output = try OpusRemuxer.remux(webm: data)
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("listen-party", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("mp4")
-        try output.mp4.write(to: file)
-        return file
     }
 
     /// Files an earlier party left behind (the app was closed in the middle of it).
     @concurrent
     nonisolated static func removeLeftovers() async {
-        try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("listen-party"))
+        try? FileManager.default.removeItem(at: PartyFetch.folder)
     }
 
-    private func discard(_ entry: Entry?) {
-        entry?.preparing?.cancel()
-        if let file = entry?.file { try? FileManager.default.removeItem(at: file) }
-    }
-
-    // MARK: Starting
-
-    private func cancelStart() {
-        generation += 1
-        startTask?.cancel()
-        startTask = nil
-        soundFromUs = .max
-        player.cancelPendingPrerolls()
+    private func makeEntry(_ key: String, _ source: (String) -> (url: URL, mime: String)?) -> Entry {
+        let id = nextId
+        nextId += 1
+        guard let (url, mime) = source(key) else { return Entry(id: id, key: key, feed: nil) }
+        let mixer = mixer
+        let feed = try? PartySongFeed(id: id, url: url, mime: mime) { mixer.wantedFrame(id, nowUs: PartyClock.nowUs()) }
+        return Entry(id: id, key: key, feed: feed)
     }
 
     /// Makes `key` the song the player is on; false when it is neither this one nor the queued one.
     private func goTo(_ key: String) -> Bool {
         if current?.key == key { return true }
-        guard let next = queued, next.key == key, next.item != nil else { return false }
-        player.advanceToNextItem()
-        discard(current)
+        followQueue()
+        if current?.key == key { return true }
+        guard let next = queued, next.key == key, mixer.skip() else { return false }
+        current?.feed?.close()
         current = next
         queued = nil
-        player.actionAtItemEnd = .pause
         return true
     }
+}
 
-    private func start(_ key: String, _ line: PartyLocalLine) {
-        cancelStart()
-        player.pause()
-        guard goTo(key), let entry = current, let item = entry.item else { return }
-        entry.wantedUs = nil
-        let mine = generation
-        let rate = Self.rate(line.ratePpm)
-        startTask = Task { [weak self] in
-            for lead in Self.leadsUs {
-                guard let self, mine == generation, item.status == .readyToPlay else { break }
-                let aimUs = PartyClock.nowUs() + lead
-                let time = Self.time(max(line.position(at: aimUs), 0))
-                _ = await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
-                guard mine == generation else { return }
-                if player.rate == 0, player.status == .readyToPlay, player.currentItem === item, item.status == .readyToPlay {
-                    _ = await player.preroll(atRate: rate)
-                }
-                guard mine == generation else { return }
-                // Late: the line has passed the place that was prepared. Once more, aiming further ahead.
-                guard PartyClock.nowUs() < aimUs - 15_000 || lead == Self.leadsUs.last else { continue }
-                player.defaultRate = rate
-                player.setRate(rate, time: time, atHostTime: PartyClock.hostTime(at: aimUs))
-                soundFromUs = aimUs
-                break
-            }
-            if let self, mine == generation { startTask = nil }
+/// The way from the mixer to the speaker: an `AVAudioEngine` with one source node.
+///
+/// Every buffer comes with the moment its first frame leaves for the speaker; what the hardware needs after that is the
+/// session's output latency, read again now and then because it changes with the route.
+@MainActor
+final class PartyOutput {
+    /// What the audio thread reads: written here, a few times a minute.
+    private nonisolated final class Clock: Sendable {
+        /// `PartyClock` minus the uptime clock the audio system stamps buffers with, and the output latency; µs.
+        let aheadUs = Atomic<Int64>(0)
+        let latencyUs = Atomic<Int64>(0)
+        let renderedAtUs = Atomic<Int64>(0)
+    }
+
+    private let mixer: PartyMixer
+    private let clock = Clock()
+    private var engine: AVAudioEngine?
+    private var observer: (any NSObjectProtocol)?
+    private var checkedAtUs: Int64 = 0
+    private var triedAtUs = Int64.min
+
+    init(mixer: PartyMixer) { self.mixer = mixer }
+
+    /// Buffers are being asked for right now.
+    var isRunning: Bool {
+        guard let engine, engine.isRunning else { return false }
+        return PartyClock.nowUs() - clock.renderedAtUs.load(ordering: .relaxed) < 400_000
+    }
+
+    var latencyMs: Double { Double(clock.latencyUs.load(ordering: .relaxed)) / 1_000 }
+
+    /// Starts the engine, or starts it again after a call or another route; cheap when it runs.
+    func keepRunning() {
+        let nowUs = PartyClock.nowUs()
+        if nowUs - checkedAtUs > 1_000_000 {
+            checkedAtUs = nowUs
+            measure()
+        }
+        if engine?.isRunning == true { return }
+        guard triedAtUs == .min || nowUs - triedAtUs > 500_000 else { return }
+        triedAtUs = nowUs
+        measure()
+        let engine = engine ?? makeEngine()
+        do {
+            try engine.start()
+        } catch {
+            // Another app has the sound; asked again in half a second.
         }
     }
 
-    private func applyVolume() { player.isMuted = !audible }
+    func stop() {
+        engine?.stop()
+        engine = nil
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+    }
 
-    private static func time(_ us: Int64) -> CMTime { CMTime(value: us, timescale: 1_000_000) }
-    private static func rate(_ ppm: Int64) -> Float { Float(Double(ppm) / 1_000_000) }
+    private func measure() {
+        clock.aheadUs.store(PartyClock.aheadOfUptimeUs(), ordering: .relaxed)
+        clock.latencyUs.store(Int64(AVAudioSession.sharedInstance().outputLatency * 1_000_000), ordering: .relaxed)
+    }
+
+    private func makeEngine() -> AVAudioEngine {
+        let engine = AVAudioEngine()
+        let node = Self.sourceNode(mixer, clock)
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: Self.format)
+        engine.prepare()
+        // Another route (headphones, a speaker) stops the engine: `keepRunning` starts it again at the next look.
+        observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) {
+            @Sendable [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.triedAtUs = .min
+                self?.keepRunning()
+            }
+        }
+        self.engine = engine
+        return engine
+    }
+
+    private nonisolated static var format: AVAudioFormat { AVAudioFormat(standardFormatWithSampleRate: PartyMixer.sampleRate, channels: 2)! }
+
+    /// Made off the main actor: its block runs on the audio thread.
+    private nonisolated static func sourceNode(_ mixer: PartyMixer, _ clock: Clock) -> AVAudioSourceNode {
+        AVAudioSourceNode(format: format) { isSilence, stamp, frames, list in
+            let nowUs = PartyClock.uptimeUs()
+            let leavesUs = stamp.pointee.mFlags.contains(.hostTimeValid) && stamp.pointee.mHostTime > 0
+                ? PartyClock.uptimeUs(ticks: stamp.pointee.mHostTime) : nowUs
+            let aheadUs = clock.aheadUs.load(ordering: .relaxed)
+            clock.renderedAtUs.store(nowUs + aheadUs, ordering: .relaxed)
+            let buffers = UnsafeMutableAudioBufferListPointer(list)
+            guard buffers.count == 2, let left = buffers[0].mData?.assumingMemoryBound(to: Float.self),
+                  let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+            let isHeard = mixer.render(left: left, right: right, frames: Int(frames),
+                                       heardAtUs: leavesUs + aheadUs + clock.latencyUs.load(ordering: .relaxed))
+            isSilence.pointee = ObjCBool(!isHeard)
+            return noErr
+        }
+    }
 }
 
 /// Keeps PixlAudio running in the background for as long as a party is open: iOS suspends an app that plays nothing, and a

@@ -18,6 +18,10 @@ nonisolated final class PartyClient: @unchecked Sendable {
         var timeline: PartyTimeline?
         /// The host's clock minus this phone's.
         var offsetUs: Int64?
+        /// The most `offsetUs` can be wrong by, the best and the last round trip: for the sync details.
+        var clockBoundUs: Int64?
+        var bestRttUs: Int64?
+        var lastRttUs: Int64?
         /// `http://<host>:<port>` and the token that opens it.
         var base = ""
         var token = ""
@@ -123,7 +127,8 @@ nonisolated final class PartyClient: @unchecked Sendable {
     private func publish() {
         if guest.stage == .inside, shared.withLock({ $0.snapshot.stage }) != .inside { arrivals += 1 }
         let fresh = Snapshot(stage: guest.stage, end: guest.end, hostName: guest.hostName, members: guest.members, track: guest.track,
-                             next: guest.next, timeline: guest.playable, offsetUs: guest.clock.offsetUs, base: base, token: guest.token,
+                             next: guest.next, timeline: guest.playable, offsetUs: guest.clock.offsetUs, clockBoundUs: guest.clock.boundUs,
+                             bestRttUs: guest.clock.bestRttUs, lastRttUs: guest.clock.lastRttUs, base: base, token: guest.token,
                              arrivals: arrivals)
         shared.withLock { $0.snapshot = fresh }
     }
