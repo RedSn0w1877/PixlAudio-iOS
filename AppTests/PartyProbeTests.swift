@@ -108,7 +108,8 @@ final class PartyProbeTests: XCTestCase {
             defer { try? FileManager.default.removeItem(at: file) }
             try bytes.write(to: file)
             let asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-            let track = try XCTUnwrap(try await asset.loadTracks(withMediaType: .audio).first)
+            let tracks = try await asset.loadTracks(withMediaType: .audio)
+            let track = try XCTUnwrap(tracks.first)
             let range = try await track.load(.timeRange)
             for from in [0.0, 5.3] {
                 let reader = try AVAssetReader(asset: asset)

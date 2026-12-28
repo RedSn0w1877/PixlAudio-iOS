@@ -13,15 +13,27 @@ both repos; change both or neither). One phone hosts, up to three others hear th
 - **Host**: ten times a second it reads the active deck's position and gives it to `PartyAnchorTracker`, which decides when a line is
   worth sending. While a seek is under way it says "not playing". Crossfade is suspended (`suspendTransitions(owner:)`): two songs at
   once cannot be followed. Guests get the current and the next song only, by a token.
-- **Guest**: `PartyGuestPlayer` is apart from the decks, whose queue stays as it was. `PartySyncController` says load, start, pause or
-  speed; a start seeks and prerolls a little ahead of the line and begins on the exact host time. Differences under 60 ms are walked
-  off with up to 1.5 % of speed; larger ones are a new start. Starting own music leaves the party.
-- **WebM**: AVFoundation does not open it, so a guest fetches the whole file from the host and repackages the Opus into MP4.
+- **Guest**: `PartyGuestPlayer` is apart from the decks, whose queue stays as it was, and it is not an AVPlayer (below).
+  `PartyFetch` gets the song once, first byte to last. `PartySongFeed` decodes it 15 s ahead into a `PartyReel` on a thread of its own:
+  FLAC while it still arrives (Core Audio with callbacks that wait for the bytes), anything else once the file is whole.
+  `PartyMixer` (PixlCore, tested sample by sample) hands `AVAudioSourceNode` the sample that belongs to each moment.
+  `PartySyncController(seamless: true)` says load, start, pause or speed. Starting own music leaves the party.
+- **WebM**: AVFoundation does not open it, so a guest repackages the Opus into MP4 (`OpusRemuxer`) once the file is whole.
   An Android host with YouTube Opus therefore costs an iPhone guest a moment before the first song; the next one is ready ahead.
+- **Sync details** on the guest's screen (`PartySyncDetails`, Android writes the same lines), with a button that copies them. Ask for
+  this text first when a party misbehaves.
 - **Background**: a silent looping `AVAudioPlayer` keeps the app running through pauses for as long as a party is on. A party with no
   guests and no music closes after 20 minutes.
 - **Coming back**: a new connection measures the clock again (about 0.2 s). The controller keeps the last known offset meanwhile, or
   the music would stop for that moment.
+
+## The first real party (Dec 28)
+
+A Pixel 10 Pro hosted, an iPhone 16 Pro joined, both on their speakers: "90 % of the time catching up, and when it works it stutters".
+A correction was pause, seek, preroll and start on an AVPlayer. On a song that is still coming over the network that throws away what
+was loaded and takes seconds; the rules gave up on it after 2.5 s and began again. When it did play, the speed changed up to twice a
+second, each time a possible dropout. Android's `RealRoomTest` reproduces both with the old rules (table in the Android handoff). The
+player and the rules were both replaced. Nobody measured the phones themselves.
 
 ## Not proven here
 
