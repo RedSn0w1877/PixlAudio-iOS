@@ -227,12 +227,13 @@ final class ListenPartyTests: XCTestCase {
         let firstToken = client.snapshot.token
         XCTAssertFalse(firstToken.isEmpty)
         client.dropConnectionForTesting()
-        // On this interface it is back within one look at the state: that it was let in anew shows in its new token.
+        // On this interface it is back within one look at the state: that it was let in anew shows in the count.
         let isBack = await waitUntil(timeout: 10) {
             let now = client.snapshot
-            return now.stage == .inside && now.token != firstToken && now.offsetUs != nil
+            return now.stage == .inside && now.arrivals == 2 && now.offsetUs != nil
         }
         XCTAssertTrue(isBack, "it did not come back")
+        XCTAssertEqual(client.snapshot.token, firstToken, "what its player is loading must keep working")
         XCTAssertEqual(host.members.map(\.id), [PartyHost.hostId, "a"], "one phone, not two")
         XCTAssertTrue(host.requests.isEmpty, "a phone that was in is not asked about again")
     }

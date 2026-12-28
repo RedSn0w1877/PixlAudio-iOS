@@ -21,6 +21,8 @@ nonisolated final class PartyClient: @unchecked Sendable {
         /// `http://<host>:<port>` and the token that opens it.
         var base = ""
         var token = ""
+        /// How many times it was let in: more than once after a dropped connection.
+        var arrivals = 0
 
         func url(for track: PartyTrack) -> URL? {
             base.isEmpty ? nil : URL(string: base + PartyHTTP.path(key: track.key, mime: track.mime, token: token))
@@ -48,6 +50,7 @@ nonisolated final class PartyClient: @unchecked Sendable {
     private var connection: NWConnection?
     /// Counts connections: what an old one still has to say is ignored.
     private var attempt = 0
+    private var arrivals = 0
     private var buffer = PartyLineBuffer()
     private var ticker: (any DispatchSourceTimer)?
 
@@ -118,8 +121,10 @@ nonisolated final class PartyClient: @unchecked Sendable {
     }
 
     private func publish() {
+        if guest.stage == .inside, shared.withLock({ $0.snapshot.stage }) != .inside { arrivals += 1 }
         let fresh = Snapshot(stage: guest.stage, end: guest.end, hostName: guest.hostName, members: guest.members, track: guest.track,
-                             next: guest.next, timeline: guest.playable, offsetUs: guest.clock.offsetUs, base: base, token: guest.token)
+                             next: guest.next, timeline: guest.playable, offsetUs: guest.clock.offsetUs, base: base, token: guest.token,
+                             arrivals: arrivals)
         shared.withLock { $0.snapshot = fresh }
     }
 
