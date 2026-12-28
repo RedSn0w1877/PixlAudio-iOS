@@ -29,6 +29,12 @@ final class ListenPartyScreenshotTests: XCTestCase {
         XCTAssertTrue(element(app, ready).waitForExistence(timeout: 20), "\(ready) did not appear")
         XCTAssertTrue(element(app, shows).waitForExistence(timeout: 10), "\(shows) is missing")
         Thread.sleep(forTimeInterval: 2.0)
+        let window = app.windows.firstMatch.frame
+        for control in app.buttons.allElementsBoundByIndex where control.identifier.hasPrefix("listenParty.") && !control.frame.isEmpty {
+            XCTAssertGreaterThanOrEqual(control.frame.minX, window.minX, "\(control.identifier) sticks out on the left")
+            XCTAssertLessThanOrEqual(control.frame.maxX, window.maxX, "\(control.identifier) sticks out on the right")
+            XCTAssertGreaterThanOrEqual(control.frame.height, 34, "\(control.identifier) is squeezed")
+        }
         attach(app, "\(screen)-\(appearance)")
         if scrolled {
             app.swipeUp(velocity: .slow)

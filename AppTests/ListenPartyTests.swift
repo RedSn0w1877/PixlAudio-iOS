@@ -68,6 +68,31 @@ final class ListenPartyTests: XCTestCase {
         XCTAssertFalse(track.fields.contains { $0.value.contains("secret") }, "a file's path never leaves this phone")
     }
 
+    /// Skipping fast: a song that was skipped away from may be ready last, and does not come back.
+    func testASkippedSongThatIsReadyLateDoesNotTakeTheNewOnesPlace() async throws {
+        let slow = try TestAudio.sine(frequency: 440, seconds: 0.1), quick = try TestAudio.sine(frequency: 660, seconds: 0.1)
+        let first = TestAudio.song(slow, id: "f:slow", seconds: 0.1), second = TestAudio.song(quick, id: "f:quick", seconds: 0.1)
+        let songs = PartySongs(fetcher: nil)
+        var slowIsDone = false
+        songs.play(first, durationMs: 100) {
+            try? await Task.sleep(for: .milliseconds(400))
+            slowIsDone = true
+            return slow
+        }
+        songs.play(second, durationMs: 100) { quick }
+        let isHere = await waitUntil(timeout: 5) { songs.current?.songId == second.id }
+        XCTAssertTrue(isHere)
+        _ = await waitUntil(timeout: 5) { slowIsDone }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(songs.current?.songId, second.id)
+        songs.follow(with: first) { _ in slow }
+        let follows = await waitUntil(timeout: 5) { songs.next?.songId == first.id }
+        XCTAssertTrue(follows)
+        songs.play(first, durationMs: 100) { nil }
+        XCTAssertEqual(songs.current?.songId, first.id, "the next song was ready and is taken as it is")
+        XCTAssertNil(songs.next)
+    }
+
     func testAFileIsReadInPiecesAndNamedByItsFirstBytes() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
         defer { try? FileManager.default.removeItem(at: url) }

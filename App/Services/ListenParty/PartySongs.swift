@@ -13,6 +13,9 @@ final class PartySongs {
 
     private(set) var current: Prepared?
     private(set) var next: Prepared?
+    /// What is wanted by now: a song skipped away from may still finish preparing, and must not take the place of the one after it.
+    private var wantedId: String?
+    private var wantedNextId: String?
     private var preparing: Set<String> = []
     /// Songs whose bytes could not be had, and when: asked for again after a while, not ten times a second.
     private var failed: [String: Date] = [:]
@@ -30,21 +33,27 @@ final class PartySongs {
     func clear() {
         current = nil
         next = nil
+        wantedId = nil
+        wantedNextId = nil
     }
 
     /// The song that plays now. `url` is asked only when it was not the next one already.
     func play(_ song: Song, durationMs: Int64, url: @escaping () async -> URL?) {
+        wantedId = song.id
         guard current?.songId != song.id else { return }
         if let next, next.songId == song.id {
             current = next
             self.next = nil
             return
         }
-        prepare(song, durationMs: durationMs, url: url) { [weak self] in self?.current = $0 }
+        prepare(song, durationMs: durationMs, url: url) { [weak self] prepared in
+            if let self, wantedId == prepared.songId { current = prepared }
+        }
     }
 
     /// The song after it, or none (the end of the queue, or the same song again: the guests have that one).
     func follow(with song: Song?, url: @escaping (Song) async -> URL?) {
+        wantedNextId = song?.id
         guard let song, song.id != current?.songId else {
             next = nil
             return
@@ -53,7 +62,7 @@ final class PartySongs {
         next = nil
         prepare(song, durationMs: song.duration, url: { await url(song) }) { [weak self] prepared in
             // Two songs can be the same video: one key cannot name both.
-            guard let self, prepared.track.key != current?.track.key else { return }
+            guard let self, wantedNextId == prepared.songId, prepared.track.key != current?.track.key else { return }
             next = prepared
         }
     }

@@ -28,3 +28,11 @@ both repos; change both or neither). One phone hosts, up to three others hear th
 Nothing ran on a phone. CI proves the rules, a real party over the loopback interface and the player against the host's line as
 AVFoundation reports it. It cannot prove: what is heard in the room (each phone's own output delay differs; that is what the timing
 slider is for), Bonjour and the Local Network question, a locked phone over a long party, and a weak Wi-Fi.
+
+## CI
+
+- Run 52191724240 (`0850073`): `core`, `app` (unit tests and `ListenPartyScreenshotTests`) and the unsigned IPA all green. The app job
+  needed a third attempt: twice GitHub found no runner for it.
+- Run 52189389146 (`a35f498`): `core` red on the known `BrainLearnerEngineTests.theLearnedWeightsRankOnlyWhileTheGateHasThemOn…`
+  flake (its control key hangs on the time of day). `app` red on a race in this branch's own reconnect test, fixed since.
+- Nobody has looked at the screenshots yet: the session that built this could not download CI artifacts.
