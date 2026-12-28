@@ -151,7 +151,9 @@ public struct PartyHost: Sendable {
             peers.removeAll { $0.conn == old.conn }
             out.append(.close(conn: old.conn))
         }
-        if known || (!inviteCode.isEmpty && message["code"] == inviteCode) { return out + admit(conn) }
+        if known || (!inviteCode.isEmpty && message["code"] == inviteCode) {
+            return out + admit(conn, kept: known ? token : nil)
+        }
         if guestCount >= PartyRules.maxDevices - 1 { return out + refuse(conn, "full") }
         if let until = deniedUntilUs[id], nowUs < until { return out + refuse(conn, "denied") }
         if requests.count >= PartyRules.maxPending { return out + refuse(conn, "busy") }
@@ -186,10 +188,11 @@ public struct PartyHost: Sendable {
             + changed(roster: true)
     }
 
-    private mutating func admit(_ conn: Int) -> [PartyHostEffect] {
+    /// - Parameter kept: the token of a guest that comes back: what its player is still fetching keeps working.
+    private mutating func admit(_ conn: Int, kept: String? = nil) -> [PartyHostEffect] {
         if guestCount >= PartyRules.maxDevices - 1 { return refuse(conn, "full") + [.changed] }
         guard let i = index(conn) else { return [] }
-        let token = newToken()
+        let token = kept ?? newToken()
         peers[i].stage = .inside
         tokens[peers[i].id] = token
         deniedUntilUs[peers[i].id] = nil

@@ -54,7 +54,7 @@ Host to guest:
 | line | meaning |
 | --- | --- |
 | `wait host` | the host has been asked |
-| `welcome v party host token` | in. The token opens the media route and lets the guest come back |
+| `welcome v party host token` | in. The token opens the media route and lets the guest come back, and stays the same when it does |
 | `refuse reason` | `full`, `denied`, `busy`, `timeout`, `version`, `bad`. The connection closes |
 | `pong t0 t1 t2` | t1 = ping received, t2 = pong written, both on the host's clock |
 | `track key title artist album art dur mime` | the current song (bare `track`: nothing is loaded) |
@@ -71,7 +71,7 @@ and keeps playing meanwhile.
 
 Four timestamps per ping: offset = ((t1 - t0) + (t2 - t3)) / 2, round trip = (t3 - t0) - (t2 - t1). Of the last 32 answers (30 s), the
 fastest round trip and up to four others within 1.5 times of it (+ 1 ms) are averaged; slower ones waited somewhere and say nothing. Ten
-pings on joining, then three every two seconds. Timestamps are taken where the line is read and written, never on a UI thread.
+pings on joining, then three every two seconds. After a reconnect the last known offset is used until the new one is measured. Timestamps are taken where the line is read and written, never on a UI thread.
 
 ## 6. The timeline (host)
 
