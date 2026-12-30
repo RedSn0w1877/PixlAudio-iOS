@@ -17,8 +17,9 @@ nonisolated enum GlassTint {
     /// the 2 buttons at the top like liquid transparent buttons"; they were 70–80 % and looked solid).
     static let playerChrome: Double = 0.14
     /// The mini player (new UI, 2026-11-16): a see-through pill floating over the page like the split-pill bar (the
-    /// owner declined heavy frosting), keeping a hint of the album's `primaryContainer`. It was `container`.
-    static let miniPlayer: Double = 0.34
+    /// owner declined heavy frosting), keeping a hint of the album's `primaryContainer`. It was `container`, then 0.34:
+    /// titles scrolling under it could be read through its own (2026-12-30; the shell also fades the page under the bars).
+    static let miniPlayer: Double = 0.5
 }
 
 extension View {

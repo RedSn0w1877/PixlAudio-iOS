@@ -267,9 +267,9 @@ and the track are Liquid Glass. Pure maths in PixlFoundation (`PillMotion`, `Spr
 | Library tabs | `LibraryTabPill` (pill + 48 pt round glass Edit button, springy press) sharing state with the pager (`LibraryPagerLink`: pill follows the pager, dragging the pill scrolls the pages, tap / release travel 420 / 0.78); compact navigation unchanged | `LibraryRedesign.kt` `LibraryTabPill`, `PagerPillDriver` |
 | Search filters | `SearchFilterChips` = the same pill, 10 pt label padding, filter changes once on release (`SelectionPillDriver`) | `SearchScreen.kt` `SearchFilterGroup` |
 | Haptics | light impact on press (SegmentTick), selection tick per tab crossed while engaged (SegmentFrequentTick), medium impact on landing (Confirm); off with Haptic feedback | `HapticFeedbackType` |
-| Motion blur | `pixlMotionBlur` Metal `layerEffect` (13-tap one-axis Gaussian), buckets of 2 pt, disabled at rest and with Reduce Motion: Library pager and player covers (900 → 5000 pt/s, 8 pt), mini cover lean (same), player sheet fling (vertical, 1800 → 7000, 6 pt), the pill (1100 → 3600, 6 pt) | `motion/MotionBlur.kt`, `MotionBlurMath.kt` |
+| Motion blur | `pixlMotionBlur` Metal `layerEffect` (13-tap one-axis Gaussian), buckets of 2 pt, disabled at rest and with Reduce Motion: player covers (not the Library pager since 2026-12-30: a layer effect empties pages of scroll views) (900 → 5000 pt/s, 8 pt), mini cover lean (same), player sheet fling (vertical, 1800 → 7000, 6 pt), the pill (1100 → 3600, 6 pt) | `motion/MotionBlur.kt`, `MotionBlurMath.kt` |
 | Mini cover lean | 28 pt × tanh(0.35 dx / 28) with the drag, spring back 500 / 0.6 | `UnifiedPlayerSheetShared.kt` `miniArtLean` |
-| Row entrance | first 12 rows of Songs, Albums (list and grid), Artists: 20 pt rise + fade, 32 ms apart, 280 ms cubic ease-out, once per tab per launch, only when the page is on screen; Playlists, Liked, Folders alone | `motion/FirstAppearanceStagger.kt` |
+| Row entrance | first 12 rows of Songs, Albums (list and grid), Artists: 20 pt rise + fade, 32 ms apart, 280 ms cubic ease-out, once per tab per launch, only when the page is on screen (since 2026-12-30 rows are hidden only while it runs, and it ends by itself); Playlists, Liked, Folders alone | `motion/FirstAppearanceStagger.kt` |
 | Springy press | `SpringyPressButtonStyle` (0.88, 800 / 0.45) on `RedesignHeaderButton` (Library, Search, Taizo, Endless) and the Edit button | `motion/SpringyPress.kt` |
 | Not ported | `motion_long_frame` / `motion_frames` metrics (iOS has no PerformanceMetrics report; `FrameCheck` is ported and tested); shared-element cover growth (not built on Android either) | `PerformanceMetrics.kt` |
 
@@ -358,8 +358,8 @@ over the Wi-Fi they share. Notes: `docs/handoff/2026-12-27-listen-party.md`.
 | Sockets | `PartyServer`, `PartyClient`, `PartyBrowser` (Network.framework) | `:listenparty` `net/` (java.net), NSD in the app |
 | Host audio | the file the host's own deck plays, or the same `StreamFetcher` and cache its player reads (`PartyAudio`, `PartySongs`) | the proxy's own stream |
 | Guest's player | `PartyGuestPlayer`: its own `AVQueuePlayer`, starts scheduled on the host clock; WebM Opus repackaged as MP4 on the guest (`OpusRemuxer`) | its own ExoPlayer; plays WebM as it is |
-| Screen | `AppCover.listenParty` (`ListenPartyView`), a pill over the shell while a party is on | `Screen.ListenParty` |
-| Ways in | the player's menu › Listen Party; Settings › Listen Party (after Song Tap) | the same two places |
+| Screen | `AppCover.listenParty` (`ListenPartyView`), reworked 2026-12-30: nearby party first, host's play controls, four seats, timing behind "Hear an echo?"; over the shell a pill while a party is on, and "wants to join" with its buttons | `Screen.ListenParty` (the first layout; a toast says who wants to join) |
+| Ways in | Home's card (joins a party nearby in one tap), the player's top bar button, Settings › Listen Party, the host's code read by the iPhone's Camera (`pixlaudio://party`, asks first). **iOS first, 2026-12-30** | the player's menu, Settings: the new ways are not there yet |
 | Joining | parties nearby, or the code on the host's screen (camera, `SongTapCamera`) | the same |
 | Lock screen on a guest | the party's song; play and pause hold this phone only, no skip | the same rule |
 | While hosting | crossfade off; a song with Sing or a Spatial render is sent as the song itself | the same |

@@ -115,6 +115,8 @@ struct PlayerSetNoteLine: View {
                     .pixlFont(.labelLarge)
                     .foregroundStyle(color)
                     .lineLimit(2)
+                    // Its two lines whatever the player offers first: squeezed, it cut the sentence after one.
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 4)
                     .accessibilityIdentifier("player.setNote")

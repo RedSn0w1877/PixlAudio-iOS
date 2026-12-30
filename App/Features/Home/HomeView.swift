@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Home, redesign batch 3 (Android `HomeScreen` + `redesign/HomeRedesign.kt`, mockups Main and AndroidHomeScrolled): a flat page,
 /// blocks 20 pt apart, 16 pt gutter. Order: the header (time chip, the wordplay greeting, Ask Taizo / Settings / jobs), the safe-mode
-/// banner, the listening-history card, the knowing strip, the artist picker, Your mix, Endless Listening, Mix & match, the plan's hero,
+/// banner, the listening-history card, the knowing strip, the artist picker, Your mix, Endless Listening, Listen Party, Mix & match, the plan's hero,
 /// Rewind replay, Fresh finds (and the other track shelves in the same style), the station shelves, the legacy adaptive mixes, Just
 /// added, the Ask Taizo card, the stats card and the footer links. Once the big header scrolls away, the collapsed header slides in.
 /// Material fills are Liquid Glass tinted with Android's role (`HomeRedesign.swift`).
@@ -60,12 +60,15 @@ struct HomeView: View {
 
                 // Your mix: the day's hero card. Without one (and no plan) the old loading / empty states keep their place.
                 if !content.yourMix.isEmpty || hasPlanYourMix(plan) {
-                    HomeYourMixHero(onOpen: { router.push(.yourMix) }, onPlay: content.yourMix.isEmpty ? nil : { playYourMix(content) })
+                    HomeYourMixHero(covers: yourMixCovers(plan, content), onOpen: { router.push(.yourMix) }, onPlay: content.yourMix.isEmpty ? nil : { playYourMix(content) })
                 } else if !plan.owned {
                     yourMixPlaceholder(isPreparing: home.isPreparing)
                 }
 
-                HomeEndlessEntry(onTap: openEndless, onLongPress: { router.present(AppCover.endlessIntro) })
+                VStack(spacing: 10) {
+                    HomeEndlessEntry(onTap: openEndless, onLongPress: { router.present(AppCover.endlessIntro) })
+                    HomeListenPartyEntry()
+                }
 
                 let tiles = mixTiles(plan: plan, content: content)
                 if !tiles.isEmpty {
@@ -227,6 +230,17 @@ struct HomeView: View {
             if case .mixes(_, _, _, let cards) = shelf { return cards.contains { $0.mixId == "your" } }
             return false
         }
+    }
+
+    /// The hero's covers: the songs of the mix, else the covers the plan saved for it.
+    private func yourMixCovers(_ plan: HomePlanUi, _ content: HomeContent) -> [String] {
+        let own = MixCoverPick.pick(songs: content.yourMix, max: 2)
+        if !own.isEmpty { return own }
+        var cards = plan.allMixes
+        for shelf in plan.shelves {
+            if case .mixes(_, _, _, let more) = shelf { cards += more }
+        }
+        return cards.first { $0.mixId == "your" && !$0.covers.isEmpty }.map { MixCoverPick.pickUris($0.covers, max: 2) } ?? []
     }
 
     /// Android: the fallback mix shuffles the whole library; otherwise the mix plays from its first song.

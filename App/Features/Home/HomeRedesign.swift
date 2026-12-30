@@ -13,8 +13,10 @@ import SwiftUI
 //              onSurfaceVariant (only with a real play count). Owner 2026-12-09 ("smaller and less intrusive", Android's PR #83):
 //              the greeting was 60 pt heavy (−1.8 / −0.8), 8 pt apart; Home is content-first now. Right column 8 pt apart: Ask Taizo (48 pt secondaryContainer glass circle, a 34 pt
 //              Sunny in onSecondaryContainer with the sparkle), Settings (48 pt glass circle), the jobs circle while jobs run.
-//   your mix   164 pt, 32 pt corners, primaryContainer glass; 230 pt Clover4 (primary) at right −46 / top −50; 104 pt Cookie9
-//              (tertiary) at right 92 / top 84; tag pill, title 38/40 expanded −1 and line 14/20 at 16 / bottom 16; 64 pt play fill.
+//   your mix   164 pt, 32 pt corners, primaryContainer glass; the mix's own covers in a 196 pt Clover4 at right −52 / top −40 and a
+//              56 pt Cookie9 at right 96 / top 14, clear of the words (Android: a 230 and a 104 pt plain shape, which cover the
+//              title's end; owner's screenshots 2026-12-30); tag pill, title 38/40 expanded −1 and line 14/20 at 16 / bottom 16;
+//              64 pt play fill.
 //   endless    72 pt pill, tertiaryContainer glass, 10/14 pt padding, 14 pt gap; 52 pt circle with the infinity; title + line; chevron.
 //   sections   title 22/26 semibold −0.3 (was 30/32 heavy −0.6; expanded + compressed accent in primary); "See all" 14/20 medium primary; 12 pt to the content.
 //   mixes      148 pt squares, 28 pt corners, 10 pt apart; the expressive shape top right; title 20/24 heavy, line 12/16. With album
@@ -361,6 +363,8 @@ struct HomeSectionHeader: View {
 
 /// The day's mix as the hero card (Android `HomeYourMixHero`). `onPlay` nil hides the play button (nothing to play yet).
 struct HomeYourMixHero: View {
+    /// The mix's covers (`MixCoverPick`): the first two fill the shapes; none = the shapes in their plain colours.
+    var covers: [String] = []
     let onOpen: () -> Void
     let onPlay: (() -> Void)?
 
@@ -371,16 +375,19 @@ struct HomeYourMixHero: View {
         ZStack(alignment: .bottomTrailing) {
             Button(action: onOpen) {
                 ZStack(alignment: .topLeading) {
-                    ZStack(alignment: .topTrailing) {
-                        Color.clear
-                        ExpressiveBadgeShape(.clover4).fill(theme.primary)
-                            .frame(width: 230, height: 230)
-                            .offset(x: 46, y: -50)
-                        ExpressiveBadgeShape(.cookie9).fill(theme.tertiary)
-                            .frame(width: 104, height: 104)
-                            .offset(x: -92, y: 84)
-                    }
-                    .accessibilityHidden(true)
+                    // Overlays on a clear view of the card's size. As plain children the shapes, taller than the card, made
+                    // the stack taller too, and the 164 pt frame then centred it: everything sat 33 pt too high, the tag was
+                    // cut off and the line under the title fell out of the card.
+                    Color.clear
+                        .overlay(alignment: .topTrailing) {
+                            art(0, size: 196, shape: .clover4, fill: theme.primary).offset(x: 52, y: -40)
+                        }
+                        .overlay(alignment: .topTrailing) {
+                            art(1, size: 56, shape: .cookie9, fill: theme.tertiary)
+                                .background(ExpressiveBadgeShape(.cookie9).fill(theme.primaryContainer).padding(-4))
+                                .offset(x: -96, y: 14)
+                        }
+                        .accessibilityHidden(true)
                     Text(verbatim: HomeRedesignStrings.yourMixTag)
                         .pixlFont(.custom(size: 12, weight: .semibold, lineHeight: 16, tracking: 0.3))
                         .foregroundStyle(theme.onPrimaryContainer)
@@ -393,13 +400,16 @@ struct HomeYourMixHero: View {
                             .font(HomeFaces.wide(38).font())
                             .tracking(-1)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                         Text(verbatim: HomeRedesignStrings.yourMixLine)
                             .pixlFont(.custom(size: 14, lineHeight: 20))
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
                     }
                     .foregroundStyle(theme.onPrimaryContainer)
                     .padding(.leading, 16)
-                    .padding(.trailing, onPlay == nil ? 16 : 96)
+                    // The words end where the art begins, whatever the phone's width.
+                    .padding(.trailing, 152)
                     .padding(.bottom, 16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 }
@@ -431,6 +441,18 @@ struct HomeYourMixHero: View {
         .pixlGlass(in: shape, tint: theme.primaryContainer.opacity(GlassTint.container), interactive: true)
         .padding(.horizontal, Redesign.gutter)
     }
+
+    /// The mix's cover `index` cut to an expressive shape, over the shape's own colour while it loads or when there is none.
+    private func art(_ index: Int, size: CGFloat, shape: BadgeShapeKind, fill: Color) -> some View {
+        ZStack {
+            fill
+            if covers.indices.contains(index) {
+                ArtworkView(source: ArtworkSource(uriString: covers[index]), size: size, cornerRadius: 0, placeholderColor: fill)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(ExpressiveBadgeShape(shape))
+    }
 }
 
 // MARK: - Endless entry
@@ -460,7 +482,8 @@ struct HomeEndlessEntry: View {
                         .lineLimit(1)
                     Text(verbatim: HomeRedesignStrings.endlessLine)
                         .pixlFont(.redesignRowSubtitle)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
@@ -470,7 +493,8 @@ struct HomeEndlessEntry: View {
             .foregroundStyle(theme.onTertiaryContainer)
             .padding(.leading, 10)
             .padding(.trailing, 14)
-            .frame(height: 72)
+            .padding(.vertical, 6)
+            .frame(minHeight: 72)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -527,19 +551,15 @@ struct HomeMixSquareCard: View {
                     }
                     .accessibilityHidden(true)
                 } else {
-                    // The mix's real covers, a scrim of its container colour under the words, and its shape as a 26 pt badge
-                    // in its accent, so the colour and the shape still say which mix it is.
+                    // The mix's real covers and a scrim of its container colour under the words. Android also keeps the mix's
+                    // shape as a 26 pt badge at the top right; over somebody's face on a cover it only looked like a smudge
+                    // (owner's screenshots, 2026-12-30), so here the covers and the colour say which mix it is.
                     MixCoverArt(covers: tile.covers, placeholderColor: container)
                     LinearGradient(stops: [.init(color: container.opacity(0), location: 0),
                                            .init(color: container.opacity(0), location: 0.32),
                                            .init(color: container.opacity(0.78), location: 0.62),
                                            .init(color: container.opacity(0.95), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
-                        .accessibilityHidden(true)
-                    ExpressiveBadgeShape(kind).fill(deco)
-                        .frame(width: 26, height: 26)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 0) {

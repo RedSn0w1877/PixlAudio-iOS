@@ -6,8 +6,10 @@ import SwiftUI
 /// Previous and next are `primary` with an `onPrimary` icon; play/pause is `tertiaryFixedDim` with an
 /// `onTertiaryFixed` icon, a full pill while paused and a 26 pt rounded rectangle while playing.
 ///
-/// Material's filled pills become tinted Liquid Glass of the same shapes (the play button carries the strongest
-/// tint), in one `GlassEffectContainer` whose spacing is below the 6 pt gaps so they never blend at rest.
+/// Material's filled pills become fills on clear Liquid Glass of the same shapes, in one `GlassEffectContainer` whose
+/// spacing is below the 6 pt gaps so they never blend at rest. The colours are fills and not glass tints: on iOS 27 the
+/// container painted all three pills in one tint, a deep purple on a blue cover, under icons picked for other colours
+/// (owner's screenshot, 2026-12-30).
 struct AnimatedPlaybackControls: View {
     let isPlaying: Bool
     let onPrevious: () -> Void
@@ -88,10 +90,11 @@ struct AnimatedPlaybackControls: View {
                 .foregroundStyle(icon)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: max(width, 1), height: height)
+                .background { shape.fill(tint.opacity(GlassTint.prominent)) }
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .glassEffect(Glass.clear.tint(tint.opacity(GlassTint.prominent)).interactive(), in: shape)
+        .glassEffect(Glass.clear.interactive(), in: shape)
         .accessibilityLabel(label)
     }
 

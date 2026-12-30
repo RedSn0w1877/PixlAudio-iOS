@@ -60,23 +60,25 @@ struct GlassCircleButton: View {
                 .font(.system(size: iconSize, weight: .medium))
                 .foregroundStyle(foreground ?? theme.onSurface)
                 .frame(width: size, height: size)
+                // The badge is part of the glass's content, not an overlay on the glass: a `GlassEffectContainer` draws its
+                // shapes over everything around them, and the button covered half of the count.
+                .overlay(alignment: .topTrailing) {
+                    if let badge, badge > 0 {
+                        Text("\(badge)")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(theme.onError)
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 16, minHeight: 16)
+                            .background(theme.error, in: Capsule())
+                            .offset(x: 2, y: -2)
+                            .accessibilityHidden(true)
+                    }
+                }
                 // At least a 44 pt touch area around the 40 pt circle, without changing the layout.
                 .contentShape(Circle().inset(by: -max(0, (44 - size) / 2)))
         }
         .buttonStyle(.plain)
         .pixlGlass(in: Circle(), tint: tint, interactive: true)
-        .overlay(alignment: .topTrailing) {
-            if let badge, badge > 0 {
-                Text("\(badge)")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(theme.onError)
-                    .padding(.horizontal, 5)
-                    .frame(minWidth: 16, minHeight: 16)
-                    .background(theme.error, in: Capsule())
-                    .offset(x: 2, y: -2)
-                    .accessibilityHidden(true)
-            }
-        }
         .accessibilityLabel(accessibilityLabel)
     }
 }

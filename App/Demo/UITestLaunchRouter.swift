@@ -129,6 +129,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
     case listenPartyHost = "listenParty.host"
     case listenPartyGuest = "listenParty.guest"
     case listenPartyEnded = "listenParty.ended"
+    case listenPartyInvited = "listenParty.invited"
     /// Redesign batch 3: Endless Listening's introduction (a cover). The station itself plays in the normal player (2026-12-03).
     case endlessIntro
     /// Cover Flow full screen (2026-12-03; since 2026-12-04 opened by turning the phone on Library > Albums): the
@@ -295,7 +296,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
         case .settingsPlaybackSpatial: return .settingsCategory(.playback)
         case .howPicksWork, .whyThisSong: return nil
         case .songTap: return nil
-        case .listenParty, .listenPartyHost, .listenPartyGuest, .listenPartyEnded: return nil
+        case .listenParty, .listenPartyHost, .listenPartyGuest, .listenPartyEnded, .listenPartyInvited: return nil
         case .endlessIntro: return nil
         case .coverFlow: return nil
         }
@@ -393,7 +394,7 @@ nonisolated enum DemoScreen: String, Sendable, CaseIterable {
             .setup
         case .aiPlaylistLab: .aiPlaylistLab
         case .songTap: .songTap
-        case .listenParty, .listenPartyHost, .listenPartyGuest, .listenPartyEnded: .listenParty
+        case .listenParty, .listenPartyHost, .listenPartyGuest, .listenPartyEnded, .listenPartyInvited: .listenParty
         case .endlessIntro: .endlessIntro
         case .coverFlow: .coverFlow(rotated: false)
         case .backupRestorePlan, .backupImportReport: .backupImport

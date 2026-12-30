@@ -13,18 +13,41 @@ nonisolated enum ListenPartyStrings {
     static var settingsTiming: String { String(localized: "Reset this phone's timing") }
     static func settingsTimingSubtitle(_ ms: Int) -> String { String(localized: "Now \(timing(ms))") }
 
+    // MARK: Home's card
+
+    nonisolated struct HomeCard: Equatable, Sendable {
+        let title: String
+        let line: String
+    }
+
+    @MainActor
+    static func homeCard(mode: ListenPartyController.Mode, phones count: Int, hostName: String, nearby: String?) -> HomeCard {
+        switch mode {
+        case .hosting: HomeCard(title: hosting, line: phones(count))
+        case .guest: HomeCard(title: hostName.isEmpty ? title : host(hostName), line: String(localized: "You're listening along"))
+        case .idle:
+            if let nearby {
+                HomeCard(title: host(nearby), line: String(localized: "Open right now, near you"))
+            } else {
+                HomeCard(title: title, line: headline)
+            }
+        }
+    }
+
     // MARK: Nothing open
 
     static var headline: String { String(localized: "Every phone in the room, one song") }
     static var body: String {
-        String(localized: "One phone hosts and picks the music. Up to three others join and play it at the same moment, iPhone or Android.")
+        String(localized: "One phone picks the music. Up to three more play it at the same moment, iPhone or Android.")
     }
-    static var sameWiFi: String { String(localized: "All phones need to be on the same Wi-Fi.") }
+    static var sameWiFi: String { String(localized: "Everyone on the same Wi-Fi") }
+    static var invitedTitle: String { String(localized: "Join this party?") }
+    static var invitedBody: String { String(localized: "This phone's own music pauses, and you hear what the host plays.") }
+    static var openNow: String { String(localized: "Open right now, near you") }
     static var start: String { String(localized: "Start a party") }
-    static var nearby: String { String(localized: "Parties nearby") }
-    static var looking: String { String(localized: "Looking for parties on this Wi-Fi") }
+    static var looking: String { String(localized: "Looking for parties near you. They show up here by themselves.") }
     static var join: String { String(localized: "Join") }
-    static var scan: String { String(localized: "Scan a party code") }
+    static var scan: String { String(localized: "Scan a code") }
     static var stopScan: String { String(localized: "Stop scanning") }
     static var scanHint: String { String(localized: "Point the camera at the code on the host's screen.") }
     static var notAPartyCode: String { String(localized: "That is not a Listen Party code.") }
@@ -40,16 +63,24 @@ nonisolated enum ListenPartyStrings {
 
     static var hosting: String { String(localized: "You're hosting") }
     static var nothingPlaying: String { String(localized: "Play something and everyone hears it") }
+    static var pickMusic: String { String(localized: "Pick some music") }
+    static var bringPeople: String { String(localized: "Bring people in") }
+    static var freeSeat: String { String(localized: "Free") }
+    static var you: String { String(localized: "You") }
+    static var hostRole: String { String(localized: "Host") }
     static func phones(_ count: Int) -> String { String(localized: "\(count) of \(PartyRules.maxDevices) phones") }
-    static var thisPhone: String { String(localized: "This phone, host") }
     static func wantsToJoin(_ name: String) -> String { String(localized: "\(name) wants to join") }
     static var letIn: String { String(localized: "Let in") }
     static var notNow: String { String(localized: "Not now") }
     static func remove(_ name: String) -> String { String(localized: "Remove \(name)") }
-    static var codeHint: String { String(localized: "Scan this in Listen Party on another phone to join right away.") }
+    static var codeHint: String {
+        String(localized: "On the other phone, open Listen Party: this party is already in its list, or scan the code there. An iPhone's Camera can scan it too.")
+    }
     static var codeDescription: String { String(localized: "Party code to scan") }
     static var noAddress: String { String(localized: "Connect this phone to Wi-Fi and others can join.") }
     static var end: String { String(localized: "End party") }
+    static var endQuestion: String { String(localized: "End the party for everyone?") }
+    static var keepGoing: String { String(localized: "Keep going") }
     static var fadeNote: String { String(localized: "Crossfade is off while the party is on.") }
 
     // MARK: Guest
@@ -61,10 +92,13 @@ nonisolated enum ListenPartyStrings {
     static func waiting(_ name: String) -> String { String(localized: "Waiting for \(name) to let you in") }
     static func reconnecting(_ name: String) -> String { String(localized: "Lost \(name), trying again") }
     static var hostChoosing: String { String(localized: "The host hasn't started any music yet") }
+    static var echo: String { String(localized: "Hear an echo?") }
+    static var echoLine: String { String(localized: "Line this phone up with the others") }
     static var timingTitle: String { String(localized: "This phone's timing") }
     static var timingHint: String {
-        String(localized: "Hear an echo? Slide until the phones sound like one. Bluetooth speakers usually need earlier.")
+        String(localized: "Slide until the phones sound like one. Bluetooth speakers usually need earlier.")
     }
+    static var timingReset: String { String(localized: "Reset") }
     static var earlier: String { String(localized: "Earlier") }
     static var later: String { String(localized: "Later") }
     static func timing(_ ms: Int) -> String {

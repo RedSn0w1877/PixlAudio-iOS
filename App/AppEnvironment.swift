@@ -750,9 +750,26 @@ final class AppEnvironment {
     /// A file opened in PixlAudio from Files or the share sheet (the declared document types; Android's external
     /// intents): a `.pxpl` backup, or the Android app's legacy `.json.gz`, opens the restore flow on it; an M3U
     /// library and plays.
+    /// A Listen Party code read by the iPhone's Camera arrives here as a link.
     func open(_ url: URL) {
-        guard !launch.isUITest, url.isFileURL else { return }
+        guard !launch.isUITest else { return }
         if case .setup? = router.cover { return } // the setup comes first (it has its own restore page)
+        if let invite = PartyInvite(url.absoluteString) {
+            listenParty.invited(invite)
+            let router = self.router
+            guard router.sheet != nil else {
+                router.present(AppCover.listenParty)
+                return
+            }
+            // A cover asked for while a sheet is still going away is dropped: after it, as Library does for the playlist lab.
+            router.dismissSheet()
+            Task {
+                try? await Task.sleep(for: .milliseconds(450))
+                router.present(AppCover.listenParty)
+            }
+            return
+        }
+        guard url.isFileURL else { return }
         switch ExternalFiles.kind(of: url) {
         case .backup: openBackup(url)
         case .playlist: openPlaylist(url)

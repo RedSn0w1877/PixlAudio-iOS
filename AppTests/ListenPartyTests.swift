@@ -35,6 +35,29 @@ final class ListenPartyTests: XCTestCase {
         XCTAssertEqual(ListenPartyStrings.timing(-40), "40 ms later")
     }
 
+    func testHomesCardSaysWhatATapDoes() {
+        let idle = ListenPartyStrings.homeCard(mode: .idle, phones: 0, hostName: "", nearby: nil)
+        XCTAssertEqual(idle.title, ListenPartyStrings.title)
+        XCTAssertEqual(ListenPartyStrings.homeCard(mode: .idle, phones: 0, hostName: "", nearby: "Pixel").title, "Pixel's party")
+        XCTAssertEqual(ListenPartyStrings.homeCard(mode: .hosting, phones: 2, hostName: "", nearby: nil).line, "2 of 4 phones")
+        XCTAssertEqual(ListenPartyStrings.homeCard(mode: .guest, phones: 0, hostName: "Pixel", nearby: nil).title, "Pixel's party")
+        XCTAssertEqual(ListenPartyStrings.homeCard(mode: .guest, phones: 0, hostName: "", nearby: nil).title, ListenPartyStrings.title)
+    }
+
+    /// A code that opened the app waits for a yes; no forgets it, and a phone that is in a party already ignores it.
+    func testACodeThatOpenedTheAppWaitsForAYes() throws {
+        let playback = PlaybackStore(engine: DemoPlaybackEngine())
+        let invite = try XCTUnwrap(PartyInvite("pixlaudio://party?h=192.168.1.24&p=50123&c=demoCode42"))
+        let party = ListenPartyController.demo(.home, playback: playback)
+        XCTAssertTrue(party.invited(invite))
+        XCTAssertEqual(party.invitation, invite)
+        XCTAssertEqual(party.mode, .idle, "a link must not join by itself")
+        party.answerInvitation(false)
+        XCTAssertNil(party.invitation)
+        XCTAssertEqual(party.mode, .idle)
+        XCTAssertFalse(ListenPartyController.demo(.listenPartyHost, playback: playback).invited(invite))
+    }
+
     // MARK: Pieces
 
     func testTheLineBufferCutsLinesAndRefusesEndlessOnes() {

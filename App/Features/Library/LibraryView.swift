@@ -212,7 +212,11 @@ struct LibraryView: View {
 
     /// The swipeable pages. Their scroll position is shared with the tab pill (`LibraryPagerLink`): every scroll frame
     /// moves the pill, the pill's drag scrolls the pages, and the selected tab follows the page under the middle of the
-    /// screen (Android `currentPage`). Flung or dragged fast, the pages blur sideways (`scrollMotionBlur`, zero at rest).
+    /// screen (Android `currentPage`).
+    ///
+    /// No motion blur here, unlike Android: a `layerEffect` around UIKit-backed views (every scroll view in the pages, pull
+    /// to refresh) takes them out of the live hierarchy even while it is disabled (`PlayerSheetMorph` found that out with
+    /// the ⋯ menu), and Songs came up empty on the owner's phone (2026-12-30).
     private func pager(_ prefs: LibraryPreferences) -> some View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
@@ -244,7 +248,6 @@ struct LibraryView: View {
                 break
             }
         }
-        .scrollMotionBlur(axis: .horizontal)
         .onAppear { scrollPagerToTab(prefs) }
         .onChange(of: didApplyLaunchState) { _, _ in scrollPagerToTab(prefs) }
         .onChange(of: prefs.tabOrder) { _, order in
