@@ -81,11 +81,6 @@ struct PlayerMoreMenu<MenuShape: Shape>: View {
                     Label(SongTapStrings.title, systemImage: "iphone.radiowaves.left.and.right")
                     Text(UserDefaults.standard.bool(forKey: SongTapSettings.Keys.allow) ? SongTapStrings.menuOn : SongTapStrings.menuOff)
                 }
-                Button { router.present(AppCover.listenParty) } label: {
-                    Label(ListenPartyStrings.title, systemImage: "hifispeaker.2")
-                    Text(ListenPartyStrings.menuState(on: ListenPartyPresence.shared.mode != .idle))
-                }
-                .accessibilityIdentifier("player.more.listenParty")
             }
             Section {
                 Button("Sleep timer", systemImage: "moon.zzz") { router.present(AppSheet.sleepTimer) }

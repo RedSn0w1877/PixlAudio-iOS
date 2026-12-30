@@ -27,11 +27,19 @@ final class ListenPartyController {
         var isPlaying = false
     }
 
+    /// Who wants to know about parties nearby: the Listen Party screen, or Home's card while Home is in front.
+    enum Looker: Hashable { case screen, home }
+
     private(set) var mode = Mode.idle {
+        didSet {
+            noteChange()
+            updateBrowser()
+        }
+    }
+    /// Open parties on this Wi-Fi (while somebody looks for them).
+    private(set) var nearby: [PartyNearby] = [] {
         didSet { noteChange() }
     }
-    /// Open parties on this Wi-Fi (while the screen looks for them).
-    private(set) var nearby: [PartyNearby] = []
     /// "Local Network" is off for PixlAudio.
     private(set) var isNetworkBlocked = false
 
@@ -39,11 +47,18 @@ final class ListenPartyController {
     private(set) var members: [PartyMember] = [] {
         didSet { if mode == .hosting { noteChange() } }
     }
-    private(set) var requests: [PartyJoinRequest] = []
+    private(set) var requests: [PartyJoinRequest] = [] {
+        didSet { noteChange() }
+    }
     private(set) var invite: PartyInvite?
 
     // Guest
-    private(set) var guest = GuestScreen()
+    private(set) var guest = GuestScreen() {
+        didSet { if mode == .guest, guest.hostName != oldValue.hostName { noteChange() } }
+    }
+    /// A party's code that opened the app (the iPhone's Camera reads it as a link). It waits for a yes on the screen: a link
+    /// can come from anywhere, and joining stops this phone's own music.
+    private(set) var invitation: PartyInvite?
     /// Paused on this phone only (its own button, the lock screen, headphones pulled out).
     private(set) var isHeld = false
     /// Why the last party ended, or why one could not start; one plain sentence.
@@ -54,6 +69,9 @@ final class ListenPartyController {
     }
 
     static let nudgeKey = "listen_party_nudge_ms"
+    /// Set once Listen Party has been opened here. Only then does Home look for parties: looking makes iOS ask about the
+    /// local network, and that question belongs to the feature's own screen.
+    static let usedKey = "listen_party_used"
     private static let transitionsOwner = "listenParty"
     /// A party nobody joined, with nothing playing, closes by itself.
     private static let emptyForUs: Int64 = 20 * 60 * 1_000_000
@@ -64,6 +82,9 @@ final class ListenPartyController {
     @ObservationIgnored private let deviceName: () -> String
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var browser: PartyBrowser?
+    @ObservationIgnored private var lookers: Set<Looker> = []
+    /// The last party hosted here: right after it ends the network may still announce it, and this phone must not offer it.
+    @ObservationIgnored private var ownPartyId = ""
     @ObservationIgnored private let keepAlive = PartyKeepAlive()
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
@@ -101,7 +122,8 @@ final class ListenPartyController {
     /// The pill over the shell and the player's menu follow along (not in the demo states: those show the screen itself).
     private func noteChange() {
         guard services != nil else { return }
-        ListenPartyPresence.shared.set(mode, phones: members.count)
+        ListenPartyPresence.shared.set(mode, phones: members.count, hostName: mode == .guest ? guest.hostName : "",
+                                       nearby: mode == .idle ? nearby : [], requests: mode == .hosting ? requests : [])
     }
 
     /// The name the other phones show for this one.
@@ -111,10 +133,22 @@ final class ListenPartyController {
 
     // MARK: Looking around
 
-    /// While the Listen Party screen is up and this phone is in no party.
-    func look(_ on: Bool) {
+    /// The Listen Party screen, or Home, starts or stops wanting to know. The search itself runs only while somebody does and
+    /// this phone is in no party.
+    func look(_ on: Bool, for looker: Looker = .screen) {
         guard services != nil else { return }
-        guard on, mode == .idle else {
+        if on {
+            lookers.insert(looker)
+            if looker == .screen { defaults.set(true, forKey: Self.usedKey) }
+        } else {
+            lookers.remove(looker)
+        }
+        updateBrowser()
+    }
+
+    private func updateBrowser() {
+        guard services != nil else { return }
+        guard !lookers.isEmpty, mode == .idle else {
             browser?.stop()
             browser = nil
             if !nearby.isEmpty { nearby = [] }
@@ -133,7 +167,8 @@ final class ListenPartyController {
         switch event {
         case .found(let parties):
             isNetworkBlocked = false
-            if nearby != parties { nearby = parties }
+            let others = parties.filter { $0.id != ownPartyId }
+            if nearby != others { nearby = others }
         case .blocked:
             isNetworkBlocked = true
         }
@@ -148,8 +183,9 @@ final class ListenPartyController {
             return
         }
         note = nil
-        look(false)
-        let host = PartyHost(partyId: PartyNetwork.secret(12), hostName: name, hostPlatform: "ios", inviteCode: PartyNetwork.secret(10),
+        invitation = nil
+        ownPartyId = PartyNetwork.secret(12)
+        let host = PartyHost(partyId: ownPartyId, hostName: name, hostPlatform: "ios", inviteCode: PartyNetwork.secret(10),
                              newToken: { PartyNetwork.secret(32) })
         let code = host.inviteCode
         let server = PartyServer(host: host, advertisedName: advertise ? name : nil, audio: { [weak self] key in
@@ -185,9 +221,10 @@ final class ListenPartyController {
         case .changed(let snapshot):
             let asking = Set(requests.map(\.conn))
             if members != snapshot.members { members = snapshot.members }
+            // The question itself, with its buttons, is shown over the shell (`ListenPartyShellOverlay`).
             if requests != snapshot.requests { requests = snapshot.requests }
             if let new = snapshot.requests.first(where: { !asking.contains($0.conn) }) {
-                playback.notices.show(ListenPartyStrings.wantsToJoin(new.name))
+                PixlAccessibility.announce(ListenPartyStrings.wantsToJoin(new.name))
             }
         case .failed:
             endParty(note: ListenPartyStrings.couldNotStart)
@@ -281,6 +318,22 @@ final class ListenPartyController {
 
     func join(_ party: PartyNearby) { join(party.endpoint, code: "", hostName: party.name) }
 
+    /// A party's code opened the app. False when this phone is in a party already.
+    @discardableResult
+    func invited(_ invite: PartyInvite) -> Bool {
+        guard mode == .idle else { return false }
+        note = nil
+        invitation = invite
+        return true
+    }
+
+    /// The answer to `invitation`.
+    func answerInvitation(_ yes: Bool) {
+        guard let invite = invitation else { return }
+        invitation = nil
+        if yes { join(scanned: invite.encode()) }
+    }
+
     /// What the camera read. False when it is not a Listen Party code.
     @discardableResult
     func join(scanned text: String) -> Bool {
@@ -298,7 +351,7 @@ final class ListenPartyController {
             return
         }
         note = nil
-        look(false)
+        invitation = nil
         playback.pause()
         guest = GuestScreen(hostName: hostName)
         isHeld = false
@@ -534,6 +587,8 @@ final class ListenPartyController {
                                          return track
                                      },
                                      status: .inSync, isPlaying: true)
+        case .listenPartyInvited:
+            made.invitation = PartyInvite(host: "192.168.1.24", port: 50_123, code: "demoCode42")
         case .listenPartyEnded:
             made.note = ListenPartyStrings.ended(.over, host: "Pixel 10 Pro")
             fallthrough

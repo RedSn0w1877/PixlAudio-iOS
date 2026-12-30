@@ -15,7 +15,8 @@ import SwiftUI
 ///   title (`PlayerFullBleedGestureArea`). Landscape is unchanged: the rounded card (`PlayerCoverCard`) in the free
 ///   space between the top bar and the title, over the picked ambient style;
 /// - at the top, the top bar (64 pt): the collapse circle (42 pt), and on the right the output pill (the output's icon,
-///   plus the device's name for any output other than this phone) joined to the ⋯ menu (`PlayerMoreMenu`: Spatial
+///   plus the device's name for any output other than this phone), Listen Party (`PlayerPartyButton`, 2026-12-30) and the
+///   ⋯ menu (`PlayerMoreMenu`: Spatial
 ///   audio, Sing, Ask Taizo and the song's actions), 6 pt apart;
 /// - at the bottom: the title (SF Pro at the widest width that fits, `FitWidthTitle`) and artist with the Lyrics circle
 ///   where the like button was, the seek bar with times and the quality label, the transport (80 pt, the press-to-bounce
@@ -44,7 +45,9 @@ struct NowPlayingView: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(Router.self) private var router
     @Environment(LibraryStore.self) private var library
+    @Environment(ThemeStore.self) private var themeStore
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.playerTheme) private var theme
     /// The full-bleed cover's sideways drag, shared by the gesture band (writes) and the picture (reads).
     @State private var coverDrag = PlayerCoverDrag()
@@ -61,8 +64,11 @@ struct NowPlayingView: View {
         let isVisible = env.playerSheet.isExpanded || env.playerSheet.isDragging
         let landscape = width > height && height > 0
         // Portrait: the song block sits on the dark scrim over the cover, so its text is the album's light tone in both
-        // themes (dark: onPrimaryContainer, light: primaryContainer, the same tone 90 of the album palette). Controls keep
-        // their album colours. Landscape keeps the plain background and its usual colour.
+        // themes (dark: onPrimaryContainer, light: primaryContainer, the same tone 90 of the album palette), and its controls
+        // take the album's dark palette in both. With the light one, light mode drew shuffle, repeat, like, lyrics and queue
+        // nearly black on that dark scrim (owner's screenshot, 2026-12-30). Landscape keeps the plain background and its
+        // usual colours.
+        let onScrim = landscape ? theme : themeStore.colors(for: .dark).player
         let onBase = landscape || theme.isDark ? theme.onPrimaryContainer : theme.primaryContainer
         // Android `FullPlayerHeroPortraitContent` (player-fullbleed, 2026-12-04): the song block (title, seek bar,
         // transport, pills) sits at the bottom as before; the picture between the top bar and the title takes the
@@ -102,6 +108,9 @@ struct NowPlayingView: View {
                     .playerSectionFade(start: 0.42)
             }
             .padding(.bottom, safeArea.bottom)
+            .environment(\.playerTheme, onScrim)
+            .environment(\.appTheme, onScrim)
+            .environment(\.colorScheme, landscape ? colorScheme : .dark)
             .modifier(SheetFlingBlur())
             .background(alignment: .bottom) {
                 // The scrim behind the song block: clear 140 pt above the title row, then darker to the bottom edge.
@@ -278,6 +287,7 @@ private struct PlayerTopBar: View {
             Spacer(minLength: 12)
             HStack(spacing: 6) {
                 outputPill
+                PlayerPartyButton()
                 PlayerMoreMenu(song: song,
                                shape: UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6,
                                                              bottomTrailingRadius: 21, topTrailingRadius: 21,
@@ -304,7 +314,7 @@ private struct PlayerTopBar: View {
         let name: String? = connect?.name ?? route.deviceName
         let label: String? = connectingId != nil ? String(localized: "Connecting…") : name
         let isRemote = connect != nil || route.isRemote
-        let trailing: CGFloat = label != nil ? 21 : 6
+        let trailing: CGFloat = 6
         let spoken: String = if connectingId != nil {
             String(localized: "Connecting to a Spotify Connect device")
         } else if let name {

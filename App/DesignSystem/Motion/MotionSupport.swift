@@ -59,17 +59,26 @@ struct SpringyPressButtonStyle: ButtonStyle {
 /// fade in, 32 ms apart, 280 ms each, the first time the tab shows content while its page is on screen. One clock per
 /// tab, read in each row's modifier (only the modifier re-runs, never the row); once played it never plays again in
 /// this process. Reduce Motion: no entrance.
+///
+/// Rows are hidden only while an entrance is really running, and a running one ends by itself after its own length even
+/// when no frame ever arrives. A library full of songs once showed an empty page (owner's phone, 2026-12-30), so nothing
+/// that can fail to happen (a page reported as visible, a display link) may decide whether songs can be seen.
 @Observable
 final class StaggerClock {
     /// Milliseconds into the entrance; rows read it while `isActive`.
     private(set) var ms: Double = 0
     /// False once played (or with Reduce Motion): rows then sit at rest.
     private(set) var isActive: Bool
+    /// The entrance is under way: only then may a row be anything but fully visible.
+    private(set) var isRunning = false
 
     @ObservationIgnored private var hasContent = false
     @ObservationIgnored private var isVisible = false
     @ObservationIgnored private var startTime: CFTimeInterval?
     @ObservationIgnored private var ticker: DisplayLinkTicker!
+    @ObservationIgnored private var deadline: Task<Void, Never>?
+    /// Past the entrance's own length: a slow first frame still plays it, a missing one can't hide anything for long.
+    static let deadlineMs = StaggerMotion.totalMs + 400
 
     init(skip: Bool = UIAccessibility.isReduceMotionEnabled) {
         isActive = !skip
@@ -90,9 +99,31 @@ final class StaggerClock {
     }
 
     private func startIfReady() {
-        guard isActive, hasContent, isVisible, !ticker.isRunning else { return }
+        guard isActive, hasContent, isVisible, !isRunning else { return }
         startTime = nil
+        isRunning = true
         ticker.start()
+        deadline = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(Self.deadlineMs))
+            guard !Task.isCancelled else { return }
+            self?.finish()
+        }
+    }
+
+    /// Row `index`'s progress (0…1): 1 for every row that has no entrance to play right now.
+    func progress(index: Int?) -> Double {
+        guard isRunning, let index, index < StaggerMotion.maxItems else { return 1 }
+        return StaggerMotion.progress(ms, index: index)
+    }
+
+    private func finish() {
+        guard isActive else { return }
+        ticker.stop()
+        deadline?.cancel()
+        deadline = nil
+        ms = StaggerMotion.totalMs
+        isRunning = false
+        isActive = false
     }
 
     private func frame(_ link: CADisplayLink) {
@@ -100,9 +131,7 @@ final class StaggerClock {
         startTime = start
         let elapsed = (link.timestamp - start) * 1000
         if elapsed >= StaggerMotion.totalMs {
-            ticker.stop()
-            ms = StaggerMotion.totalMs
-            isActive = false
+            finish()
         } else {
             ms = elapsed
         }
@@ -116,15 +145,10 @@ private struct StaggerIn: ViewModifier {
     let index: Int?
 
     func body(content: Content) -> some View {
-        let progress = self.progress
+        let progress = clock?.progress(index: index) ?? 1
         content
             .opacity(progress)
             .offset(y: CGFloat((1 - progress) * StaggerMotion.offset))
-    }
-
-    private var progress: Double {
-        guard let clock, let index, index < StaggerMotion.maxItems, clock.isActive else { return 1 }
-        return StaggerMotion.progress(clock.ms, index: index)
     }
 }
 

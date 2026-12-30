@@ -13,7 +13,10 @@ import SwiftUI
 // - Cheap: the view reads only the bucket, so the shader changes a handful of times per fling; nothing is built per
 //   frame. Reduce Motion turns it off.
 //
-// Targets, as on Android: the Library pager (sideways, `scrollMotionBlur`), the full player's cover swipe (sideways),
+// Never around a scroll view of pages with scroll views or controls in them: the layer effect takes UIKit-backed views
+// out of the live hierarchy even while disabled. The Library pager had it and its pages could come up empty (2026-12-30).
+//
+// Targets: the full player's cover swipe (sideways),
 // the mini player's cover lean (sideways), the player sheet flung open / closed (vertical, `.sheet`), the tab pill
 // (sideways, `.pill`). Never vertical list scrolling.
 

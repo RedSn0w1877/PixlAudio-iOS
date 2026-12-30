@@ -194,6 +194,7 @@ struct PlayerSeekBar: View {
                 Text(spatialInfo.map { label + " \u{2022} " + $0 } ?? label)
                     .pixlFont(.custom(size: 11, weight: .medium, lineHeight: 16, tracking: 0.5))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .foregroundStyle(color.opacity(0.96))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 3)
@@ -201,7 +202,7 @@ struct PlayerSeekBar: View {
                     // background (decision 10), not interactive. Re-applied with the same values on each ≤ 4 Hz tick,
                     // which changes nothing; hoist it out of the TimelineView if a hitch ever shows.
                     .glassEffect(Glass.clear.tint(color.opacity(0.14)), in: Capsule())
-                    .padding(.horizontal, 58)
+                    .padding(.horizontal, 48)
             }
         }
     }

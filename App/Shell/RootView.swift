@@ -242,6 +242,11 @@ struct RootView: View {
         .padding(.horizontal, Tokens.Shell.horizontalInset)
         // Riding on the keyboard (the search field typing), the bar keeps a small gap above it.
         .padding(.bottom, isKeyboardVisible ? Tokens.Shell.navKeyboardGap : 0)
+        .background(alignment: .bottom) {
+            if showsBar, !isKeyboardVisible {
+                BottomBarsFade(surface: themeStore.colors(for: colorScheme).app.surface).transition(.opacity)
+            }
+        }
         .animation(PixlMotion.bars, value: showsBar)
         .animation(PixlMotion.bars, value: playback.hasItem)
         // The minimized bar is lower: the mini player follows it down on the bars' curve, and the bar's shapes
@@ -249,6 +254,26 @@ struct RootView: View {
         .animation(PixlMotion.bars, value: router.isTabBarMinimized)
         // A minimized bar stays minimized across a tab switch, a push and a pop; scrolling up restores it
         // (`MinimizesTabBarOnScroll`), as does tapping the selected tab (`Router.select`).
+    }
+}
+
+/// The page fades into its own background under the floating bars, as the system's scroll edges do. The bars are clear
+/// glass, and card titles and dark covers scrolling under them mixed with the bars' own words ("Daily Mix 3" behind
+/// "Library"; owner's screenshot, 2026-12-30). One static gradient, no glass and no touches; only at a tab's root, whose
+/// background is `surface`.
+private struct BottomBarsFade: View {
+    let surface: Color
+
+    var body: some View {
+        LinearGradient(stops: [.init(color: surface.opacity(0), location: 0),
+                               .init(color: surface.opacity(0.62), location: 0.3),
+                               .init(color: surface.opacity(0.9), location: 0.65),
+                               .init(color: surface.opacity(0.94), location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .padding(.top, -36)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

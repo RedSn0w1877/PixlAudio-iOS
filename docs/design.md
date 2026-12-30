@@ -296,7 +296,7 @@ mockups where they differ (the mockup's square cover became full bleed). Pure ru
   clear-glass capsule with Translate · Sing · options (`Tokens.PlayerPills` metrics, the active segment in a tonal
   accent capsule) and a Back circle where the player's Lyrics circle sits.
 - **Mini player:** floats as its own pill 12 pt above the bar (`Tokens.Shell.miniPlayerSpacing`, was 8), see-through
-  (`GlassTint.miniPlayer` 0.34, was `container` 0.62). Play / pause shrinks to a 34 pt glyph button on the pill's glass
+  (`GlassTint.miniPlayer` 0.5 since 2026-12-30, was 0.34, first `container` 0.62). Play / pause shrinks to a 34 pt glyph button on the pill's glass
   (`onPrimaryContainer` glyph on an 8 % wash of it, not a `primary` disc: the mockup's bare glyph) inside a 44 pt,
   2.5 pt ring (`MiniPlayerProgressRing`: `onPrimaryContainer` 18 % track, `primary` arc from 12 o'clock, round cap), so
   the ring is the one `primary` mark there. Previous and next keep their fills. The ring
@@ -1475,3 +1475,20 @@ removed on 2026-12-03: Endless Listening plays in the normal player; docs/handof
 - **Motion:** the intro's loop is one `TimelineView` moving four shapes by transform, only on page 1, on screen, app active, no Reduce
   Motion; cards are dealt in with one spring each (0.12 s stagger). The collapsed header springs in (fade + 24 pt). The station's
   progress row samples the clock at most 4 Hz while playing; the host strip's line at 2 Hz.
+
+## Owner's screenshots, 2026-12-30
+
+Decisions that depart from Android or change an earlier rule. Causes and checks: `docs/handoff/2026-12-30-screenshot-fixes-and-party.md`.
+
+- **Controls on the player's dark scrim** (portrait) take the album's dark palette and the dark colour scheme in both themes. The top bar
+  keeps the theme's own palette: it sits on the picture.
+- **Colours inside a `GlassEffectContainer` are fills when they differ** (the transport pills, the player's party button): iOS 27 painted
+  every shape of the container in one tint. Things that stick out of a glass shape (badges) belong to its content, never to an overlay
+  outside `glassEffect`: the container draws its glass over them.
+- **Under the floating bars** a tab root fades into its own `surface` (`BottomBarsFade`), one static gradient. The bars stay clear glass.
+- **Your mix hero** shows the mix's own covers in the two shapes, sized to stay clear of the words. **Mix cards** with covers have no
+  26 pt shape badge any more.
+- **Never a `layerEffect` around scroll views or controls** (Library pager), not even a disabled one.
+- **Listen Party:** Home's card is the Endless pill in `secondaryContainer`, live while a party is on or open nearby; the player's button is
+  the middle segment of the top bar's trailing group (output, party, menu; 6 pt inner corners); the join question is one
+  `primaryContainer` glass panel over the shell with fills on it. The party itself is four seats in expressive shapes (`PartySeats`).

@@ -2,9 +2,14 @@ import PixlLibrary
 import SwiftUI
 import UIKit
 
-/// Listen Party's full-screen surface (Android `ListenPartyScreen`; `AppCover.listenParty`): start a party or join one; while
-/// hosting, what plays, who is in, who is asking and the code to scan; as a guest, the host's song, whether this phone is in
-/// time, and the timing slider. Closing the screen leaves the party on (the pill over the shell brings it back).
+/// Listen Party's full-screen surface (Android `ListenPartyScreen`; `AppCover.listenParty`). Closing it leaves the party on
+/// (the pill over the shell, Home's card and the player's button bring it back).
+///
+/// Reworked 2026-12-30 (owner: "make it 10x better and easier to open"), one question per state:
+/// - nothing open: a party that is open nearby comes first with a big Join; then Start, with Scan under it;
+/// - hosting: who is asking, the song with its own play controls, the four seats of the party (`PartySeats`), and the code;
+/// - guest: the host's song, whether this phone is in time, the seats; the timing slider and the sync details wait behind
+///   "Hear an echo?", because nobody needs them while it sounds right.
 struct ListenPartyView: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.appTheme) private var theme
@@ -15,7 +20,9 @@ struct ListenPartyView: View {
     @State private var isScanning = false
     @State private var wrongCode = false
     @State private var camera: SongTapCamera?
+    @State private var showsTiming = false
     @State private var showsDetails = false
+    @State private var asksToEnd = false
     @State private var hasCopied = false
     @State private var cameraStatus = SongTapCameraAccess.current()
 
@@ -39,11 +46,17 @@ struct ListenPartyView: View {
                 .animation(PixlMotion.state, value: party.requests)
                 .animation(PixlMotion.state, value: party.nearby)
                 .animation(PixlMotion.state, value: isScanning)
+                .animation(PixlMotion.state, value: showsTiming)
+                .animation(PixlMotion.state, value: showsDetails)
+                .animation(PixlMotion.state, value: party.invitation)
             }
+            .scrollBounceBehavior(.basedOnSize)
             .safeAreaInset(edge: .top, spacing: 0) { topBar }
         }
         .onAppear { sync(party) }
         .onDisappear {
+            // Closed without an answer is a no: the question must not wait here for a party that is long over.
+            party.answerInvitation(false)
             party.look(false)
             camera?.stop()
         }
@@ -52,6 +65,14 @@ struct ListenPartyView: View {
         .onChange(of: party.mode) { _, mode in
             if mode != .idle { isScanning = false }
             sync(party)
+        }
+        // Somebody came in (not: this phone started, left or ended a party).
+        .sensoryFeedback(.success, trigger: party.mode == .guest ? party.guest.members.count : party.members.count) { old, new in
+            old > 0 && new > old && HapticsPreference.isEnabled
+        }
+        .confirmationDialog(ListenPartyStrings.endQuestion, isPresented: $asksToEnd, titleVisibility: .visible) {
+            Button(ListenPartyStrings.end, role: .destructive) { party.end() }
+            Button(ListenPartyStrings.keepGoing, role: .cancel) {}
         }
         .accessibilityIdentifier("screen.listenParty")
     }
@@ -124,63 +145,104 @@ struct ListenPartyView: View {
             }
             .accessibilityIdentifier("listenParty.note")
         }
-        GlassCard(cornerRadius: 28, tint: theme.surfaceContainerHigh) {
-            VStack(alignment: .leading, spacing: 12) {
-                Image(systemName: "hifispeaker.2.fill")
-                    .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(theme.primary)
-                    .accessibilityHidden(true)
+        if party.invitation != nil { invitation(party) }
+
+        // What the listener most likely came for.
+        ForEach(party.nearby) { open in nearbyCard(open, party) }
+
+        GlassCard(cornerRadius: 32, tint: theme.surfaceContainerHigh) {
+            VStack(spacing: 14) {
+                PartyEmblem().padding(.top, 4)
                 Text(ListenPartyStrings.headline)
-                    .pixlFont(.headlineSmall)
+                    .pixlFont(.custom(size: 26, weight: .heavy, lineHeight: 30, tracking: -0.5))
                     .foregroundStyle(theme.onSurface)
+                    .multilineTextAlignment(.center)
                 Text(ListenPartyStrings.body)
                     .pixlFont(.bodyMedium)
                     .foregroundStyle(theme.onSurfaceVariant)
-                Label(ListenPartyStrings.sameWiFi, systemImage: "wifi")
-                    .pixlFont(.labelLarge)
-                    .foregroundStyle(theme.onSurface)
-                filledButton(ListenPartyStrings.start, fill: theme.primary, text: theme.onPrimary, id: "listenParty.start") {
-                    party.startHosting()
+                    .multilineTextAlignment(.center)
+                filledButton(ListenPartyStrings.start, systemImage: "play.fill", fill: theme.primary, text: theme.onPrimary,
+                             id: "listenParty.start") { party.startHosting() }
+                    .padding(.top, 4)
+                filledButton(isScanning ? ListenPartyStrings.stopScan : ListenPartyStrings.scan, systemImage: "qrcode.viewfinder",
+                             fill: theme.secondaryContainer, text: theme.onSecondaryContainer, id: "listenParty.scan") {
+                    wrongCode = false
+                    isScanning.toggle()
                 }
-                .padding(.top, 4)
+                Label(ListenPartyStrings.sameWiFi, systemImage: "wifi")
+                    .pixlFont(.labelMedium)
+                    .foregroundStyle(theme.onSurfaceVariant)
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+            .frame(maxWidth: .infinity)
         }
+        scanner
 
-        sectionTitle(ListenPartyStrings.nearby)
         if party.isNetworkBlocked {
             messageCard(ListenPartyStrings.networkBlocked, action: ListenPartyStrings.openSettings, id: "listenParty.networkSettings") {
                 openSettings()
             }
         } else if party.nearby.isEmpty {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 ProgressView()
                 Text(ListenPartyStrings.looking)
                     .pixlFont(.bodyMedium)
                     .foregroundStyle(theme.onSurfaceVariant)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 8)
-        } else {
-            ForEach(party.nearby) { open in
-                GlassCard(cornerRadius: 24, tint: theme.surfaceContainerHigh) {
-                    HStack(spacing: 12) {
-                        badge("hifispeaker.fill")
-                        Text(open.name)
-                            .pixlFont(.titleMedium)
-                            .foregroundStyle(theme.onSurface)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        smallButton(ListenPartyStrings.join, fill: theme.primary, text: theme.onPrimary) { party.join(open) }
-                            .accessibilityLabel(Text("Join \(open.name)"))
-                            .accessibilityIdentifier("listenParty.join")
-                    }
-                    .padding(12)
-                }
-            }
+            .padding(.horizontal, 12)
+            .accessibilityElement(children: .combine)
         }
-        scanner
+    }
+
+    /// A party that is open on this Wi-Fi: the whole card's point is its Join button.
+    private func nearbyCard(_ open: PartyNearby, _ party: ListenPartyController) -> some View {
+        GlassCard(cornerRadius: 32, tint: theme.primaryContainer) {
+            HStack(spacing: 14) {
+                ShapedIcon(systemImage: "hifispeaker.fill", shape: .cookie9, size: 56, fill: theme.primary, icon: theme.onPrimary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ListenPartyStrings.host(open.name))
+                        .pixlFont(.titleMedium, weight: .bold)
+                        .foregroundStyle(theme.onPrimaryContainer)
+                        .lineLimit(2)
+                    Text(ListenPartyStrings.openNow)
+                        .pixlFont(.bodyMedium)
+                        .foregroundStyle(theme.onPrimaryContainer.opacity(0.8))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                smallButton(ListenPartyStrings.join, fill: theme.primary, text: theme.onPrimary) { party.join(open) }
+                    .accessibilityLabel(Text("Join \(open.name)"))
+                    .accessibilityIdentifier("listenParty.join")
+            }
+            .padding(14)
+        }
+        .transition(.scale(scale: 0.94).combined(with: .opacity))
+    }
+
+    /// A code opened the app: joining stops this phone's music, so it asks first.
+    private func invitation(_ party: ListenPartyController) -> some View {
+        GlassCard(cornerRadius: 32, tint: theme.primaryContainer) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(ListenPartyStrings.invitedTitle)
+                    .pixlFont(.headlineSmall)
+                    .foregroundStyle(theme.onPrimaryContainer)
+                Text(ListenPartyStrings.invitedBody)
+                    .pixlFont(.bodyMedium)
+                    .foregroundStyle(theme.onPrimaryContainer.opacity(0.85))
+                HStack(spacing: 10) {
+                    smallButton(ListenPartyStrings.join, fill: theme.primary, text: theme.onPrimary) { party.answerInvitation(true) }
+                        .accessibilityIdentifier("listenParty.invited.join")
+                    smallButton(ListenPartyStrings.notNow, fill: theme.onPrimaryContainer.opacity(0.12), text: theme.onPrimaryContainer) {
+                        party.answerInvitation(false)
+                    }
+                    .accessibilityIdentifier("listenParty.invited.notNow")
+                }
+                .padding(.top, 4)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     @ViewBuilder
@@ -215,21 +277,12 @@ struct ListenPartyView: View {
                 }
             }
         }
-        glassButton(isScanning ? ListenPartyStrings.stopScan : ListenPartyStrings.scan, systemImage: "qrcode.viewfinder",
-                    id: "listenParty.scan") {
-            wrongCode = false
-            isScanning.toggle()
-        }
     }
 
     // MARK: Hosting
 
     @ViewBuilder
     private func hosting(_ party: ListenPartyController) -> some View {
-        let song = env.playback.current
-        songCard(art: song.flatMap(ArtworkSource.init(song:)), title: song?.title ?? ListenPartyStrings.nothingPlaying,
-                 artist: song?.displayArtist, caption: ListenPartyStrings.hosting)
-
         ForEach(party.requests) { request in
             GlassCard(cornerRadius: 24, tint: theme.primaryContainer) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -249,45 +302,97 @@ struct ListenPartyView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        hostSong()
 
         sectionTitle(ListenPartyStrings.phones(party.members.count))
-        memberList(party.members) { member in
-            if member.id != PartyHost.hostId {
-                Button { party.remove(member) } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(theme.onSurfaceVariant)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Circle().inset(by: -6))
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .accessibilityLabel(ListenPartyStrings.remove(member.name))
-            }
-        }
+        PartySeats(members: party.members, me: PartyHost.hostId, onRemove: { party.remove($0) })
 
         if party.members.count < PartyRules.maxDevices {
+            sectionTitle(ListenPartyStrings.bringPeople)
             if let invite = party.invite {
-                VStack(spacing: 12) {
-                    SongTapQrView(text: invite.encode(), accessibilityText: ListenPartyStrings.codeDescription)
-                        .frame(maxWidth: 240)
-                    Text(ListenPartyStrings.codeHint)
-                        .pixlFont(.bodyMedium)
-                        .foregroundStyle(theme.onSurfaceVariant)
-                        .multilineTextAlignment(.center)
+                GlassCard(cornerRadius: 32, tint: theme.surfaceContainerHigh) {
+                    VStack(spacing: 14) {
+                        SongTapQrView(text: invite.encode(), accessibilityText: ListenPartyStrings.codeDescription)
+                            .frame(maxWidth: 220)
+                        Text(ListenPartyStrings.codeHint)
+                            .pixlFont(.bodyMedium)
+                            .foregroundStyle(theme.onSurfaceVariant)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 4)
             } else {
                 Label(ListenPartyStrings.noAddress, systemImage: "wifi.exclamationmark")
                     .pixlFont(.bodyMedium)
                     .foregroundStyle(theme.onSurfaceVariant)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
             }
         }
-        glassButton(ListenPartyStrings.end, systemImage: "stop.fill", id: "listenParty.end") { party.end() }
+        glassButton(ListenPartyStrings.end, systemImage: "stop.fill", id: "listenParty.end") {
+            // Alone, there is nobody to ask for.
+            if party.members.count > 1 { asksToEnd = true } else { party.end() }
+        }
         Text(ListenPartyStrings.fadeNote)
             .pixlFont(.bodySmall)
             .foregroundStyle(theme.onSurfaceVariant)
+    }
+
+    /// What everyone hears, with the controls right here: a host should not have to leave the party to pause it.
+    @ViewBuilder
+    private func hostSong() -> some View {
+        let playback = env.playback
+        if let song = playback.current {
+            GlassCard(cornerRadius: 32, tint: theme.surfaceContainerHigh) {
+                VStack(spacing: 14) {
+                    songLine(art: ArtworkSource(song: song), title: song.title, artist: song.displayArtist,
+                             caption: ListenPartyStrings.hosting)
+                    HStack(spacing: 8) {
+                        transport("backward.end.fill", label: "Previous", fill: theme.secondaryContainer,
+                                  icon: theme.onSecondaryContainer) { playback.skipToPrevious() }
+                        transport(playback.isPlaying ? "pause.fill" : "play.fill", label: playback.isPlaying ? "Pause" : "Play",
+                                  fill: theme.primary, icon: theme.onPrimary) { playback.togglePlayPause() }
+                            .accessibilityIdentifier("listenParty.playPause")
+                        transport("forward.end.fill", label: "Next", fill: theme.secondaryContainer,
+                                  icon: theme.onSecondaryContainer) { playback.skipToNext() }
+                    }
+                }
+                .padding(16)
+            }
+        } else {
+            GlassCard(cornerRadius: 32, tint: theme.surfaceContainerHigh) {
+                VStack(spacing: 12) {
+                    PartyEmblem()
+                    Text(ListenPartyStrings.nothingPlaying)
+                        .pixlFont(.titleMedium)
+                        .foregroundStyle(theme.onSurface)
+                        .multilineTextAlignment(.center)
+                    filledButton(ListenPartyStrings.pickMusic, systemImage: "music.note", fill: theme.primary, text: theme.onPrimary,
+                                 id: "listenParty.pickMusic") {
+                        env.router.select(.library)
+                        dismiss()
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func transport(_ systemImage: String, label: LocalizedStringKey, fill: Color, icon: Color,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(icon)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(Capsule().fill(fill))
+                .contentShape(.capsule)
+        }
+        .buttonStyle(PressScaleButtonStyle(pressedScale: 0.95))
+        .accessibilityLabel(label)
     }
 
     // MARK: Guest
@@ -307,13 +412,18 @@ struct ListenPartyView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 72)
         case .inside, .reconnecting:
-            songCard(art: ArtworkSource(uriString: screen.track?.artURL), title: screen.track?.title ?? ListenPartyStrings.hostChoosing,
-                     artist: screen.track?.artist, caption: ListenPartyStrings.host(screen.hostName))
-            statusRow(party)
-            timing(party)
+            GlassCard(cornerRadius: 32, tint: theme.surfaceContainerHigh) {
+                VStack(spacing: 14) {
+                    songLine(art: ArtworkSource(uriString: screen.track?.artURL),
+                             title: screen.track?.title ?? ListenPartyStrings.hostChoosing, artist: screen.track?.artist,
+                             caption: ListenPartyStrings.host(screen.hostName))
+                    statusRow(party)
+                }
+                .padding(16)
+            }
             sectionTitle(ListenPartyStrings.phones(screen.members.count))
-            memberList(screen.members) { _ in EmptyView() }
-            details(party)
+            PartySeats(members: screen.members, me: nil, onRemove: nil)
+            timing(party)
         }
         glassButton(ListenPartyStrings.leave, systemImage: "rectangle.portrait.and.arrow.right", id: "listenParty.leave") { party.leave() }
     }
@@ -337,157 +447,163 @@ struct ListenPartyView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("listenParty.status")
             Spacer(minLength: 8)
-            GlassPillButton(title: LocalizedStringKey(party.isHeld ? ListenPartyStrings.resumeHere : ListenPartyStrings.pauseHere),
-                            systemImage: party.isHeld ? "play.fill" : "pause.fill", iconSize: 14) {
-                party.setHeld(!party.isHeld)
+            // A fill: the row sits on the song's glass card.
+            Button { party.setHeld(!party.isHeld) } label: {
+                Label(party.isHeld ? ListenPartyStrings.resumeHere : ListenPartyStrings.pauseHere,
+                      systemImage: party.isHeld ? "play.fill" : "pause.fill")
+                    .pixlFont(.labelMedium)
+                    .foregroundStyle(theme.onSecondaryContainer)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 40)
+                    .background(Capsule().fill(theme.secondaryContainer))
+                    .contentShape(.capsule)
             }
+            .buttonStyle(PressScaleButtonStyle())
             .accessibilityIdentifier("listenParty.hold")
         }
     }
 
+    /// Closed until something sounds wrong: the timing slider, and under it how this phone keeps time.
     private func timing(_ party: ListenPartyController) -> some View {
-        GlassCard(cornerRadius: 24, tint: theme.surfaceContainerHigh) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(ListenPartyStrings.timingTitle)
-                        .pixlFont(.titleMedium)
-                        .foregroundStyle(theme.onSurface)
-                    Spacer()
-                    Text(ListenPartyStrings.timing(party.nudgeMs))
+        GlassCard(cornerRadius: 28, tint: theme.surfaceContainerHigh) {
+            VStack(alignment: .leading, spacing: 14) {
+                Button { showsTiming.toggle() } label: {
+                    HStack(spacing: 12) {
+                        ShapedIcon(systemImage: "waveform", shape: .sunny, size: 44, fill: theme.secondaryContainer,
+                                   icon: theme.onSecondaryContainer)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(ListenPartyStrings.echo)
+                                .pixlFont(.titleMedium)
+                                .foregroundStyle(theme.onSurface)
+                            Text(ListenPartyStrings.echoLine)
+                                .pixlFont(.bodySmall)
+                                .foregroundStyle(theme.onSurfaceVariant)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(theme.onSurfaceVariant)
+                            .rotationEffect(.degrees(showsTiming ? 180 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("listenParty.echo")
+                if showsTiming {
+                    timingControls(party)
+                    details(party)
+                }
+            }
+            .padding(14)
+        }
+    }
+
+    private func timingControls(_ party: ListenPartyController) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(ListenPartyStrings.timing(party.nudgeMs))
+                    .pixlFont(.labelLarge)
+                    .foregroundStyle(theme.primary)
+                    .monospacedDigit()
+                Spacer()
+                if party.nudgeMs != 0 {
+                    Button(ListenPartyStrings.timingReset) { party.nudgeMs = 0 }
                         .pixlFont(.labelLarge)
                         .foregroundStyle(theme.primary)
-                        .monospacedDigit()
+                        .buttonStyle(PressScaleButtonStyle())
+                        .accessibilityIdentifier("listenParty.timingReset")
                 }
-                Slider(value: Binding(get: { Double(party.nudgeMs) }, set: { party.nudgeMs = Int($0) }),
-                       in: -Double(PartyRules.maxNudgeMs)...Double(PartyRules.maxNudgeMs), step: 5) {
-                    Text(ListenPartyStrings.timingTitle)
-                }
-                .tint(theme.primary)
-                .accessibilityValue(ListenPartyStrings.timing(party.nudgeMs))
-                .accessibilityIdentifier("listenParty.timing")
-                HStack {
-                    Text(ListenPartyStrings.later)
-                    Spacer()
-                    Text(ListenPartyStrings.earlier)
-                }
-                .pixlFont(.labelMedium)
-                .foregroundStyle(theme.onSurfaceVariant)
-                .accessibilityHidden(true)
-                Text(ListenPartyStrings.timingHint)
-                    .pixlFont(.bodySmall)
-                    .foregroundStyle(theme.onSurfaceVariant)
             }
-            .padding(16)
+            Slider(value: Binding(get: { Double(party.nudgeMs) }, set: { party.nudgeMs = Int($0) }),
+                   in: -Double(PartyRules.maxNudgeMs)...Double(PartyRules.maxNudgeMs), step: 5) {
+                Text(ListenPartyStrings.timingTitle)
+            }
+            .tint(theme.primary)
+            .accessibilityValue(ListenPartyStrings.timing(party.nudgeMs))
+            .accessibilityIdentifier("listenParty.timing")
+            HStack {
+                Text(ListenPartyStrings.later)
+                Spacer()
+                Text(ListenPartyStrings.earlier)
+            }
+            .pixlFont(.labelMedium)
+            .foregroundStyle(theme.onSurfaceVariant)
+            .accessibilityHidden(true)
+            Text(ListenPartyStrings.timingHint)
+                .pixlFont(.bodySmall)
+                .foregroundStyle(theme.onSurfaceVariant)
         }
     }
 
     /// Closed until asked for: how this phone keeps time, twice a second, and a button that copies all of it.
     private func details(_ party: ListenPartyController) -> some View {
-        GlassCard(cornerRadius: 24, tint: theme.surfaceContainerHigh) {
-            VStack(alignment: .leading, spacing: 10) {
-                Button {
-                    showsDetails.toggle()
-                    hasCopied = false
-                } label: {
-                    HStack {
-                        Text(ListenPartyStrings.details)
-                            .pixlFont(.titleMedium)
-                            .foregroundStyle(theme.onSurface)
-                        Spacer()
-                        Image(systemName: showsDetails ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(theme.onSurfaceVariant)
-                    }
-                    .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                showsDetails.toggle()
+                hasCopied = false
+            } label: {
+                HStack {
+                    Text(ListenPartyStrings.details)
+                        .pixlFont(.labelLarge)
+                        .foregroundStyle(theme.onSurfaceVariant)
+                    Spacer()
+                    Image(systemName: showsDetails ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.onSurfaceVariant)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("listenParty.details")
-                if showsDetails {
-                    TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(party.syncDetails()?.lines ?? [], id: \.self) { line in
-                                Text(line)
-                                    .pixlFont(.bodyMedium)
-                                    .foregroundStyle(theme.onSurface)
-                            }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("listenParty.details")
+            if showsDetails {
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(party.syncDetails()?.lines ?? [], id: \.self) { line in
+                            Text(line)
+                                .pixlFont(.bodyMedium)
+                                .foregroundStyle(theme.onSurface)
                         }
                     }
-                    Text(ListenPartyStrings.detailsHint)
-                        .pixlFont(.bodySmall)
-                        .foregroundStyle(theme.onSurfaceVariant)
-                    smallButton(hasCopied ? ListenPartyStrings.detailsCopied : ListenPartyStrings.detailsCopy, fill: theme.primary, text: theme.onPrimary) {
-                        guard let details = party.syncDetails() else { return }
-                        UIPasteboard.general.string = details.report
-                        hasCopied = true
-                    }
-                    .accessibilityIdentifier("listenParty.copyDetails")
                 }
+                Text(ListenPartyStrings.detailsHint)
+                    .pixlFont(.bodySmall)
+                    .foregroundStyle(theme.onSurfaceVariant)
+                smallButton(hasCopied ? ListenPartyStrings.detailsCopied : ListenPartyStrings.detailsCopy, fill: theme.primary, text: theme.onPrimary) {
+                    guard let details = party.syncDetails() else { return }
+                    UIPasteboard.general.string = details.report
+                    hasCopied = true
+                }
+                .accessibilityIdentifier("listenParty.copyDetails")
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Pieces
 
-    private func songCard(art: ArtworkSource?, title: String, artist: String?, caption: String) -> some View {
-        GlassCard(cornerRadius: 28, tint: theme.surfaceContainerHigh) {
-            HStack(spacing: 16) {
-                ArtworkView(source: art, size: 96, cornerRadius: 18)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(caption)
-                        .pixlFont(.labelLarge)
-                        .foregroundStyle(theme.primary)
+    /// A song on a card: cover, what it is, title, artist.
+    private func songLine(art: ArtworkSource?, title: String, artist: String?, caption: String) -> some View {
+        HStack(spacing: 16) {
+            ArtworkView(source: art, size: 96, cornerRadius: 20)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(caption)
+                    .pixlFont(.labelMedium)
+                    .foregroundStyle(theme.primary)
+                    .lineLimit(1)
+                Text(title)
+                    .pixlFont(.titleLarge, weight: .bold)
+                    .foregroundStyle(theme.onSurface)
+                    .lineLimit(2)
+                if let artist, !artist.isEmpty {
+                    Text(artist)
+                        .pixlFont(.bodyMedium)
+                        .foregroundStyle(theme.onSurfaceVariant)
                         .lineLimit(1)
-                    Text(title)
-                        .pixlFont(.titleLarge)
-                        .foregroundStyle(theme.onSurface)
-                        .lineLimit(2)
-                    if let artist, !artist.isEmpty {
-                        Text(artist)
-                            .pixlFont(.bodyMedium)
-                            .foregroundStyle(theme.onSurfaceVariant)
-                            .lineLimit(1)
-                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private func memberList<Trailing: View>(_ members: [PartyMember], @ViewBuilder trailing: @escaping (PartyMember) -> Trailing) -> some View {
-        GlassCard(cornerRadius: 24, tint: theme.surfaceContainerHigh) {
-            VStack(spacing: 0) {
-                ForEach(members) { member in
-                    HStack(spacing: 12) {
-                        badge(member.id == PartyHost.hostId ? "hifispeaker.fill" : "iphone")
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(member.name)
-                                .pixlFont(.titleMedium)
-                                .foregroundStyle(theme.onSurface)
-                                .lineLimit(1)
-                            Text(line(for: member))
-                                .pixlFont(.bodySmall)
-                                .foregroundStyle(theme.onSurfaceVariant)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .combine)
-                        if member.id != PartyHost.hostId { statusIcon(member.status) }
-                        trailing(member)
-                    }
-                    .padding(.vertical, 8)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-        }
-    }
-
-    private func line(for member: PartyMember) -> String {
-        guard member.id == PartyHost.hostId else { return ListenPartyStrings.status(member.status) }
-        return env.listenParty.mode == .hosting ? ListenPartyStrings.thisPhone : String(localized: "Host")
     }
 
     private func statusIcon(_ status: PartyStatus) -> some View {
@@ -500,15 +616,6 @@ struct ListenPartyView: View {
         return Image(systemName: name)
             .font(.system(size: 18, weight: .semibold))
             .foregroundStyle(color)
-            .accessibilityHidden(true)
-    }
-
-    private func badge(_ systemImage: String) -> some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(theme.onSecondaryContainer)
-            .frame(width: 40, height: 40)
-            .background(Circle().fill(theme.secondaryContainer))
             .accessibilityHidden(true)
     }
 
@@ -537,9 +644,10 @@ struct ListenPartyView: View {
     }
 
     /// Buttons on a glass card are fills: no glass on glass (docs/design.md).
-    private func filledButton(_ title: String, fill: Color, text: Color, id: String, action: @escaping () -> Void) -> some View {
+    private func filledButton(_ title: String, systemImage: String, fill: Color, text: Color, id: String,
+                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
+            Label(title, systemImage: systemImage)
                 .pixlFont(.titleMedium, weight: .semibold)
                 .foregroundStyle(text)
                 .frame(maxWidth: .infinity)
