@@ -131,11 +131,11 @@ final class LyricsEngineTests {
         frame()
         #expect(engine.scrollTargetRow == 2)
         #expect(engine.rowSigmaTargetDp(2) == 0)
-        #expect(abs(engine.rowSigmaTargetDp(1) - 2.4) <= 1e-5, "just above")
-        #expect(abs(engine.rowSigmaTargetDp(0) - 3.2) <= 1e-5)
-        #expect(abs(engine.rowSigmaTargetDp(3) - 1.6) <= 1e-5, "next")
-        #expect(abs(engine.rowSigmaTargetDp(4) - 2.4) <= 1e-5)
-        #expect(abs(engine.rowSigmaTargetDp(20) - 5.0) <= 1e-5)
+        #expect(abs(engine.rowSigmaTargetDp(1) - 3) <= 1e-5, "just above")
+        #expect(abs(engine.rowSigmaTargetDp(0) - 4) <= 1e-5)
+        #expect(abs(engine.rowSigmaTargetDp(3) - 2) <= 1e-5, "next")
+        #expect(abs(engine.rowSigmaTargetDp(4) - 3) <= 1e-5)
+        #expect(abs(engine.rowSigmaTargetDp(20) - 4) <= 1e-5)
     }
 
     @Test func api30_usesTheAlphaFalloffInsteadOfBlur() {
@@ -421,11 +421,11 @@ final class LyricsEngineTests {
         positionMs = 5_100
         frame()
         advance(1_000) // σ tweens have finished
-        // Row 4 is two lead rows below the hot line: 2.4 × 1.2 = 2.88 → 3.0 at a 0.3 quantum.
-        #expect(abs(engine.rowBlurSigma[4] - 3.0) <= 1e-5)
+        // Row 4 is two lead rows below the hot line: 3 × 1.2 = 3.6, already on the 0.3 quantum.
+        #expect(abs(engine.rowBlurSigma[4] - 3.6) <= 1e-5)
         #expect(engine.rowBlurSigma[2] == 0)
-        // The Android radius output stays Skia's: (2.88·3 − 0.5)/0.57735 = 14.10 → 13.5 px.
-        #expect(engine.rowBlurRadiusPx[4] == 13.5)
+        // The Android radius output stays Skia's: (3.6·3 − 0.5)/0.57735 = 17.84 → 18 px.
+        #expect(engine.rowBlurRadiusPx[4] == 18)
     }
 
     @Test func equalModelIsIgnoredAndHitTestingUsesPublishedRows() {

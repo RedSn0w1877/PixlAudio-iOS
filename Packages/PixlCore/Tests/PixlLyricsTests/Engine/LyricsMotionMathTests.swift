@@ -108,8 +108,8 @@ struct LyricsMotionMathTests {
         #expect(EmphasisMath.liftEm(tMs: 1_500, startMs: 1_000, durationMs: 500) > 0.025) // ease-out is ahead of linear
 
         let du: Float = 1_000
-        #expect(near(EmphasisMath.hopEm(tMs: 600, charStartMs: 1_000, effectiveDurationMs: du), 0, 1e-6))
-        #expect(near(EmphasisMath.hopEm(tMs: Int64(600 + du * 1.4 / 2), charStartMs: 1_000, effectiveDurationMs: du), 0.05, 1e-4))
+        #expect(near(EmphasisMath.hopEm(tMs: 1_000, charStartMs: 1_000, effectiveDurationMs: du), 0, 1e-6), "not before it is sung")
+        #expect(near(EmphasisMath.hopEm(tMs: Int64(1_000 + du * 1.4 / 2), charStartMs: 1_000, effectiveDurationMs: du), 0.05, 1e-4))
     }
 
     @Test func sweepEdge_entersAndLeavesTheSyllableFully() {
@@ -194,9 +194,9 @@ struct LyricsMotionMathTests {
     // MARK: §1 / §1.3 blur
 
     @Test func depthBlurTable() {
-        let expected: [Float] = [0, 1.6, 2.4, 3.2, 4.0, 4.8, 5.0, 5.0]
+        let expected: [Float] = [0, 2, 3, 4, 4, 4, 4, 4]
         for d in expected.indices { #expect(near(LyricsBlurMath.depthSigmaDp(distance: d, strength: 1), expected[d], 1e-5), "d=\(d)") }
-        #expect(near(LyricsBlurMath.depthSigmaDp(distance: 1, strength: 1.2), 1.92, 1e-5))
+        #expect(near(LyricsBlurMath.depthSigmaDp(distance: 1, strength: 1.2), 2.4, 1e-5))
     }
 
     @Test func blurConversions() {
