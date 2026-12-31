@@ -75,8 +75,9 @@ public enum LyricsSprings {
 
 /// Depth blur (spec §1, §1.3).
 public enum LyricsBlurMath {
-    public static let maxSigmaDp: Float = 5
-    public static let sigmaPerStepDp: Float = 0.8
+    // 2, 3, then 4 at most: the next two lines are measured in iPhone pictures (1.9 to 2.1 and 2.9 to 3.0).
+    public static let maxSigmaDp: Float = 4
+    public static let sigmaPerStepDp: Float = 1
     /// Android's radius quantum: 1.5 px (not the spec's 0.25: every row's σ retargets on each line change, and at
     /// 0.25 px a 400 ms tween re-filtered every blurred row every few frames).
     public static let radiusQuantumPx: Float = 1.5
@@ -93,7 +94,7 @@ public enum LyricsBlurMath {
         sigmaDpToRadiusPx(blurDp / 2, density: density)
     }
 
-    /// Depth blur for a line `distance` rows from the hot lines: `min(5, (1 + d) × 0.8) × strength` dp.
+    /// Depth blur for a line `distance` rows from the hot lines: `min(4, 1 + d) × strength` dp.
     public static func depthSigmaDp(distance: Int, strength: Float) -> Float {
         distance <= 0 ? 0 : Swift.min(maxSigmaDp, Float(1 + distance) * sigmaPerStepDp) * strength
     }

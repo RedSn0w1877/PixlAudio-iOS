@@ -172,20 +172,20 @@ struct LyricsRenderMathTests {
         let m = LyricsRenderMetrics()
         let row = LyricRowLayout.compute(metrics: m, role: .lead, width: 400, mainHeight: 41, romanizationHeight: 26.2,
                                          translationHeight: 22.1, inkMinX: 0, inkMaxX: 200)
-        #expect(row.textTop == 15)
+        #expect(row.textTop == 12.5)
         let romanTop = try #require(row.romanizationTop)
         let transTop = try #require(row.translationTop)
-        let expectedRoman: Float = 15 + 41 + 4
-        let expectedTrans: Float = 15 + 41 + 4 + 26.2 + 4
+        let expectedRoman: Float = 12.5 + 41 + 4
+        let expectedTrans: Float = 12.5 + 41 + 4 + 26.2 + 4
         #expect(romanTop == expectedRoman)
         #expect(transTop == expectedTrans)
-        #expect(row.height == Float(KotlinMathRef.roundToInt(15 + 41 + 4 + 26.2 + 4 + 22.1 + 15)))
+        #expect(row.height == Float(KotlinMathRef.roundToInt(12.5 + 41 + 4 + 26.2 + 4 + 22.1 + 12.5)))
         #expect(abs(row.highlightLeft - (24 - 34 * 0.3)) <= 1e-4)
         #expect(abs(row.highlightRight - (24 + 200 + 34 * 0.3)) <= 1e-4)
         let bg = LyricRowLayout.compute(metrics: m, role: .background, width: 400, mainHeight: 27, romanizationHeight: nil,
                                         translationHeight: nil, inkMinX: nil, inkMaxX: nil)
-        #expect(bg.textTop == 7.5)
-        #expect(bg.height == 42)
+        #expect(bg.textTop == 6.25)
+        #expect(bg.height == 40)
         #expect(bg.romanizationTop == Optional<Float>.none)
     }
 
@@ -211,7 +211,7 @@ struct LyricsRenderMathTests {
             SyncedWord(time: 1_000, word: "Hello", endTime: 2_500), SyncedWord(time: 2_600, word: "world", endTime: 2_900),
         ])]))
         let m = LyricsRenderMetrics()
-        let pieces = LyricLinePieces.build(line: l, layout: FakeLayout(), metrics: m, originX: 24, originY: 15)
+        let pieces = LyricLinePieces.build(line: l, layout: FakeLayout(), metrics: m, originX: 24, originY: 12.5)
         #expect(pieces.count == 5 + 1 + 1, "5 grapheme pieces, one syllable piece, one untimed piece")
         #expect(pieces.emphasis.prefix(5).allSatisfy { $0 })
         #expect(pieces.graphemeIndex.prefix(5).elementsEqual(0..<5))
@@ -221,7 +221,7 @@ struct LyricsRenderMathTests {
         #expect(!pieces.timed[6])
         #expect(pieces.left[5] == 24 + 60)
         #expect(pieces.sweepLeft[0] == 24 && pieces.sweepRight[0] == 24 + 50, "emphasis pieces sweep across the whole syllable")
-        #expect(abs(pieces.fadePx - 0.5 * 34 * 1.2059) <= 1e-4)
+        #expect(abs(pieces.fadePx - 0.7 * 34 * 1.2059) <= 1e-4)
         #expect(pieces.amount[0] == EmphasisMath.amount(1_500, isLastWord: false))
 
         // Mid-sweep of "world": gradient with the edge between its box ends.

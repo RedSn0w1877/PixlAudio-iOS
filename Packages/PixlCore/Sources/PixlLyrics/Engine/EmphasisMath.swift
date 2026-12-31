@@ -20,8 +20,8 @@ public enum EmphasisMath {
 
     // MARK: Sweep
 
-    /// Soft-edge width of the karaoke fill: half a line height (AMLL's iPad value).
-    public static let fadeWidthLineHeights: Float = 0.5
+    /// Soft-edge width of the karaoke fill: about 29 pt at the normal size (measured in iPhone pictures, iOS 18 to 27.3).
+    public static let fadeWidthLineHeights: Float = 0.7
 
     public static func fadeWidthPx(lineHeightPx: Float) -> Float { fadeWidthLineHeights * lineHeightPx }
 
@@ -68,7 +68,8 @@ public enum EmphasisMath {
     public static let maxAmount: Float = 1.2
     public static let maxGlow: Float = 0.8
     public static let hopAmountEm: Float = 0.05
-    public static let hopLeadMs: Float = 400
+    /// A held letter starts to rise when it is sung, not before (AMLL dropped its 400 ms lead on 2026-11-05).
+    public static let hopLeadMs: Float = 0
     public static let hopDurationFactor: Float = 1.4
 
     /// `f(v) = v > 1 ? √v : v³` — gentle for short words, slowly growing for long ones.

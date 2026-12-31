@@ -73,7 +73,8 @@ public struct LyricsRenderMetrics: Sendable, Hashable {
                 showRomanization: Bool = true) {
         emPx = Self.fontSize(textScale: textScale) * density
         self.density = density
-        padVerticalPx = 15 * density
+        // 66 pt from line to line, as measured in iPhone pictures (iOS 27 and 27.3).
+        padVerticalPx = 12.5 * density
         padStartPx = 24 * density
         padEndPx = 44 * density
         extraGapPx = 4 * density
