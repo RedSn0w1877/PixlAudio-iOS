@@ -63,7 +63,7 @@ an API (AGENTS.md). "CI" = proven to compile on the `xcode-27` lane (Xcode 27.0,
 | `CFBundleURLTypes` (`pixlaudio`) | /documentation/bundleresources/information-property-list/cfbundleurltypes | Spotify redirect `pixlaudio://spotify-callback`. |
 | `UIFileSharingEnabled`, `LSSupportsOpeningDocumentsInPlace` | /documentation/bundleresources/information-property-list/uifilesharingenabled | Documents folder in Files. |
 | `CFBundleDocumentTypes`, `UTImportedTypeDeclarations`, `UTExportedTypeDeclarations` | /documentation/uniformtypeidentifiers/defining-file-and-data-types-for-your-app | .lrc, .ttml, .m3u/.m3u8, .pxpl (exported). Audio types were dropped with the local library. |
-| `NSLocalNetworkUsageDescription` | /documentation/bundleresources/information-property-list/nslocalnetworkusagedescription | Ollama on the LAN. |
+| `NSLocalNetworkUsageDescription` | /documentation/bundleresources/information-property-list/nslocalnetworkusagedescription | Ollama on the LAN; Listen Party (phones on the same Wi-Fi). |
 | `NSAppTransportSecurity.NSAllowsArbitraryLoads` | /documentation/bundleresources/information-property-list/nsapptransportsecurity | **Deviation:** `NSAllowsLocalNetworking` omitted — when present, iOS ignores `NSAllowsArbitraryLoads`, which would block user-typed HTTP AI endpoints. |
 | `UILaunchScreen`, `UIApplicationSceneManifest` | /documentation/bundleresources/information-property-list/uilaunchscreen | Launch image and colour since 2026-10-07 (› Logo and launch screen). |
 
@@ -1130,3 +1130,18 @@ Launch, library, artwork, player and Spotify-matcher speed-ups (docs/performance
 | `DragGesture.Value.velocity` | 17 | /documentation/swiftui/draggesture/value/velocity | `CoverFlowCarousel` | The fling's release velocity (pt/s → covers/s over 0.50 S). |
 | `GestureState`, `Gesture.updating(_:body:)` | 13 | /documentation/swiftui/gesturestate | `CoverFlowCarousel` (2026-12-04) | A finger on the carousel; resets by itself when the system cancels the touch, so the carousel settles what that touch moved. |
 | `ImageRenderer` (`scale`, `isOpaque`, `cgImage`), `UIView.drawHierarchy(in:afterScreenUpdates:)` | 16 / 7 | /documentation/swiftui/imagerenderer | `CoverFlowFacingTests` (tests only) | Renders the cover transform off screen to measure a turned cover's edges; the window path if a renderer flattens the projection. |
+
+## Listen Party (2026-12-27, branch `redsn0w/listen-party-yt5kbf`)
+| API | Min iOS | Docs | Used in | Notes |
+|---|---|---|---|---|
+| `NWListener(using:)`, `.service` (`NWListener.Service(name:type:domain:txtRecord:)`), `newConnectionHandler`, `port` | 13 | /documentation/network/nwlistener | `PartyServer` | One port, picked by the system, for the control lines and the audio; announced over Bonjour. |
+| `NWConnection(to:using:)`, `receive(minimumIncompleteLength:maximumLength:completion:)`, `send(content:contentContext:isComplete:completion:)`, `.finalMessage`, `currentPath?.remoteEndpoint` | 12 | /documentation/network/nwconnection | `PartyServer`, `PartyClient` | Everything on one serial queue, so a ping is stamped where it is read. `.contentProcessed` paces the audio to the guest's reading. |
+| `NWBrowser(for: .bonjourWithTXTRecord(type:domain:), using:)`, `NWTXTRecord` | 13 | /documentation/network/nwbrowser | `PartyBrowser` | `.waiting(.dns(-65570))` = Local Network is off for the app. |
+| `NWParameters` (`prohibitedInterfaceTypes`, `serviceClass`), `NWProtocolTCP.Options.noDelay`, `NWProtocolIP.Options.version` | 12 | /documentation/network/nwparameters | `PartyNetwork` | IPv4 only, never cellular, no Nagle delay. |
+| Info.plist `NSBonjourServices` (`_pixlparty._tcp`) | 14 | /documentation/bundleresources/information-property-list/nsbonjourservices | project.yml | Without it browsing and announcing fail. |
+| `AVPlayer.setRate(_:time:atHostTime:)`, `preroll(atRate:completionHandler:)`, `cancelPendingPrerolls()`, `automaticallyWaitsToMinimizeStalling = false` | 4.1 / 6 / 10 | /documentation/avfoundation/avplayer/setrate(_:time:athosttime:) | `PartyGuestPlayer` | A start on the exact sample at a moment on the host clock. |
+| `AVPlayerItem.timebase`, `CMTimebaseGetTime(_:)` | 6 | /documentation/avfoundation/avplayeritem/timebase | `PartyGuestPlayer` | Where the sound is, finer than `currentTime()`. |
+| `AVPlayerItem.audioTimePitchAlgorithm = .varispeed` | 7 | /documentation/avfaudio/avaudiotimepitchalgorithm/varispeed | `PartyGuestPlayer` | Speed corrections of up to 1.5 % by resampling. |
+| `AVURLAssetOverrideMIMETypeKey` | 17 | /documentation/avfoundation/avurlassetoverridemimetypekey | `PartyGuestPlayer` | The host says what the file is. |
+| `mach_continuous_time()` | 10 | /documentation/kernel/1646199-mach_continuous_time | `PartyClock` | Keeps running while the phone sleeps; turned into a host-clock `CMTime` when a start is scheduled. |
+| `getifaddrs(_:)`, `getnameinfo` | 2 | /documentation/system (Darwin) | `PartyNetwork.wifiAddress` | The Wi-Fi address in the invite. |

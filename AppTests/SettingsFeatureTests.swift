@@ -18,11 +18,11 @@ final class SettingsFeatureTests: XCTestCase {
     // MARK: Main list
 
     /// Redesign 2 (Android `SettingsScreen`): the Accounts card, then Listening (Playback, Equalizer, Lyrics, Sing,
-    /// Endless Listening, Song Tap) and App (AI, Music management, Appearance, Behaviour, Backup, About); Developer and
+    /// Endless Listening, Song Tap, Listen Party) and App (AI, Music management, Appearance, Behaviour, Backup, About); Developer and
     /// Device capabilities come only with developer mode (under its switch, at the end of App).
     func testMainListOrderMatchesAndroid() {
         let everyday = [
-            "accounts", "playback", "equalizer", "lyrics", "sing", "endless", "song_tap",
+            "accounts", "playback", "equalizer", "lyrics", "sing", "endless", "song_tap", "listen_party",
             "ai", "library", "appearance", "behavior", "backup_restore", "about",
         ]
         XCTAssertEqual(SettingsMainEntry.ordered(developerMode: false).map(\.id), everyday)

@@ -68,6 +68,8 @@ struct RootView: View {
         .brainNoticeBar(bottomPadding: Tokens.Shell.miniPlayerHeight + 96)
         // The "Private" pill (8.5): shown while a private session is on, so it is clear what is not being counted.
         .brainPrivatePill()
+        // Listen Party: while one is on, the way back to its screen.
+        .listenPartyPill()
         // The Connect device's volume pop-up (the volume buttons), over the tabs and the full player; sheets and covers
         // show their own copy.
         .spotifyConnectVolumeHUD(followsPresentations: true)

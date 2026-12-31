@@ -180,7 +180,8 @@ struct BrainLearnerEngineTests {
         var loaded = BrainEngine.Loaded(affinity: Affinity.State())
         var control: Int64 = 0
         while !Ranker.isControlSession(control) { control += 1 }
-        var normal: Int64 = 0
+        // Not 0: that is "no session yet", which is drawn on the time of day, so one run in ten was a control.
+        var normal: Int64 = 1
         while Ranker.isControlSession(normal) { normal += 1 }
         // Not trained yet: the prior, whatever the gate says.
         loaded.learner.gate = Gate.State(useLearned: true, winStreak: 2, atMs: 1)

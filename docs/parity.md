@@ -346,3 +346,20 @@ Developer row. Notes: `docs/handoff/2026-12-04-player-fullbleed.md`.
 | ISRC | any of the track's Spotify rows with an ISRC, else the file's tag, else a strict catalog search (`CatalogIsrcSearch`: exact normalised title, main artist among the credits, length within 3 s, closest wins); answers kept per process (512), a hit stored on the Spotify rows where empty | `SongIsrcResolver`, `CatalogIsrcSearch`, `CanvasIsrcFinder`, `SpotifyDao.setIsrcWhereMissing` |
 | Rendition | target = the drawn short side (`PlayerFullBleed.videoShortSidePx`); none that large = the cheapest of the largest (2 % size tolerance) | `HlsVariantPicker.kt` |
 | Developer | status · stopped at <step> · reason · ISRC from library / search · source · shape · rendition · cache hit / looked up now · video on disk. Steps 1 ISRC, 2 token, 3 lookup, 4 network rule, 5 rendition, 6 device setting, 7 video player; failures also in the diagnostics log (`AnimatedCover`, no title or ISRC) | `AnimatedCoverDiagnosticsRow.kt` |
+
+## Listen Party (2026-12-27, branch `redsn0w/listen-party-yt5kbf` on both; spec `docs/listen-party-spec.md`, the same file in both repos)
+
+Two to four phones in one room play one song together, iPhone and Android mixed. One hosts; the others get the same bytes from it
+over the Wi-Fi they share. Notes: `docs/handoff/2026-12-27-listen-party.md`.
+
+| Part | iOS | Android |
+|---|---|---|
+| Rules | `PixlLibrary/ListenParty/` (`PartyHost`, `PartyGuest`, `PartyClockSync`, `PartyAnchorTracker`, `PartySyncController`, `PartyMessage`, `PartyHTTP`); Android's golden scripts replayed byte for byte | `:listenparty` |
+| Sockets | `PartyServer`, `PartyClient`, `PartyBrowser` (Network.framework) | `:listenparty` `net/` (java.net), NSD in the app |
+| Host audio | the file the host's own deck plays, or the same `StreamFetcher` and cache its player reads (`PartyAudio`, `PartySongs`) | the proxy's own stream |
+| Guest's player | `PartyGuestPlayer`: its own `AVQueuePlayer`, starts scheduled on the host clock; WebM Opus repackaged as MP4 on the guest (`OpusRemuxer`) | its own ExoPlayer; plays WebM as it is |
+| Screen | `AppCover.listenParty` (`ListenPartyView`), a pill over the shell while a party is on | `Screen.ListenParty` |
+| Ways in | the player's menu › Listen Party; Settings › Listen Party (after Song Tap) | the same two places |
+| Joining | parties nearby, or the code on the host's screen (camera, `SongTapCamera`) | the same |
+| Lock screen on a guest | the party's song; play and pause hold this phone only, no skip | the same rule |
+| While hosting | crossfade off; a song with Sing or a Spatial render is sent as the song itself | the same |

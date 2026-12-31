@@ -3,7 +3,7 @@ import Testing
 @testable import PixlLibrary
 
 /// Song Tap's words (the Android `strings_songtap.xml`, on iOS `SongTapStrings.swift` and the screens beside it): none may
-/// use a word the app never says, and none may say "Apple". The app's sources are read as text: nothing under `App/`
+/// use a word the app never says, and none may say "Apple"; Listen Party's words are held to the same. The app's sources are read as text: nothing under `App/`
 /// compiles on this machine.
 @Suite("Song Tap copy")
 struct SongTapCopyTests {
@@ -53,7 +53,7 @@ struct SongTapCopyTests {
 
     private func sources() throws -> [(name: String, text: String)] {
         var files: [URL] = []
-        for folder in ["Features/SongTap", "Services/SongTap"] {
+        for folder in ["Features/SongTap", "Services/SongTap", "Features/ListenParty", "Services/ListenParty"] {
             let dir = appRoot.appendingPathComponent(folder, isDirectory: true)
             files += try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".swift") }
                 .map { dir.appendingPathComponent($0) }

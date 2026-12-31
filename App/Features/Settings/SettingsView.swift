@@ -183,7 +183,7 @@ nonisolated enum SettingsMainEntry: Hashable, Identifiable, Sendable {
     /// Redesign 2: the "Listening" group (Android `SettingsListeningCategories`).
     static let listening: [SettingsMainEntry] = [
         .category(.playback), .category(.equalizer), .category(.lyrics), .category(.sing), .category(.endless),
-        .category(.songTap),
+        .category(.songTap), .category(.listenParty),
     ]
 
     /// Redesign 2: the "App" group, before the Developer mode switch.
@@ -213,6 +213,7 @@ nonisolated enum SettingsMainEntry: Hashable, Identifiable, Sendable {
             case .lyrics: "quote.bubble.fill"
             case .sing: "music.mic"
             case .songTap: "iphone.radiowaves.left.and.right"
+            case .listenParty: "hifispeaker.2.fill"
             case .behavior: "hand.tap"
             case .ai: "sparkles"
             case .endless: "infinity"
@@ -236,6 +237,7 @@ nonisolated enum SettingsMainEntry: Hashable, Identifiable, Sendable {
             case .lyrics: return dark ? (0xFF4A4458, 0xFFE8DEF8) : (0xFFE8DEF8, 0xFF1D192B)
             case .sing: return dark ? (0xFF5E3A22, 0xFFFFDBC9) : (0xFFFFDBC9, 0xFF3A1900)
             case .songTap: return dark ? (0xFF3A4A5E, 0xFFD6E4FF) : (0xFFD6E4FF, 0xFF0F2B4A)
+            case .listenParty: return dark ? (0xFF4F3A5E, 0xFFF1DBFF) : (0xFFF1DBFF, 0xFF2B1240)
             case .behavior: return dark ? (0xFF3E4C63, 0xFFD7E3FF) : (0xFFD7E3FF, 0xFF253347)
             case .ai: return dark ? (0xFF004F58, 0xFF88FAFF) : (0xFFCCE8EA, 0xFF004F58)
             case .endless: return dark ? (0xFF1F4D45, 0xFFBFF2E6) : (0xFFBFF2E6, 0xFF00201B)
@@ -276,6 +278,7 @@ extension SettingsCategory {
         case .lyrics: L10n.settingsMainLyricsTitle
         case .sing: L10n.settingsMainSingTitle
         case .songTap: SongTapStrings.settingsTitle
+        case .listenParty: ListenPartyStrings.title
         case .behavior: L10n.settingsMainBehaviorTitle
         case .ai: L10n.settingsCategoryAiTitle
         case .endless: EndlessStrings.settingsTitle
@@ -295,6 +298,7 @@ extension SettingsCategory {
         case .lyrics: L10n.settingsMainLyricsSubtitle
         case .sing: L10n.settingsMainSingSubtitle
         case .songTap: SongTapStrings.settingsSubtitle
+        case .listenParty: ListenPartyStrings.settingsSubtitle
         case .behavior: L10n.settingsMainBehaviorSubtitle
         case .ai: L10n.settingsMainAiSubtitle
         case .endless: EndlessStrings.settingsSubtitle
@@ -382,6 +386,7 @@ struct SettingsCategoryContent: View {
         case .lyrics: LyricsSettingsSection()
         case .sing: SingSettingsSection()
         case .songTap: SongTapSettingsSection()
+        case .listenParty: ListenPartySettingsSection()
         case .behavior: BehaviorSettingsSection()
         case .ai: AISettingsSection()
         case .endless: EndlessSettingsSection()

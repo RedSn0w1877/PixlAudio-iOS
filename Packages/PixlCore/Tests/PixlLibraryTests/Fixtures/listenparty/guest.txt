@@ -1,0 +1,143 @@
+guest_new code=	ok
+guest_connected now=0	connecting - 0 - - - | send hello v=1 id=g1 name=Pixel os=android
+guest_line line=wait%20host%3DHoa now=10	waiting - 0 - - - | changed
+guest_tick now=20 st=loading	waiting - 0 - - - | send ping t0=20
+guest_tick now=30 st=loading	waiting - 0 - - - | 
+guest_line line=track%20key%3Dearly now=40	waiting - 0 - - - | 
+guest_line line=welcome%20v%3D1%20party%3Dp%20host%3DHoa%20token%3Dt1 now=50	in - 0 - - - | changed
+guest_line line=track%20key%3Da%20title%3DA%20artist%3DB%20album%3D%20art%3D%20dur%3D1000%20mime%3Daudio%252Fflac now=60	in - 0 a - - | changed
+guest_line line=time%20seq%3D1%20key%3Da%20play%3D1%20pos%3D0%20at%3D0%20rate%3D1000000 now=70	in - 0 a - 1 | changed
+guest_line line=next%20key%3Db%20title%3DC now=80	in - 0 a b 1 | changed
+guest_line line=next now=90	in - 0 a - 1 | changed
+guest_line line=roster%20n%3D2%20id0%3Dhost%20name0%3DHoa%20os0%3Dios%20st0%3Dsynced%20id1%3Dg1%20name1%3DPixel%20os1%3Dandroid%20st1%3Dloading now=100	in - 2 a - 1 | changed
+guest_line line=time%20seq%3D2%20key%3Db%20play%3D1%20pos%3D0%20at%3D0%20rate%3D1000000 now=110	in - 2 a - - | changed
+guest_line line=time%20seq%3D3%20key%3Db%20play%3D1%20pos%3D0%20at%3D0%20rate%3D5 now=120	in - 2 a - - | 
+guest_line line=nonsense now=130	in - 2 a - - | 
+guest_line line=%3F%3F%3F now=140	in - 2 a - - | 
+guest_tick now=1000 st=catching drift=0	in - 2 a - - | send ping t0=1000; send state st=catching drift=0
+guest_tick now=51000 st=catching drift=1	in - 2 a - - | send ping t0=51000
+guest_tick now=101000 st=catching drift=2	in - 2 a - - | send ping t0=101000
+guest_tick now=151000 st=catching drift=3	in - 2 a - - | send ping t0=151000
+guest_tick now=201000 st=catching drift=4	in - 2 a - - | send ping t0=201000
+guest_tick now=251000 st=catching drift=5	in - 2 a - - | send ping t0=251000
+guest_tick now=301000 st=catching drift=6	in - 2 a - - | send ping t0=301000
+guest_tick now=351000 st=catching drift=7	in - 2 a - - | send ping t0=351000
+guest_tick now=401000 st=catching drift=8	in - 2 a - - | send ping t0=401000
+guest_tick now=451000 st=catching drift=9	in - 2 a - - | send ping t0=451000
+guest_tick now=501000 st=catching drift=10	in - 2 a - - | 
+guest_tick now=551000 st=catching drift=11	in - 2 a - - | 
+guest_tick now=601000 st=catching drift=12	in - 2 a - - | 
+guest_tick now=651000 st=catching drift=13	in - 2 a - - | 
+guest_tick now=701000 st=catching drift=14	in - 2 a - - | 
+guest_tick now=751000 st=catching drift=15	in - 2 a - - | 
+guest_tick now=801000 st=catching drift=16	in - 2 a - - | 
+guest_tick now=851000 st=catching drift=17	in - 2 a - - | 
+guest_tick now=901000 st=catching drift=18	in - 2 a - - | 
+guest_tick now=951000 st=catching drift=19	in - 2 a - - | 
+guest_tick now=1001000 st=catching drift=20	in - 2 a - - | 
+guest_tick now=1051000 st=catching drift=21	in - 2 a - - | 
+guest_tick now=1101000 st=catching drift=22	in - 2 a - - | 
+guest_tick now=1151000 st=catching drift=23	in - 2 a - - | 
+guest_tick now=1201000 st=catching drift=24	in - 2 a - - | 
+guest_tick now=1251000 st=catching drift=25	in - 2 a - - | 
+guest_tick now=1301000 st=catching drift=26	in - 2 a - - | 
+guest_tick now=1351000 st=catching drift=27	in - 2 a - - | 
+guest_tick now=1401000 st=catching drift=28	in - 2 a - - | 
+guest_tick now=1451000 st=catching drift=29	in - 2 a - - | 
+guest_tick now=1501000 st=catching drift=30	in - 2 a - - | 
+guest_tick now=1551000 st=catching drift=31	in - 2 a - - | 
+guest_tick now=1601000 st=catching drift=32	in - 2 a - - | 
+guest_tick now=1651000 st=catching drift=33	in - 2 a - - | 
+guest_tick now=1701000 st=catching drift=34	in - 2 a - - | 
+guest_tick now=1751000 st=catching drift=35	in - 2 a - - | 
+guest_tick now=1801000 st=catching drift=36	in - 2 a - - | 
+guest_tick now=1851000 st=catching drift=37	in - 2 a - - | 
+guest_tick now=1901000 st=catching drift=38	in - 2 a - - | 
+guest_tick now=1951000 st=catching drift=39	in - 2 a - - | 
+guest_tick now=2001000 st=synced drift=40	in - 2 a - - | send state st=synced drift=40
+guest_tick now=2051000 st=synced drift=41	in - 2 a - - | 
+guest_tick now=2101000 st=synced drift=42	in - 2 a - - | 
+guest_tick now=2151000 st=synced drift=43	in - 2 a - - | 
+guest_tick now=2201000 st=synced drift=44	in - 2 a - - | 
+guest_tick now=2251000 st=synced drift=45	in - 2 a - - | 
+guest_tick now=2301000 st=synced drift=46	in - 2 a - - | 
+guest_tick now=2351000 st=synced drift=47	in - 2 a - - | 
+guest_tick now=2401000 st=synced drift=48	in - 2 a - - | 
+guest_tick now=2451000 st=synced drift=49	in - 2 a - - | send ping t0=2451000
+guest_tick now=2501000 st=synced drift=50	in - 2 a - - | send ping t0=2501000
+guest_tick now=2551000 st=synced drift=51	in - 2 a - - | send ping t0=2551000
+guest_tick now=2601000 st=synced drift=52	in - 2 a - - | 
+guest_tick now=2651000 st=synced drift=53	in - 2 a - - | 
+guest_tick now=2701000 st=synced drift=54	in - 2 a - - | 
+guest_tick now=2751000 st=synced drift=55	in - 2 a - - | 
+guest_tick now=2801000 st=synced drift=56	in - 2 a - - | 
+guest_tick now=2851000 st=synced drift=57	in - 2 a - - | 
+guest_tick now=2901000 st=synced drift=58	in - 2 a - - | 
+guest_tick now=2951000 st=synced drift=59	in - 2 a - - | 
+guest_tick now=3001000 st=synced drift=60	in - 2 a - - | 
+guest_tick now=3051000 st=synced drift=61	in - 2 a - - | 
+guest_tick now=3101000 st=synced drift=62	in - 2 a - - | 
+guest_tick now=3151000 st=synced drift=63	in - 2 a - - | 
+guest_tick now=3201000 st=synced drift=64	in - 2 a - - | 
+guest_tick now=3251000 st=synced drift=65	in - 2 a - - | 
+guest_tick now=3301000 st=synced drift=66	in - 2 a - - | 
+guest_tick now=3351000 st=synced drift=67	in - 2 a - - | 
+guest_tick now=3401000 st=synced drift=68	in - 2 a - - | 
+guest_tick now=3451000 st=synced drift=69	in - 2 a - - | 
+guest_tick now=3501000 st=synced drift=70	in - 2 a - - | 
+guest_tick now=3551000 st=synced drift=71	in - 2 a - - | 
+guest_tick now=3601000 st=synced drift=72	in - 2 a - - | 
+guest_tick now=3651000 st=synced drift=73	in - 2 a - - | 
+guest_tick now=3701000 st=synced drift=74	in - 2 a - - | 
+guest_tick now=3751000 st=synced drift=75	in - 2 a - - | 
+guest_tick now=3801000 st=synced drift=76	in - 2 a - - | 
+guest_tick now=3851000 st=synced drift=77	in - 2 a - - | 
+guest_tick now=3901000 st=synced drift=78	in - 2 a - - | 
+guest_tick now=3951000 st=synced drift=79	in - 2 a - - | 
+guest_tick now=4001000 st=synced drift=80	in - 2 a - - | send state st=synced drift=80
+guest_tick now=4051000 st=synced drift=81	in - 2 a - - | 
+guest_tick now=4101000 st=synced drift=82	in - 2 a - - | 
+guest_tick now=4151000 st=synced drift=83	in - 2 a - - | 
+guest_tick now=4201000 st=synced drift=84	in - 2 a - - | 
+guest_tick now=4251000 st=synced drift=85	in - 2 a - - | 
+guest_tick now=4301000 st=synced drift=86	in - 2 a - - | 
+guest_tick now=4351000 st=synced drift=87	in - 2 a - - | 
+guest_tick now=4401000 st=synced drift=88	in - 2 a - - | 
+guest_tick now=4451000 st=synced drift=89	in - 2 a - - | 
+guest_line line=pong%20t0%3D1%20t1%3D2%20t2%3D3 now=4501000	in - 2 a - - | 
+guest_tick now=11501000 st=synced	reconnecting - 2 a - - | close; changed
+guest_tick now=11501000 st=loading	reconnecting - 2 a - - | connect
+guest_closed now=12501000	reconnecting - 2 a - - | 
+guest_tick now=13501000 st=loading	reconnecting - 2 a - - | 
+guest_tick now=14501000 st=loading	reconnecting - 2 a - - | connect
+guest_connected now=14501000	reconnecting - 2 a - - | send hello v=1 id=g1 name=Pixel os=android token=t1
+guest_line line=welcome%20v%3D1%20party%3Dp%20host%3DHoa%20token%3Dt2 now=14501000	in - 2 a - - | changed
+guest_leave	ended left 2 a - - | send bye; close; changed
+guest_leave	ended left 2 a - - | 
+guest_closed now=15501000	ended left 2 a - - | 
+guest_new code=CODE42	ok
+guest_connected now=0	connecting - 0 - - - | send hello v=1 id=g1 name=Pixel os=android code=CODE42
+guest_line line=refuse%20reason%3Dfull now=5	ended full 0 - - - | close; changed
+guest_new code=CODE42	ok
+guest_connected now=0	connecting - 0 - - - | send hello v=1 id=g1 name=Pixel os=android code=CODE42
+guest_line line=refuse%20reason%3Ddenied now=5	ended denied 0 - - - | close; changed
+guest_new code=CODE42	ok
+guest_connected now=0	connecting - 0 - - - | send hello v=1 id=g1 name=Pixel os=android code=CODE42
+guest_line line=refuse%20reason%3Dtimeout now=5	ended timeout 0 - - - | close; changed
+guest_new code=CODE42	ok
+guest_connected now=0	connecting - 0 - - - | send hello v=1 id=g1 name=Pixel os=android code=CODE42
+guest_line line=refuse%20reason%3Dversion now=5	ended version 0 - - - | close; changed
+guest_new code=CODE42	ok
+guest_connected now=0	connecting - 0 - - - | send hello v=1 id=g1 name=Pixel os=android code=CODE42
+guest_line line=refuse%20reason%3Dwhatever now=5	ended bad 0 - - - | close; changed
+guest_new code=	ok
+guest_closed now=5	ended unreachable 0 - - - | close; changed
+guest_new code=	ok
+guest_connected now=5	connecting - 0 - - - | send hello v=1 id=g1 name=Pixel os=android
+guest_line line=welcome%20v%3D2%20token%3Da now=6	ended version 0 - - - | close; changed
+guest_new code=	ok
+guest_connected now=5	connecting - 0 - - - | send hello v=1 id=g1 name=Pixel os=android
+guest_line line=welcome%20v%3D1%20party%3Dp%20host%3DHoa%20token%3Da now=6	in - 0 - - - | changed
+guest_closed now=7	reconnecting - 0 - - - | changed
+guest_tick now=8 st=loading	reconnecting - 0 - - - | connect
+guest_tick now=31000000 st=loading	ended lost 0 - - - | close; changed
