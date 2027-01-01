@@ -69,7 +69,7 @@ enum CloudDemo {
         func record(_ n: Int, _ state: CloudJobState) -> CloudJobRecord {
             let song = songs[n % songs.count]
             var r = CloudJobRecord(jobKey: jobKey(n), songId: song.id, title: song.title, artist: song.displayArtist,
-                                   batchId: "demo-batch", tasks: [.instrumental], lyricsMode: nil,
+                                   batchId: "demo-batch", tasks: [.instrumental],
                                    quality: .standard, createdAtMs: now - Int64(n) * 60_000)
             r.songDurationMs = song.duration
             r.durationMs = song.duration
@@ -116,12 +116,9 @@ final class DemoCloudHost: CloudStudioHost {
     var librarySongs: [Song] { DemoLibrary.songs }
     func audioSource(for song: Song) async throws -> URL { throw CloudStudio.Failure("Demo") }
     func streamIdentity(for song: Song) async -> String? { nil }
-    func lyricsFacts(for song: Song) async -> CloudLyricsFacts { .none }
     func hasInstrumental(songId: String) async -> Bool { false }
     func installInstrumental(from staged: URL, songId: String, flac: Bool) throws {}
-    func saveLyrics(_ doc: LyricsDoc, for song: Song, replaceUserSynced: Bool) async -> CloudLyricsSaveOutcome { .unusable }
     func instrumentalImported(songId: String) {}
-    func lyricsImported(song: Song) {}
 }
 
 nonisolated final class DemoCloudTransfers: CloudTransferring, @unchecked Sendable {
@@ -145,5 +142,4 @@ nonisolated struct DemoCloudPreparer: CloudAudioPreparing {
 nonisolated struct DemoCloudInspector: CloudFileInspecting {
     func digest(_ url: URL) throws -> (sha256: String, bytes: Int64) { ("", 0) }
     func frames(_ url: URL) async throws -> Int64 { 0 }
-    func sha256Hex(_ data: Data) -> String { "" }
 }

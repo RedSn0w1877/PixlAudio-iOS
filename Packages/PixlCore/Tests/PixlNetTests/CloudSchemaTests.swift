@@ -5,8 +5,7 @@ import PixlFoundation
 
 /// Cloud Studio fixtures. `Fixtures/cloud/` holds only byte-for-byte copies of the worker's golden examples
 /// (`cloud/runpod-worker/schema/v1/examples/`; the worker's `ci/check_fixtures.py` and `ci/check-cloud-fixtures.sh`
-/// both fail when they drift); `Fixtures/cloud-phone/` holds RunPod's own responses, a bucket listing and
-/// hand-written lyrics edge cases.
+/// both fail when they drift); `Fixtures/cloud-phone/` holds RunPod's own responses, and a bucket listing.
 enum CloudFixtures {
     static func data(_ name: String, _ ext: String = "json") throws -> Data {
         let url = Bundle.module.url(forResource: name, withExtension: ext, subdirectory: "Fixtures/cloud-phone")
@@ -218,6 +217,20 @@ enum CloudFixtures {
         #expect(poisoned.errorCode?.isRetryable == false)
     }
 
+    /// Worker 1.1.0 and older also wrote the lyrics fields; such a manifest may sit in the bucket for 30 days.
+    @Test func anOlderWorkersManifestStillDecodes() throws {
+        let json = """
+        {"schema":"pixl.cloudstudio.result","v":1,"jobKey":"\(Self.jobKey)","status":"ok","error":null,"warnings":[],
+         "models":{"separator":"s","stems4":null,"aligner":"qwen3-forced-aligner-0.6b","asr":null},
+         "outputs":{"instrumental":{"key":"out/\(Self.jobKey)/instrumental.m4a","bytes":1,"sha256":"aa"}},
+         "lyrics":{"key":"out/\(Self.jobKey)/lyrics.json","mode":"aligned","language":"ko","lines":4},
+         "timings":{"separateMs":12100,"lyricsMs":2600,"totalMs":19400}}
+        """
+        let result = try CloudJSON.decode(CloudJobResult.self, from: Data(json.utf8))
+        #expect(result.typedStatus == .ok && result.outputs?.count == 1)
+        #expect(result.timings?.totalMs == 19_400)
+    }
+
     @Test func unknownFieldsAndValuesAreTolerated() throws {
         let json = """
         {"schema":"pixl.cloudstudio.result","v":1,"jobKey":"k","status":"queued-later","futureField":{"a":[1,2]},
@@ -234,7 +247,7 @@ enum CloudFixtures {
     /// The body the app builds uses exactly the fields of the worker's example: nothing missing, nothing extra.
     @Test func builtRequestHasTheWorkerExampleShape() throws {
         var record = CloudJobRecord(jobKey: Self.jobKey, songId: "f:root/a.m4a", title: "A", artist: "B", batchId: "b",
-                                    tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: 0)
+                                    tasks: [.instrumental], quality: .standard, createdAtMs: 0)
         record.inputExt = "m4a"
         record.sha256 = "b66e21bfd056b5178586fbde94ebdb66c9ba669e7e4504f5da92f154ee9d28be"
         record.bytes = 7_712_345
@@ -243,7 +256,7 @@ enum CloudFixtures {
             "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/pixl-cloud-studio/\(key)?X-Amz-Expires=\(seconds)&X-Amz-Signature=\(method.rawValue)"
         }
         // The example is a single song, so the last (only) job of its burst.
-        let request = try #require(CloudJobBuilder.request(for: record, build: "1.0 (412)", lyrics: nil,
+        let request = try #require(CloudJobBuilder.request(for: record, build: "1.0 (412)",
                                                            lastInBatch: true, presign: presign))
         let built = try JSONParser().parse(utf8: [UInt8](try CloudJSON.encode(request)))
         let example = try JSONParser().parse(utf8: [UInt8](try CloudFixtures.worker("run.request")))
@@ -269,17 +282,6 @@ enum CloudFixtures {
         #expect(body["input"]?["op"] == example["op"])
         #expect(body["input"]?["audio"] == nil)
         #expect(body["input"]?["client"]?["app"]?.stringValue == "pixlaudio-ios")
-    }
-
-    @Test func languageHintsFollowTheWorkerPattern() {
-        #expect(CloudJobBuilder.normalizedLanguage("ko") == "ko")
-        #expect(CloudJobBuilder.normalizedLanguage("EN") == "en")
-        #expect(CloudJobBuilder.normalizedLanguage("zh-Hant") == "zh-Hant")
-        #expect(CloudJobBuilder.normalizedLanguage("pt_BR") == "pt-BR")
-        #expect(CloudJobBuilder.normalizedLanguage("und") == nil)
-        #expect(CloudJobBuilder.normalizedLanguage("") == nil)
-        #expect(CloudJobBuilder.normalizedLanguage("k") == nil)
-        #expect(CloudJobBuilder.normalizedLanguage("en-x") == "en")
     }
 
     @Test func errorCodesCoverTheWorkerList() {

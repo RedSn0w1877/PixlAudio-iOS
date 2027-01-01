@@ -3,13 +3,11 @@ import Testing
 @testable import PixlNet
 
 @Suite struct CloudBatchNotificationTests {
-    private func record(_ n: Int, _ state: CloudJobState, batch: String = "b1", instrumental: Bool = false,
-                        lyrics: Bool = false) -> CloudJobRecord {
+    private func record(_ n: Int, _ state: CloudJobState, batch: String = "b1", instrumental: Bool = false) -> CloudJobRecord {
         var r = CloudJobRecord(jobKey: "job\(n)", songId: "s\(n)", title: "Song \(n)", artist: "A", batchId: batch,
-                               tasks: [.instrumental, .lyrics], lyricsMode: .align, quality: .standard, createdAtMs: 0)
+                               tasks: [.instrumental], quality: .standard, createdAtMs: 0)
         r.state = state
         r.importedInstrumental = instrumental
-        r.importedLyrics = lyrics
         return r
     }
 
@@ -20,7 +18,7 @@ import Testing
     }
 
     @Test func aBatchThatFinishedSinceTheLastCheckIsAnnouncedOnce() {
-        let jobs = [record(1, .imported, instrumental: true, lyrics: true), record(2, .imported, instrumental: true, lyrics: true)]
+        let jobs = [record(1, .imported, instrumental: true), record(2, .imported, instrumental: true)]
         let first = CloudBatchNotifier.completions(previouslyIncomplete: ["b1"], jobs: jobs, alreadyNotified: [])
         #expect(first.count == 1)
         #expect(first[0].imported == 2 && first[0].total == 2 && first[0].needsAttention == 0)
@@ -71,27 +69,26 @@ import Testing
     }
 
     @Test func severalBatchesComeOutOldestFirst() {
-        let jobs = [record(1, .imported, batch: "x", instrumental: true), record(2, .imported, batch: "y", lyrics: true)]
+        let jobs = [record(1, .imported, batch: "x", instrumental: true), record(2, .imported, batch: "y")]
         let outcomes = CloudBatchNotifier.completions(previouslyIncomplete: ["y", "x"], jobs: jobs, alreadyNotified: [])
         #expect(outcomes.map(\.batchId) == ["x", "y"])
     }
 
     @Test func titlesNameWhatCameBack() {
-        func outcome(imported: Int, attention: Int = 0, instrumentals: Int, lyrics: Int, single: String? = nil) -> CloudBatchOutcome {
+        func outcome(imported: Int, attention: Int = 0, instrumentals: Int, single: String? = nil) -> CloudBatchOutcome {
             CloudBatchOutcome(batchId: "b", total: imported + attention, imported: imported, needsAttention: attention,
-                              instrumentals: instrumentals, lyrics: lyrics, singleTitle: single)
+                              instrumentals: instrumentals, singleTitle: single)
         }
-        #expect(CloudNotificationCopy.title(outcome(imported: 3, instrumentals: 3, lyrics: 0)) == "Your instrumentals are ready")
-        #expect(CloudNotificationCopy.title(outcome(imported: 1, instrumentals: 1, lyrics: 0)) == "Your instrumental is ready")
-        #expect(CloudNotificationCopy.title(outcome(imported: 2, instrumentals: 2, lyrics: 1)) == "Your instrumentals and lyrics are ready")
-        #expect(CloudNotificationCopy.title(outcome(imported: 2, instrumentals: 0, lyrics: 2)) == "Your word-timed lyrics are ready")
-        #expect(CloudNotificationCopy.title(outcome(imported: 0, attention: 2, instrumentals: 0, lyrics: 0)) == "Cloud processing needs you")
+        #expect(CloudNotificationCopy.title(outcome(imported: 3, instrumentals: 3)) == "Your instrumentals are ready")
+        #expect(CloudNotificationCopy.title(outcome(imported: 1, instrumentals: 1)) == "Your instrumental is ready")
+        #expect(CloudNotificationCopy.title(outcome(imported: 2, instrumentals: 0)) == "Your songs are ready")
+        #expect(CloudNotificationCopy.title(outcome(imported: 0, attention: 2, instrumentals: 0)) == "Cloud processing needs you")
     }
 
     @Test func bodiesSayHowManyAndWhereToTap() {
         func body(imported: Int, attention: Int = 0, single: String? = nil) -> String {
             CloudNotificationCopy.body(CloudBatchOutcome(batchId: "b", total: imported + attention, imported: imported,
-                                                         needsAttention: attention, instrumentals: imported, lyrics: 0,
+                                                         needsAttention: attention, instrumentals: imported,
                                                          singleTitle: single))
         }
         #expect(body(imported: 1, single: "Neon Harbor") == "Neon Harbor is ready to use. Tap to open the queue.")

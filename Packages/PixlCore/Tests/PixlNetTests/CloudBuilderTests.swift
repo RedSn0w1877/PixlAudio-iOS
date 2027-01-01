@@ -47,10 +47,9 @@ import PixlFoundation
 
     // MARK: /run body
 
-    static func uploadedRecord(tasks: [CloudTask] = [.instrumental, .lyrics]) -> CloudJobRecord {
+    static func uploadedRecord(tasks: [CloudTask] = [.instrumental]) -> CloudJobRecord {
         var record = CloudJobRecord(jobKey: jobKey, songId: "f:root/a.mp3", title: "A", artist: "B", batchId: "b1",
-                                    tasks: tasks, lyricsMode: tasks.contains(.lyrics) ? .align : nil, quality: .best,
-                                    createdAtMs: 1_000)
+                                    tasks: tasks, quality: .best, createdAtMs: 1_000)
         record.inputExt = "flac"
         record.sha256 = "AB12"
         record.bytes = 30_000_000
@@ -63,10 +62,7 @@ import PixlFoundation
 
     @Test func requestCarriesEveryURLTheWorkerNeeds() throws {
         let record = Self.uploadedRecord()
-        let lyrics = CloudJobBuilder.lyricsRequest(mode: .align, lines: [CloudLyricsInputLine(startMs: 1000, endMs: 2000, text: "x")],
-                                                   hasLineTimes: true, language: "en", lyricsReferenceDurationMs: 600_500,
-                                                   audioDurationMs: 600_000)
-        let request = try #require(CloudJobBuilder.request(for: record, build: "1.0 (7)", lyrics: lyrics, presign: Self.fakePresign))
+        let request = try #require(CloudJobBuilder.request(for: record, build: "1.0 (7)", presign: Self.fakePresign))
         let input = request.input
         let s = CloudTiming.workerPresignSeconds
         #expect(input.schema == CloudSchema.job && input.v == 1 && input.op == "process")
@@ -76,19 +72,17 @@ import PixlFoundation
         #expect(input.audio?.delete == "https://r2.test/in/\(Self.jobKey).flac?m=DELETE&s=\(s)")
         #expect(input.audio?.sha256 == "ab12")
         #expect(input.audio?.ext == "flac")
-        #expect(input.typedTasks == [.instrumental, .lyrics])
+        #expect(input.typedTasks == [.instrumental])
         // `best` falls back to `standard` above 8 minutes.
         #expect(input.separation?.quality == "standard")
         #expect(input.output?.codec == "aac" && input.output?.kbps == 256)
         #expect(input.output?.put == [
             "instrumental": "https://r2.test/out/\(Self.jobKey)/instrumental.m4a?m=PUT&s=\(s)",
-            "lyrics": "https://r2.test/out/\(Self.jobKey)/lyrics.json?m=PUT&s=\(s)",
             "manifest": "https://r2.test/out/\(Self.jobKey)/manifest.json?m=PUT&s=\(s)",
         ])
         #expect(input.guard == CloudJobGuard(manifestGet: "https://r2.test/out/\(Self.jobKey)/manifest.json?m=GET&s=\(s)",
                                              attemptGet: "https://r2.test/out/\(Self.jobKey)/attempt.json?m=GET&s=\(s)",
                                              attemptPut: "https://r2.test/out/\(Self.jobKey)/attempt.json?m=PUT&s=\(s)"))
-        #expect(input.lyrics?.mode == "align" && input.lyrics?.synced == true && input.lyrics?.language == "en")
         #expect(request.policy == CloudJobPolicy(ttl: 259_200_000, executionTimeout: 900_000))
         // The body is the design's shape: decodes as the fixture type, nothing extra.
         let decoded = try CloudJSON.decode(CloudJobRequest.self, from: try CloudJSON.encode(request))
@@ -97,9 +91,9 @@ import PixlFoundation
 
     @Test func onlyABurstsLastJobCarriesLastInBatch() throws {
         let record = Self.uploadedRecord(tasks: [.instrumental])
-        let plain = try #require(CloudJobBuilder.request(for: record, build: "1", lyrics: nil, presign: Self.fakePresign))
+        let plain = try #require(CloudJobBuilder.request(for: record, build: "1", presign: Self.fakePresign))
         #expect(plain.input.policy == nil && !plain.input.isLastInBatch)
-        let last = try #require(CloudJobBuilder.request(for: record, build: "1", lyrics: nil, lastInBatch: true,
+        let last = try #require(CloudJobBuilder.request(for: record, build: "1", lastInBatch: true,
                                                         presign: Self.fakePresign))
         #expect(last.input.policy == CloudJobInputPolicy(lastInBatch: true) && last.input.isLastInBatch)
         // Marking a body built earlier is the same as building it marked, and unmarking gives the plain body back.
@@ -118,35 +112,19 @@ import PixlFoundation
     @Test func flacRedoAsksForFlacOutputs() throws {
         var record = Self.uploadedRecord(tasks: [.instrumental])
         record.outputCodec = .flac
-        let request = try #require(CloudJobBuilder.request(for: record, build: "1", lyrics: nil, presign: Self.fakePresign))
+        let request = try #require(CloudJobBuilder.request(for: record, build: "1", presign: Self.fakePresign))
         #expect(request.input.output?.codec == "flac")
         #expect(request.input.output?.kbps == nil)
         #expect(request.input.output?.put?["instrumental"]?.contains("/instrumental.flac?") == true)
-        #expect(request.input.lyrics == nil)
     }
 
-    @Test func requestNeedsAPreparedInputAndLyricsForTheLyricsTask() {
+    @Test func requestNeedsAPreparedInput() {
         var record = Self.uploadedRecord()
-        #expect(CloudJobBuilder.request(for: record, build: "1", lyrics: nil, presign: Self.fakePresign) == nil)
+        #expect(CloudJobBuilder.request(for: record, build: "1", presign: Self.fakePresign) != nil)
         record.sha256 = nil
-        let lyrics = CloudLyricsRequest(mode: .transcribe, language: nil, synced: false, lines: nil)
-        #expect(CloudJobBuilder.request(for: record, build: "1", lyrics: lyrics, presign: Self.fakePresign) == nil)
+        #expect(CloudJobBuilder.request(for: record, build: "1", presign: Self.fakePresign) == nil)
         let unsigned: CloudPresign = { _, _, _ in nil }
-        #expect(CloudJobBuilder.request(for: Self.uploadedRecord(), build: "1", lyrics: lyrics, presign: unsigned) == nil)
-    }
-
-    @Test func lyricsRequestRules() {
-        let line = CloudLyricsInputLine(startMs: 0, endMs: 10, text: "a")
-        // Durations 3 s apart: the catalog's times can't be trusted against this audio.
-        let shifted = CloudJobBuilder.lyricsRequest(mode: .align, lines: [line], hasLineTimes: true, language: "",
-                                                    lyricsReferenceDurationMs: 200_000, audioDurationMs: 203_000)
-        #expect(shifted.synced == false && shifted.language == nil && shifted.mode == "align")
-        let vanished = CloudJobBuilder.lyricsRequest(mode: .align, lines: [], hasLineTimes: false, language: nil,
-                                                     lyricsReferenceDurationMs: nil, audioDurationMs: 1)
-        #expect(vanished.mode == "auto" && vanished.lines == nil)
-        let transcribe = CloudJobBuilder.lyricsRequest(mode: .transcribe, lines: [line], hasLineTimes: true, language: "ko",
-                                                       lyricsReferenceDurationMs: nil, audioDurationMs: 1)
-        #expect(transcribe.lines == nil && transcribe.mode == "transcribe")
+        #expect(CloudJobBuilder.request(for: Self.uploadedRecord(), build: "1", presign: unsigned) == nil)
     }
 
     @Test func objectKeysStayInsideTheJobFolder() {
@@ -155,9 +133,8 @@ import PixlFoundation
                                                           codec: "aac", kbps: 256, samples: 1),
                           "evil": CloudOutputFile(key: "in/someone-else.m4a", bytes: 1, sha256: "a", codec: nil, kbps: nil,
                                                   samples: nil)]
-        record.lyricsKey = "out/\(Self.jobKey)/../x.json"
         let keys = CloudJobBuilder.objectKeys(for: record)
-        #expect(keys == ["in/\(Self.jobKey).flac", "out/\(Self.jobKey)/instrumental.m4a", "out/\(Self.jobKey)/lyrics.json",
+        #expect(keys == ["in/\(Self.jobKey).flac", "out/\(Self.jobKey)/instrumental.m4a",
                          "out/\(Self.jobKey)/manifest.json", "out/\(Self.jobKey)/attempt.json"])
     }
 

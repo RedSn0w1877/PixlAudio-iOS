@@ -205,7 +205,7 @@ public enum CloudLibraryBudget {
     /// The estimate of one library job for a song (`CloudCost.estimatedSeconds` of its plan at `pricePerSecond`).
     public static func estimateMicroUSD(durationMs: Int64, profiles: Int, quality: CloudSeparationQuality = .standard,
                                         pricePerSecondMicroUSD: Int64) -> Int64 {
-        let plan = CloudSongPlan(songId: "", tasks: [.spatial], lyricsMode: nil, isStreamed: true,
+        let plan = CloudSongPlan(songId: "", tasks: [.spatial], isStreamed: true,
                                  durationMs: durationMs > 0 ? durationMs : CloudCost.referenceSongMs, renders: profiles)
         return CloudCost.estimatedSeconds(plan, quality: quality) * max(pricePerSecondMicroUSD, 0)
     }

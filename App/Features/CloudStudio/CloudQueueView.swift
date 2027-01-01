@@ -249,7 +249,6 @@ nonisolated enum CloudJobRowText {
         case .imported:
             var parts = ["Done"]
             if record.importedInstrumental { parts.append("instrumental") }
-            if record.importedLyrics { parts.append(record.lyricsTranscribed ? "AI-written lyrics" : "word-timed lyrics") }
             return parts.count == 1 ? "Done" : parts[0] + " · " + parts.dropFirst().joined(separator: " + ")
         default:
             // A job that stepped aside for a song being sung says so, in place of "Uploaded".
@@ -271,9 +270,6 @@ nonisolated enum CloudJobRowText {
             lines.append(error)
         }
         if record.lowQualitySource { lines.append("Low-quality source: only a low-bitrate stream was on offer.") }
-        if record.state != .imported, record.lyricsMode == .transcribe, record.tasks.contains(.lyrics) {
-            lines.append("No lyrics yet: the cloud will write them (AI-written lyrics).")
-        }
         if record.state == .imported {
             var cost: [String] = []
             if developerMode {

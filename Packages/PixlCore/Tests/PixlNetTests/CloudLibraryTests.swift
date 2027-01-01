@@ -16,7 +16,7 @@ import PixlModel
     /// itag 251 (Opus), uploaded as FLAC.
     static func exampleRecord() -> CloudJobRecord {
         var record = CloudJobRecord(jobKey: jobKey, songId: "sp:track", title: "Song", artist: "Artist", batchId: "b",
-                                    tasks: [.spatial], lyricsMode: nil, quality: .standard, createdAtMs: 0,
+                                    tasks: [.spatial], quality: .standard, createdAtMs: 0,
                                     isStreamed: true, videoId: videoId)
         record.origin = .library
         var info = CloudLibraryJobInfo(videoId: videoId, profiles: [.studio])
@@ -72,7 +72,7 @@ import PixlModel
     @Test func builtBodyIsTheWorkersExample() throws {
         let example = try CloudJSON.decode(CloudJobInput.self, from: CloudFixtures.worker("job.input.spatial"))
         let presign = ExamplePresign(example)
-        let request = try #require(CloudJobBuilder.request(for: Self.exampleRecord(), build: "1.1.0 (431)", lyrics: nil,
+        let request = try #require(CloudJobBuilder.request(for: Self.exampleRecord(), build: "1.1.0 (431)",
                                                            lastInBatch: true, presign: presign.presign))
         // Field for field and value for value, URLs included (they are the example's own signatures).
         #expect(try CloudFixtures.canonical(try CloudJSON.encode(request.input))
@@ -89,7 +89,7 @@ import PixlModel
         var record = Self.exampleRecord()
         record.library?.profiles = ["night", "hall"]
         let fake: CloudPresign = { method, key, seconds in "https://r2.test/\(key)?m=\(method.rawValue)&s=\(seconds)" }
-        let request = try #require(CloudJobBuilder.request(for: record, build: "1", lyrics: nil, presign: fake))
+        let request = try #require(CloudJobBuilder.request(for: record, build: "1", presign: fake))
         let library = try #require(request.input.library)
         #expect(library.v == CloudLibrary.version && library.videoId == Self.videoId)
         #expect(library.source == CloudLibrarySource(itag: 251, codec: "opus"))
@@ -105,13 +105,13 @@ import PixlModel
         // Nothing to sign without a library block, a known profile or a valid video id.
         var noBlock = Self.exampleRecord()
         noBlock.library = nil
-        #expect(CloudJobBuilder.request(for: noBlock, build: "1", lyrics: nil, presign: fake) == nil)
+        #expect(CloudJobBuilder.request(for: noBlock, build: "1", presign: fake) == nil)
         var unknown = Self.exampleRecord()
         unknown.library?.profiles = ["studio", "cathedral"]
-        #expect(CloudJobBuilder.request(for: unknown, build: "1", lyrics: nil, presign: fake) == nil)
+        #expect(CloudJobBuilder.request(for: unknown, build: "1", presign: fake) == nil)
         var badVideo = Self.exampleRecord()
         badVideo.library?.videoId = "../escape/x"
-        #expect(CloudJobBuilder.request(for: badVideo, build: "1", lyrics: nil, presign: fake) == nil)
+        #expect(CloudJobBuilder.request(for: badVideo, build: "1", presign: fake) == nil)
         // The objects a cleanup may delete stay inside the job's own folder: never a `lib/` key.
         record.outputs = ["sp-night": CloudOutputFile(key: "lib/v1/\(Self.videoId)/sp-night.flac", bytes: 1, sha256: "a",
                                                       codec: "flac", kbps: nil, samples: 1)]
@@ -126,7 +126,7 @@ import PixlModel
         record.library = nil
         record.origin = nil
         let fake: CloudPresign = { method, key, _ in "https://r2.test/\(key)?m=\(method.rawValue)" }
-        let request = try #require(CloudJobBuilder.request(for: record, build: "1", lyrics: nil, presign: fake))
+        let request = try #require(CloudJobBuilder.request(for: record, build: "1", presign: fake))
         #expect(request.input.library == nil)
         #expect(request.input.output?.codec == "aac" && request.input.output?.kbps == 256)
         #expect(request.policy?.executionTimeout == 900_000)
@@ -188,7 +188,7 @@ import PixlModel
         let partial = try CloudJSON.decode(CloudJobResult.self, from: CloudFixtures.worker("job.result.spatial.partial"))
         #expect(partial.typedStatus == .partial && partial.hasResults)
         var record = CloudJobRecord(jobKey: "a81c7e30-5f2d-4b96-8e14-c07d3a9b62f5", songId: "s", title: "T", artist: "A",
-                                    batchId: "b", tasks: [.spatial], lyricsMode: nil, quality: .standard, createdAtMs: 0)
+                                    batchId: "b", tasks: [.spatial], quality: .standard, createdAtMs: 0)
         record.library = CloudLibraryJobInfo(videoId: "ZD6rXLXZOEI", profiles: [.night, .hall])
         record.state = .running
         record.takeResult(partial, fallbackPricePerSecondMicroUSD: 192, nowMs: 1)
@@ -285,7 +285,7 @@ import PixlModel
     @Test func libraryMoneyIsItsOwn() {
         // Sing's sums leave library jobs out, whatever they cost.
         var sing = CloudJobRecord(jobKey: CloudTestKeys.key(1), songId: "s1", title: "A", artist: "B", batchId: "b",
-                                  tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: 0)
+                                  tasks: [.instrumental], quality: .standard, createdAtMs: 0)
         sing.completedAtMs = 10
         sing.costMicroUSD = 5_000
         var library = Self.exampleRecord()
@@ -335,7 +335,7 @@ import PixlModel
         record.library?.profiles = ["studio", "night"]
         #expect(record.plan.renders == 2)
         #expect(CloudCost.estimatedSeconds(record.plan, quality: .standard)
-            > CloudCost.estimatedSeconds(CloudSongPlan(songId: "s", tasks: [.instrumental], lyricsMode: nil,
+            > CloudCost.estimatedSeconds(CloudSongPlan(songId: "s", tasks: [.instrumental],
                                                        isStreamed: true, durationMs: 202_000), quality: .standard))
     }
 
@@ -428,7 +428,7 @@ import PixlModel
         ahead.jobKey = CloudTestKeys.key(2)
         ahead.library?.ahead = true
         var sing = CloudJobRecord(jobKey: CloudTestKeys.key(3), songId: "s", title: "S", artist: "A", batchId: "solo",
-                                  tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: 0)
+                                  tasks: [.instrumental], quality: .standard, createdAtMs: 0)
         sing.origin = .sing
         let jobs = [ahead, playing, sing]
         let priority = CloudPriorityLane.priorityJobKeys(jobs)

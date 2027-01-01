@@ -31,7 +31,6 @@ final class CloudBackgroundTests: XCTestCase {
         XCTAssertEqual(notifier.outcomes.count, 1)
         XCTAssertEqual(notifier.outcomes.first?.imported, 1)
         XCTAssertEqual(notifier.outcomes.first?.instrumentals, 1)
-        XCTAssertEqual(notifier.outcomes.first?.lyrics, 0, "the cloud no longer times lyrics")
         XCTAssertEqual(notifier.permissionRequests, 1, "asked when the person sent the batch, once")
         // Later passes don't announce it again.
         await h.studio.pump()
@@ -53,7 +52,7 @@ final class CloudBackgroundTests: XCTestCase {
         // A job list from an earlier launch holds one finished batch and nothing outstanding.
         let store = CloudJobStore(file: nil)
         var done = CloudJobRecord(jobKey: CloudHarness.key(1), songId: "s", title: "Old", artist: "A", batchId: "old",
-                                  tasks: [.instrumental], lyricsMode: nil, quality: .standard,
+                                  tasks: [.instrumental], quality: .standard,
                                   createdAtMs: 1_790_000_000_000)
         done.state = .imported
         done.importedInstrumental = true
@@ -90,7 +89,6 @@ final class CloudBackgroundTests: XCTestCase {
                                                                           budgetMs: 120_000, safetyMarginMs: 15_000))
         XCTAssertEqual(h.studio.job(key)?.state, .resultsReady)
         XCTAssertTrue(h.transfers.downloads.isEmpty, "no transfer starts in the last seconds")
-        XCTAssertTrue(h.host.savedLyrics.isEmpty)
 
         // A fresh wake brings the results in; it keeps polling until it is cancelled (here: once the download runs).
         let pass = Task { await h.studio.backgroundProcessing(window: .processing(startedAtMs: h.clock.ms)) }
@@ -99,13 +97,11 @@ final class CloudBackgroundTests: XCTestCase {
         await pass.value
         XCTAssertEqual(h.studio.job(key)?.state, .downloading)
         XCTAssertEqual(h.transfers.downloads.map(\.slot), ["instrumental"])
-        XCTAssertTrue(h.host.savedLyrics.isEmpty, "a lyrics file the manifest names is not asked for, so not imported")
     }
 
     func testAfterIOSTakesTheTimeBackNothingStartsUntilTheAppOpens() async throws {
         let h = CloudHarness()
         let song = h.addSong("f:root/a.m4a")
-        h.host.facts[song.id] = CloudHarness.lineSyncedFacts
         let preview = await h.studio.preview(songs: [song], title: "Test")
         await h.studio.backgroundWillExpire()
         await h.studio.send(preview)

@@ -15,18 +15,16 @@ public struct CloudBatchOutcome: Sendable, Equatable {
     /// Failed or expired: needs the person.
     public var needsAttention: Int
     public var instrumentals: Int
-    public var lyrics: Int
     /// The only song's title when the batch had one song.
     public var singleTitle: String?
 
-    public init(batchId: String, total: Int, imported: Int, needsAttention: Int, instrumentals: Int, lyrics: Int,
+    public init(batchId: String, total: Int, imported: Int, needsAttention: Int, instrumentals: Int,
                 singleTitle: String?) {
         self.batchId = batchId
         self.total = total
         self.imported = imported
         self.needsAttention = needsAttention
         self.instrumentals = instrumentals
-        self.lyrics = lyrics
         self.singleTitle = singleTitle
     }
 }
@@ -62,7 +60,6 @@ public enum CloudBatchNotifier {
             result.append(CloudBatchOutcome(
                 batchId: batchId, total: counted.count, imported: imported.count, needsAttention: attention,
                 instrumentals: imported.filter(\.importedInstrumental).count,
-                lyrics: imported.filter(\.importedLyrics).count,
                 singleTitle: counted.count == 1 ? counted[0].title : nil))
         }
         return result
@@ -74,12 +71,8 @@ public enum CloudNotificationCopy {
     public static func title(_ outcome: CloudBatchOutcome) -> String {
         if outcome.imported == 0 { return "Cloud processing needs you" }
         let many = outcome.imported > 1
-        switch (outcome.instrumentals > 0, outcome.lyrics > 0) {
-        case (true, true): return "Your instrumentals and lyrics are ready"
-        case (true, false): return many ? "Your instrumentals are ready" : "Your instrumental is ready"
-        case (false, true): return "Your word-timed lyrics are ready"
-        case (false, false): return many ? "Your songs are ready" : "Your song is ready"
-        }
+        if outcome.instrumentals > 0 { return many ? "Your instrumentals are ready" : "Your instrumental is ready" }
+        return many ? "Your songs are ready" : "Your song is ready"
     }
 
     public static func body(_ outcome: CloudBatchOutcome) -> String {

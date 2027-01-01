@@ -1,6 +1,5 @@
 import Foundation
 import PixlAudioCore
-import PixlLyrics
 import PixlModel
 import PixlNet
 
@@ -86,38 +85,12 @@ nonisolated protocol CloudFileInspecting: Sendable {
     func digest(_ url: URL) throws -> (sha256: String, bytes: Int64)
     /// Decoded sample frames per channel at 44.1 kHz (the worker's rate).
     func frames(_ url: URL) async throws -> Int64
-    func sha256Hex(_ data: Data) -> String
 }
 
 nonisolated struct LiveCloudFileInspector: CloudFileInspecting {
     func digest(_ url: URL) throws -> (sha256: String, bytes: Int64) { try CloudPlatform.fileDigest(url) }
 
     func frames(_ url: URL) async throws -> Int64 { try await CloudAudioPreparer.countFrames(of: url) }
-
-    func sha256Hex(_ data: Data) -> String { CloudPlatform.sha256Hex(data) }
-}
-
-/// What the library knows about a song's lyrics, for selection and for the request's `lyrics` block.
-nonisolated struct CloudLyricsFacts: Sendable, Equatable {
-    var state: CloudLyricsState
-    var lines: [CloudLyricsInputLine]?
-    var hasLineTimes: Bool
-    /// The lyrics' own idea of the song's length (a catalog's duration), when known.
-    var referenceDurationMs: Int64?
-    var language: String?
-
-    static let none = CloudLyricsFacts(state: .none, lines: nil, hasLineTimes: false, referenceDurationMs: nil,
-                                       language: nil)
-}
-
-/// What became of a lyrics import.
-nonisolated enum CloudLyricsSaveOutcome: Sendable, Equatable {
-    case saved
-    /// The stored lyrics are as good or better (catalog word timing arrived meanwhile).
-    case keptBetter
-    /// The person synced this song themselves and didn't ask to replace it.
-    case keptUserSynced
-    case unusable
 }
 
 /// The audio a Spatial audio library job uploads (cloud audio spec 6.2 step 3), and the stream it came from
@@ -139,7 +112,7 @@ protocol CloudRenderInstalling: AnyObject {
     func installRender(staged: URL, manifest: CloudLibraryManifest) async throws
 }
 
-/// The app around the orchestrator: songs, their audio, the lyrics store and `Stems/`.
+/// The app around the orchestrator: songs, their audio and `Stems/`.
 @MainActor
 protocol CloudStudioHost: AnyObject {
     func song(id: String) -> Song?
@@ -155,7 +128,6 @@ protocol CloudStudioHost: AnyObject {
     func libraryAudioSource(for song: Song, videoId: String) async throws -> CloudLibraryAudioSource
     /// The YouTube video a streamed song plays (a Spotify song's match), nil for local songs. Re-checked on import.
     func streamIdentity(for song: Song) async -> String?
-    func lyricsFacts(for song: Song) async -> CloudLyricsFacts
     func hasInstrumental(songId: String) async -> Bool
     /// Which of `songIds` have an instrumental, in one look (Prepare songs ahead asks about the whole library).
     func songIdsWithInstrumental(among songIds: [String]) async -> Set<String>
@@ -166,9 +138,7 @@ protocol CloudStudioHost: AnyObject {
     func installClip(from staged: URL, songId: String, startMs: Int64, flac: Bool) throws -> URL
     /// Deletes a song's preview pieces (every song's when nil).
     func removeClips(songId: String?)
-    func saveLyrics(_ doc: LyricsDoc, for song: Song, replaceUserSynced: Bool) async -> CloudLyricsSaveOutcome
     func instrumentalImported(songId: String)
-    func lyricsImported(song: Song)
 }
 
 extension CloudStudioHost {
@@ -196,24 +166,22 @@ extension CloudStudioHost {
     }
 }
 
-/// The live host: the library, TAIS's audio source, the lyrics service and `Stems/`.
+/// The live host: the library, TAIS's audio source and `Stems/`.
 @MainActor
 final class LiveCloudStudioHost: CloudStudioHost {
     private let library: LibraryStore
     private let playback: PlaybackStore
-    private let lyricsService: LyricsService?
     private let studio: TaisStudio
     private let source: (Song) async throws -> URL
     private let librarySource: ((String) async throws -> CloudLibraryAudioSource)?
     private let videoIdForSpotify: (String) async -> String?
 
-    init(library: LibraryStore, playback: PlaybackStore, lyricsService: LyricsService?, studio: TaisStudio,
+    init(library: LibraryStore, playback: PlaybackStore, studio: TaisStudio,
          audioSource: @escaping (Song) async throws -> URL,
          libraryAudioSource: ((String) async throws -> CloudLibraryAudioSource)? = nil,
          videoIdForSpotify: @escaping (String) async -> String?) {
         self.library = library
         self.playback = playback
-        self.lyricsService = lyricsService
         self.studio = studio
         source = audioSource
         librarySource = libraryAudioSource
@@ -237,33 +205,6 @@ final class LiveCloudStudioHost: CloudStudioHost {
         if let videoId = YouTubeSongIdentity.videoId(for: song) { return videoId }
         guard let spotifyId = SpotifyPlayableURLResolver.spotifyId(of: song) else { return nil }
         return await videoIdForSpotify(spotifyId)
-    }
-
-    func lyricsFacts(for song: Song) async -> CloudLyricsFacts {
-        guard let service = lyricsService else { return .none }
-        let stored = await service.storedLyricsAsync(for: song)
-        let userSynced = await service.isUserSyncedStored(song)
-        return Self.facts(lyrics: stored?.lyrics, userSynced: userSynced)
-    }
-
-    /// The facts of stored lyrics (pure; unit-tested).
-    nonisolated static func facts(lyrics: Lyrics?, userSynced: Bool) -> CloudLyricsFacts {
-        let level = CloudLyrics.level(of: lyrics)
-        let state: CloudLyricsState
-        if userSynced && level != .none {
-            state = .userSynced
-        } else {
-            switch level {
-            case .none: state = .none
-            case .plain, .lineSynced: state = .textOrLineSynced
-            case .wordSynced: state = .wordSynced
-            }
-        }
-        let request = CloudLyrics.requestLines(lyrics)
-        var reference: Int64?
-        if let duration = lyrics?.document?.metadata.durationMs, duration > 0 { reference = duration }
-        return CloudLyricsFacts(state: state, lines: request?.lines, hasLineTimes: request?.hasLineTimes ?? false,
-                                referenceDurationMs: reference, language: nil)
     }
 
     func hasInstrumental(songId: String) async -> Bool {
@@ -316,24 +257,5 @@ final class LiveCloudStudioHost: CloudStudioHost {
         }
     }
 
-    func saveLyrics(_ doc: LyricsDoc, for song: Song, replaceUserSynced: Bool) async -> CloudLyricsSaveOutcome {
-        guard let service = lyricsService else { return .unusable }
-        // Right before writing (design §7.5 step 3): the person's own sync, and catalog lyrics that arrived since.
-        let userSynced = await service.isUserSyncedStored(song)
-        let stored = await service.storedLyricsAsync(for: song)
-        let storedLevel = CloudLyrics.level(of: stored?.lyrics)
-        let incoming = CloudLyrics.level(of: doc)
-        guard CloudLyrics.isUsable(doc) else { return .unusable }
-        guard CloudLyrics.shouldImport(stored: storedLevel, incoming: incoming, storedIsUserSynced: userSynced,
-                                       replaceUserSynced: replaceUserSynced) else {
-            return userSynced && !replaceUserSynced ? .keptUserSynced : .keptBetter
-        }
-        let saved = await service.save(song: song, rawContent: LyricsDocCodec.encode(doc),
-                                       source: doc.metadata.source ?? CloudLyrics.source)
-        return saved == nil ? .unusable : .saved
-    }
-
     func instrumentalImported(songId: String) { studio.noteInstrumentalImported() }
-
-    func lyricsImported(song: Song) { studio.noteLyricsImported(song: song) }
 }

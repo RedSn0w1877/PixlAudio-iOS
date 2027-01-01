@@ -13,7 +13,7 @@ import PixlModel
         #expect(CloudKeys.manifest(jobKey: Self.key) == "out/\(Self.key)/manifest.json")
         #expect(CloudKeys.attempt(jobKey: Self.key) == "out/\(Self.key)/attempt.json")
         #expect(CloudKeys.output(jobKey: Self.key, slot: "instrumental", ext: "m4a") == "out/\(Self.key)/instrumental.m4a")
-        #expect(CloudKeys.jobKey(fromOutputKey: "out/\(Self.key)/lyrics.json") == Self.key)
+        #expect(CloudKeys.jobKey(fromOutputKey: "out/\(Self.key)/instrumental.m4a") == Self.key)
         #expect(CloudKeys.jobKey(fromOutputKey: "out/not-a-key/x") == nil)
         #expect(CloudKeys.isValidJobKey(Self.key))
         #expect(!CloudKeys.isValidJobKey(Self.key.uppercased()))
@@ -79,10 +79,8 @@ import PixlModel
     }
 
     @Test func aJobAsksForTheInstrumentalOnly() throws {
-        // 2026-10-23: no word-timed lyrics and no AI transcription from the cloud, whatever lyrics the song has.
         let plan = try CloudSelector.plan(Self.facts("a")).get()
         #expect(plan.tasks == [.instrumental])
-        #expect(plan.lyricsMode == nil)
         #expect(plan.durationMs == 240_000 && !plan.isStreamed)
     }
 
@@ -128,13 +126,6 @@ import PixlModel
         #expect(short?.contains("90-second") == true)
         // Caps the worker didn't report are not limits.
         #expect(CloudLimits.workerRefusal(bytes: 500 * 1_048_576, durationMs: 1, caps: CloudWorkerCaps()) == nil)
-    }
-
-    @Test func syncedOnlyWhenTheDurationsAgree() {
-        #expect(CloudSelector.syncedHint(hasLineTimes: true, lyricsReferenceDurationMs: 241_500, audioDurationMs: 240_000))
-        #expect(!CloudSelector.syncedHint(hasLineTimes: true, lyricsReferenceDurationMs: 245_000, audioDurationMs: 240_000))
-        #expect(CloudSelector.syncedHint(hasLineTimes: true, lyricsReferenceDurationMs: nil, audioDurationMs: 240_000))
-        #expect(!CloudSelector.syncedHint(hasLineTimes: false, lyricsReferenceDurationMs: 240_000, audioDurationMs: 240_000))
     }
 
     @Test func bestQualityOnlyUpToEightMinutes() {
@@ -251,7 +242,7 @@ import PixlModel
     static func record(_ n: Int, _ state: CloudJobState, origin: CloudJobOrigin? = nil,
                        nextAttemptAtMs: Int64? = nil) -> CloudJobRecord {
         var r = CloudJobRecord(jobKey: "k\(n)", songId: "s\(n)", title: "", artist: "", batchId: "b",
-                               tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: 0)
+                               tasks: [.instrumental], quality: .standard, createdAtMs: 0)
         r.state = state
         r.origin = origin
         r.nextAttemptAtMs = nextAttemptAtMs
@@ -293,7 +284,7 @@ import PixlModel
     }
 
     @Test func estimatesMatchTheMeasuredBench() {
-        let plan = CloudSongPlan(songId: "a", tasks: [.instrumental], lyricsMode: nil, isStreamed: false,
+        let plan = CloudSongPlan(songId: "a", tasks: [.instrumental], isStreamed: false,
                                  durationMs: 240_000)
         // The 2026-10-22 bench (RTX A4500) less the lyric alignment: 33 warm seconds per 4-minute song, a 15 s cold
         // start for each worker that starts.
@@ -318,11 +309,8 @@ import PixlModel
         #expect(CloudCost.coldStarts(count: 5, parallelWorkers: 0) == 1)
         #expect(CloudCost.coldStarts(count: 0, parallelWorkers: 3) == 0)
         #expect(CloudCost.estimateMicroUSD([], quality: .standard, pricePerSecondMicroUSD: 192, parallelWorkers: 3) == 0)
-        // A job stored before 2026-10-23 with lyrics is estimated like its instrumental: no alignment seconds.
-        let legacy = CloudSongPlan(songId: "b", tasks: [.instrumental, .lyrics], lyricsMode: .transcribe,
-                                   isStreamed: false, durationMs: 240_000)
-        #expect(CloudCost.estimatedSeconds(legacy, quality: .best) == 45)
-        let long = CloudSongPlan(songId: "c", tasks: [.instrumental], lyricsMode: nil, isStreamed: false, durationMs: 600_000)
+        #expect(CloudCost.estimatedSeconds(plan, quality: .best) == 45)
+        let long = CloudSongPlan(songId: "c", tasks: [.instrumental], isStreamed: false, durationMs: 600_000)
         #expect(CloudCost.estimatedSeconds(long, quality: .best) == 83) // 10 min: best falls back, scaled 2.5×
     }
 
@@ -341,7 +329,7 @@ import PixlModel
 
     @Test func monthlyCap() {
         var a = CloudJobRecord(jobKey: Self.key, songId: "a", title: "", artist: "", batchId: "b", tasks: [.instrumental],
-                               lyricsMode: nil, quality: .standard, createdAtMs: 0)
+                               quality: .standard, createdAtMs: 0)
         a.completedAtMs = 2_000
         a.costMicroUSD = 1_000_000
         var old = a
@@ -384,7 +372,7 @@ import PixlModel
 
     @Test func retention() {
         var record = CloudJobRecord(jobKey: Self.key, songId: "a", title: "", artist: "", batchId: "b", tasks: [.instrumental],
-                                    lyricsMode: nil, quality: .standard, createdAtMs: 0)
+                                    quality: .standard, createdAtMs: 0)
         #expect(!CloudRetention.shouldPrune(record, nowMs: 100 * 86_400_000))
         record.state = .imported
         record.importedAtMs = 0
@@ -414,7 +402,7 @@ import PixlModel
 @Suite struct CloudJobRecordTests {
     static func record() -> CloudJobRecord {
         CloudJobRecord(jobKey: CloudQueuePolicyTests.key, songId: "f:1/a.m4a", title: "Song", artist: "Artist",
-                       batchId: "batch", tasks: [.instrumental, .lyrics], lyricsMode: .align, quality: .standard,
+                       batchId: "batch", tasks: [.instrumental], quality: .standard,
                        createdAtMs: 1_000)
     }
 
@@ -466,11 +454,10 @@ import PixlModel
         r.takeResult(result, fallbackPricePerSecondMicroUSD: 192, nowMs: 50)
         #expect(r.costMicroUSD == 7_258)
         #expect(r.gpu == "NVIDIA L4")
-        #expect(r.lyricsKey == nil)
         #expect(r.completedAtMs == 50)
         #expect(!r.isFullyImported)
         r.importedInstrumental = true
-        #expect(r.isFullyImported) // the worker ignores the lyrics an old job asked for: nothing more to wait for
+        #expect(r.isFullyImported)
         // The guard's duplicate answer doesn't add cost.
         var duplicate = result
         duplicate.warnings = ["duplicate"]
@@ -493,7 +480,7 @@ import PixlModel
 @Suite struct CloudBudgetTests {
     static func record(_ key: String, state: CloudJobState, durationMs: Int64 = 240_000) -> CloudJobRecord {
         var r = CloudJobRecord(jobKey: key, songId: "s-\(key)", title: "T", artist: "A", batchId: "b",
-                               tasks: [.instrumental, .lyrics], lyricsMode: .align, quality: .standard, createdAtMs: 0)
+                               tasks: [.instrumental], quality: .standard, createdAtMs: 0)
         r.state = state
         r.durationMs = durationMs
         return r
@@ -530,7 +517,7 @@ import PixlModel
         #expect(r.plan.durationMs == 300_000)
         r.durationMs = 301_000
         #expect(r.plan.durationMs == 301_000)
-        #expect(r.plan.tasks == [.instrumental, .lyrics])
+        #expect(r.plan.tasks == [.instrumental])
     }
 
     @Test func redoAddsItsRunToTheCost() throws {
@@ -543,9 +530,9 @@ import PixlModel
     }
 
     @Test func batchEstimateForTheConfirmSheet() {
-        let plans = [CloudSongPlan(songId: "a", tasks: [.instrumental], lyricsMode: nil, isStreamed: false,
+        let plans = [CloudSongPlan(songId: "a", tasks: [.instrumental], isStreamed: false,
                                    durationMs: 240_000),
-                     CloudSongPlan(songId: "b", tasks: [.instrumental], lyricsMode: nil, isStreamed: true,
+                     CloudSongPlan(songId: "b", tasks: [.instrumental], isStreamed: true,
                                    durationMs: 120_000)]
         let estimate = CloudBatchEstimate.make(plans: plans, uploadBytes: ["a": 8_000_000], quality: .standard,
                                                pricePerSecondMicroUSD: 192, parallelWorkers: 1,

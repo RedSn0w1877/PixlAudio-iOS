@@ -549,8 +549,8 @@ final class AppEnvironment {
         }
         updates = UpdateNotifier(isEnabled: !isUITest)
         let cloud = CloudStudio.make(launch: launch, defaults: settingsDefaults, library: library, playback: playback,
-                                     tais: tais, lyricsService: lyricsController.lyricsService,
-                                     persistence: persistence, playbackServices: playbackServices, youtube: youtube)
+                                     tais: tais, persistence: persistence,
+                                     playbackServices: playbackServices, youtube: youtube)
         self.cloud = cloud
         // Sing starts its cloud job through Cloud Studio, which is created after the instrumental controller.
         tais.instrumental.cloud = cloud

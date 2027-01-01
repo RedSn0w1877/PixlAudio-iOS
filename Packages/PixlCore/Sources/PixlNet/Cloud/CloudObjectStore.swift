@@ -1,5 +1,5 @@
 // Small-object access to the Cloud Studio bucket through short-lived presigned URLs (design §2.5, §7.2, §7.5): HEAD
-// and GET of manifests, the KB-sized lyrics.json, the connection probe, DELETE after import, and ListObjectsV2 of
+// and GET of manifests, the connection probe, DELETE after import, and ListObjectsV2 of
 // `out/`. Large transfers (the song upload, the instrumental download) don't go through here: the app hands their
 // presigned URLs to a background URLSession.
 

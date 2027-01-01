@@ -6,7 +6,7 @@ import PixlModel
 @Suite struct CloudActiveJobsTests {
     private func record(_ n: Int, _ state: CloudJobState, batch: String = "b1") -> CloudJobRecord {
         var r = CloudJobRecord(jobKey: "job\(n)", songId: "s\(n)", title: "Song \(n)", artist: "Artist", batchId: batch,
-                               tasks: [.instrumental, .lyrics], lyricsMode: .align, quality: .standard,
+                               tasks: [.instrumental], quality: .standard,
                                createdAtMs: Int64(n) * 1_000)
         r.state = state
         return r

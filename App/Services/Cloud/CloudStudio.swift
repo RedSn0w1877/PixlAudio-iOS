@@ -86,10 +86,9 @@ nonisolated enum CloudStartOutcome: Equatable, Sendable {
 typealias SingCloudAvailability = CloudStudio.SingCloudAvailability
 
 /// Cloud Studio's orchestrator (design §1, §7): the per-song jobs from "Process in cloud" to the imported instrumental
-/// (since 2026-10-23 the cloud makes nothing else: lyrics come from the lyrics sources and the phone; a job stored
-/// before that still brings its lyrics in). It only sequences I/O; every rule (states, retries, caps, gates, checks) is PixlNet's
-/// (`CloudQueuePolicy`, `CloudJobBuilder`), and every side effect goes through `Dependencies`, so AppTests drive it
-/// with fakes.
+/// (the cloud makes no lyrics: those come from the lyrics sources and the phone). It only sequences I/O; every rule
+/// (states, retries, caps, gates, checks) is PixlNet's (`CloudQueuePolicy`, `CloudJobBuilder`), and every side effect
+/// goes through `Dependencies`, so AppTests drive it with fakes.
 ///
 /// - Nothing is sent while the consent switch is off, and the cloud is never used as a fallback: a song goes up
 ///   because the person tapped "Process in cloud" or Sing, or turned on "Prepare songs ahead in the cloud" in Settings ›
@@ -105,7 +104,7 @@ typealias SingCloudAvailability = CloudStudio.SingCloudAvailability
 ///   them, or 2 minutes after the first, and each later upload follows in the next pass; `/status` is asked at most
 ///   every 15 s and only while jobs are at RunPod (no timer while idle).
 /// - Background: transfers continue in the system's daemon; BGAppRefresh and URL-session wakes run `pump()` once
-///   (R2 listing, lyrics import, downloads queued, pending submissions). A force-quit stops everything until launch.
+///   (R2 listing, downloads queued, pending submissions). A force-quit stops everything until launch.
 @MainActor
 @Observable
 final class CloudStudio {
@@ -275,11 +274,9 @@ final class CloudStudio {
     @ObservationIgnored private var isActive = false
     @ObservationIgnored private var lastListAtMs: Int64 = 0
     @ObservationIgnored private var lastHealthAtMs: Int64 = 0
-    /// Preview pieces an earlier launch left on their way: stopped by the first pass that can reach RunPod.
-    @ObservationIgnored private var staleClipKeys: [String] = []
-    /// Stored jobs that asked the cloud for lyrics alone (before 2026-10-23): stopped by the first pass that can reach
-    /// RunPod.
-    @ObservationIgnored private var lyricsOnlyKeys: [String] = []
+    /// Jobs an earlier launch left on their way that are of no use any more (preview pieces, and jobs that asked for
+    /// lyrics alone before 2026-10-23): stopped by the first pass that can reach RunPod.
+    @ObservationIgnored private var staleKeys: [String] = []
     /// Set while a background wake runs: nothing new (a transfer, a submission, an import) starts in its last seconds.
     @ObservationIgnored private var backgroundWindow: BackgroundWorkWindow?
     /// iOS took a background pass's time back: nothing starts until the next wake or the app is opened.
@@ -402,7 +399,7 @@ final class CloudStudio {
         dependencies.background?.apply(plan)
     }
 
-    /// BGAppRefresh (about 30 s): one pass — the R2 listing, lyrics imports, downloads queued, pending submissions —
+    /// BGAppRefresh (about 30 s): one pass — the R2 listing, downloads queued, pending submissions —
     /// that starts nothing new in its last seconds.
     func backgroundRefresh() async {
         await runBackgroundPass(window: .appRefresh(startedAtMs: dependencies.nowMs()))
@@ -550,7 +547,7 @@ final class CloudStudio {
 
     /// What a Sing preview piece is estimated to cost (instrumental only, standard quality, its own length).
     private func clipEstimateMicroUSD(_ clip: CloudClipRange, isStreamed: Bool) -> Int64 {
-        let plan = CloudSongPlan(songId: "", tasks: [.instrumental], lyricsMode: nil, isStreamed: isStreamed,
+        let plan = CloudSongPlan(songId: "", tasks: [.instrumental], isStreamed: isStreamed,
                                  durationMs: clip.durationMs)
         return CloudCost.estimatedSeconds(plan, quality: .standard) * settings.effectivePricePerSecondMicroUSD
     }
@@ -590,7 +587,8 @@ final class CloudStudio {
         guard readiness == .usable else { return readiness }
         await loadIfNeeded()
         if let pending = jobs.last(where: { $0.songId == song.id && $0.state.isPending && !$0.isClip && !$0.isLibraryJob }) {
-            // A job that only makes lyrics can't give this tap its instrumental: the phone does that.
+            // A leftover that asked for lyrics alone (before 2026-10-23) can't give this tap its instrumental: the
+            // phone does that.
             return pending.tasks.contains(.instrumental) ? .alreadyPending(jobKey: pending.jobKey) : .nothingToDo
         }
         if song.duration > CloudLimits.maxDurationMs { return .tooLong }
@@ -598,7 +596,7 @@ final class CloudStudio {
             return .nothingToDo
         }
         // The instrumental alone is what this tap asks for: its cost must fit what is left of the month.
-        let plan = CloudSongPlan(songId: song.id, tasks: [.instrumental], lyricsMode: nil, isStreamed: Self.isStreamed(song),
+        let plan = CloudSongPlan(songId: song.id, tasks: [.instrumental], isStreamed: Self.isStreamed(song),
                                  durationMs: song.duration > 0 ? song.duration : CloudCost.referenceSongMs)
         let estimate = CloudCost.estimateMicroUSD([plan], quality: settings.quality,
                                                   pricePerSecondMicroUSD: settings.effectivePricePerSecondMicroUSD,
@@ -675,7 +673,7 @@ final class CloudStudio {
                                 nowMs: Int64) -> CloudJobRecord {
         var record = CloudJobRecord(jobKey: CloudKeys.jobKey(uuid: dependencies.newJobKey()), songId: song.id,
                                     title: song.title, artist: song.displayArtist, batchId: batchId,
-                                    tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: nowMs,
+                                    tasks: [.instrumental], quality: .standard, createdAtMs: nowMs,
                                     isStreamed: isStreamed, videoId: videoId, outputCodec: .flac)
         record.songDurationMs = song.duration
         record.clipStartMs = clip.startMs
@@ -889,7 +887,7 @@ final class CloudStudio {
             }
             var record = CloudJobRecord(jobKey: CloudKeys.jobKey(uuid: dependencies.newJobKey()), songId: song.id,
                                         title: song.title, artist: song.displayArtist, batchId: preview.id,
-                                        tasks: plan.tasks, lyricsMode: plan.lyricsMode,
+                                        tasks: plan.tasks,
                                         quality: CloudSelector.quality(settings.quality, durationMs: plan.durationMs),
                                         createdAtMs: now, isStreamed: plan.isStreamed,
                                         videoId: YouTubeSongIdentity.videoId(for: song))
@@ -1136,16 +1134,12 @@ final class CloudStudio {
         guard !jobs.isEmpty || transfersStorage != nil else { return }
         _ = connectTransfers()
         await reconcileTransfers()
-        // Preview pieces an earlier launch left on their way have nothing to play them any more.
-        if !staleClipKeys.isEmpty {
-            let stale = staleClipKeys
-            staleClipKeys = []
+        // Preview pieces an earlier launch left on their way have nothing to play them any more, and a job for lyrics
+        // alone has nothing left to bring.
+        if !staleKeys.isEmpty {
+            let stale = staleKeys
+            staleKeys = []
             for key in stale { await cancel(key) }
-        }
-        if !lyricsOnlyKeys.isEmpty {
-            let lyricsOnly = lyricsOnlyKeys
-            lyricsOnlyKeys = []
-            for key in lyricsOnly { await retireLyricsOnlyJob(key) }
         }
         startPreparations()
         restartStalledUploads(clients)
@@ -1203,16 +1197,13 @@ final class CloudStudio {
         // A job a dead process left "preparing" goes back to the queue before anything shows it as running.
         var stored = loaded
         let recovered = CloudStartupRecovery.recover(&stored, nowMs: dependencies.nowMs())
-        staleClipKeys = CloudStartupRecovery.staleClips(stored)
-        // Jobs stored before the cloud stopped timing lyrics go for their instrumental only (lyrics-only ones stop).
-        let retired = CloudStartupRecovery.retireCloudLyrics(&stored, nowMs: dependencies.nowMs())
-        lyricsOnlyKeys = retired.lyricsOnly
+        staleKeys = CloudStartupRecovery.staleClips(stored) + CloudStartupRecovery.withoutTasks(stored)
         // Jobs added while the file was being read (none in practice) stay after the stored ones.
         jobs = stored + jobs.filter { added in !stored.contains { $0.jobKey == added.jobKey } }
         isLoaded = true
         // The baseline for "which batch just finished": what was outstanding when this launch (or background wake) began.
         incompleteBatches = CloudBatchNotifier.incompleteBatchIds(jobs)
-        if recovered > 0 || retired.changed > 0 { persist() }
+        if recovered > 0 { persist() }
     }
 
     private func prune() {
@@ -1792,19 +1783,15 @@ final class CloudStudio {
                 outOfTime = true
                 break
             }
-            guard var record = job(jobKey), record.state == .uploaded, record.isDue(nowMs: now) else { continue }
+            guard let record = job(jobKey), record.state == .uploaded, record.isDue(nowMs: now) else { continue }
             if CloudRetention.inputTooOldToSubmit(uploadedAtMs: record.uploadedAtMs, nowMs: now) {
                 update(jobKey) { _ = $0.apply(.requeue, nowMs: now) }
                 continue
             }
-            // A job stored before the cloud stopped timing lyrics (2026-10-23) goes for its instrumental only; one that
-            // asked for lyrics alone has nothing left to ask for.
-            if record.tasks.contains(.lyrics) {
-                guard record.dropLyricsTask(nowMs: now) else {
-                    await retireLyricsOnlyJob(jobKey)
-                    continue
-                }
-                update(jobKey) { _ = $0.dropLyricsTask(nowMs: now) }
+            // A job that asked for lyrics alone (stored before 2026-10-23, retried by hand) has nothing left to ask for.
+            guard !record.tasks.isEmpty else {
+                await cancel(jobKey)
+                continue
             }
             let price = settings.effectivePricePerSecondMicroUSD
             let monthStart = dependencies.monthStartMs(now)
@@ -1855,7 +1842,7 @@ final class CloudStudio {
             }
             let objects = clients.objects
             let presign: CloudPresign = { method, key, seconds in objects.presignedURL(method, key: key, expiresSeconds: seconds) }
-            guard let request = CloudJobBuilder.request(for: record, build: dependencies.build, lyrics: nil,
+            guard let request = CloudJobBuilder.request(for: record, build: dependencies.build,
                                                         presign: presign) else {
                 update(jobKey) { _ = $0.apply(.requeue, nowMs: now) }
                 fail(jobKey, "This job lost its upload details; it will be uploaded again.", code: nil, retryable: true)
@@ -1909,14 +1896,6 @@ final class CloudStudio {
                 && (job(pending.jobKey).map { CloudSingClip.fullJobFollows($0, jobs: jobs, nowMs: now) } ?? false))
             guard await submit(pending, lastInBatch: !followed, clients) else { return }
         }
-    }
-
-    /// A job stored before the cloud stopped timing lyrics (2026-10-23) that asked for lyrics alone: nothing is left for
-    /// the cloud to make, so it stops (its upload is deleted). The lyrics sources and the phone cover the lyrics.
-    private func retireLyricsOnlyJob(_ jobKey: String) async {
-        await cancel(jobKey)
-        update(jobKey) { $0.lastError = "The cloud no longer times lyrics: they come from the lyrics sources instead." }
-        persist()
     }
 
     /// Sends one job of a burst. False when the pass should stop (the key, the Endpoint ID, rate limiting, missing
@@ -2202,8 +2181,7 @@ final class CloudStudio {
         }
     }
 
-    /// Lyrics first (KB-sized, a normal request), so they show even while the instrumental waits for Wi-Fi; then the
-    /// instrumental as a background download.
+    /// The instrumental, as a background download.
     private func collect(_ jobKey: String, _ clients: Clients) async {
         guard let record = job(jobKey), record.state == .resultsReady else { return }
         // A Spatial audio render belongs to its video, not to a song: it is fetched and stored whatever the library
@@ -2227,9 +2205,6 @@ final class CloudStudio {
             await deleteRemote(keys, clients)
             return
         }
-        if record.tasks.contains(.lyrics), !record.importedLyrics, let lyricsKey = record.lyricsKey {
-            await importLyrics(jobKey, key: lyricsKey, song: song, clients)
-        }
         guard let current = job(jobKey), current.state == .resultsReady else { return }
         if let output = current.outputs?[Self.instrumentalSlot], current.tasks.contains(.instrumental),
            !current.importedInstrumental {
@@ -2249,62 +2224,6 @@ final class CloudStudio {
             return
         }
         await finishIfDone(jobKey, clients)
-    }
-
-    private func importLyrics(_ jobKey: String, key: String, song: Song, _ clients: Clients) async {
-        guard let record = job(jobKey) else { return }
-        guard key.hasPrefix(CloudKeys.outputPrefix(jobKey: jobKey)), !key.contains("..") else {
-            update(jobKey) { $0.importedLyrics = true }
-            return
-        }
-        do {
-            guard let data = try await clients.objects.get(key: key) else {
-                update(jobKey) { r in
-                    r.importedLyrics = true
-                    r.warnings.append("The lyrics file was gone from storage.")
-                }
-                persist()
-                return
-            }
-            if let summary = record.lyricsFile {
-                let bytesOK = summary.bytes.map { $0 == Int64(data.count) } ?? true
-                let shaOK = summary.sha256.map { $0.lowercased() == dependencies.inspector.sha256Hex(data) } ?? true
-                guard bytesOK && shaOK else {
-                    fail(jobKey, "The lyrics file arrived damaged; it will be fetched again.", code: nil, retryable: true)
-                    return
-                }
-            }
-            let cloud = try CloudJSON.decode(CloudLyricsDocument.self, from: data)
-            let duration = song.duration > 0 ? song.duration : (record.durationMs ?? 0)
-            let outcome: CloudLyricsSaveOutcome
-            if let doc = CloudLyrics.lyricsDoc(cloud, durationMs: duration, title: song.title, artist: song.displayArtist,
-                                               album: song.album) {
-                outcome = await dependencies.host.saveLyrics(doc, for: song, replaceUserSynced: record.replaceUserSynced)
-            } else {
-                outcome = .unusable
-            }
-            update(jobKey) { r in
-                r.importedLyrics = true
-                switch outcome {
-                case .saved: break
-                case .keptBetter: r.warnings.append("Kept the lyrics you already had (they were as good or better).")
-                case .keptUserSynced: r.warnings.append("Kept the lyrics you synced yourself.")
-                case .unusable: r.warnings.append("The cloud lyrics had no usable timing.")
-                }
-            }
-            persist()
-            if outcome == .saved { dependencies.host.lyricsImported(song: song) }
-        } catch is CancellationError {
-            return
-        } catch is DecodingError {
-            update(jobKey) { r in
-                r.importedLyrics = true
-                r.warnings.append("The cloud lyrics file couldn't be read.")
-            }
-            persist()
-        } catch {
-            fail(jobKey, "Lyrics: \(CloudRedaction.redact(error.localizedDescription))", code: nil, retryable: true)
-        }
     }
 
     /// Verifies a downloaded instrumental (size, SHA-256, sample count) and moves it into `Stems/` (design §7.5).
@@ -2419,10 +2338,7 @@ final class CloudStudio {
             update(jobKey) { r in
                 r.flacRedone = true
                 r.outputCodec = .flac
-                if r.importedLyrics { r.tasks.removeAll { $0 == .lyrics } }
                 r.outputs = nil
-                r.lyricsKey = nil
-                r.lyricsFile = nil
                 r.warnings.append("The AAC instrumental didn't line up with the song; asking for FLAC instead.")
                 r.apply(.requeue, nowMs: now)
             }
@@ -2584,7 +2500,7 @@ extension CloudStudio {
         let now = dependencies.nowMs()
         let jobKey = CloudKeys.jobKey(uuid: dependencies.newJobKey())
         var record = CloudJobRecord(jobKey: jobKey, songId: song.id, title: song.title, artist: song.displayArtist,
-                                    batchId: batchId ?? "spatial-\(jobKey)", tasks: [.spatial], lyricsMode: nil,
+                                    batchId: batchId ?? "spatial-\(jobKey)", tasks: [.spatial],
                                     quality: .standard, createdAtMs: now, isStreamed: true, videoId: videoId)
         record.songDurationMs = song.duration
         record.origin = .library

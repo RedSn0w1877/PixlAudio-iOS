@@ -13,10 +13,9 @@ final class CloudStudioTests: XCTestCase {
     func testOneSongFromSendToImportAndCleanup() async throws {
         let h = CloudHarness()
         let song = h.addSong("f:root/a.m4a")
-        h.host.facts[song.id] = CloudHarness.lineSyncedFacts
 
         let preview = await h.studio.preview(songs: [song], title: "Test")
-        XCTAssertEqual(preview.plans.map(\.tasks), [[.instrumental]], "the instrumental only, though the song has lyrics")
+        XCTAssertEqual(preview.plans.map(\.tasks), [[.instrumental]])
         XCTAssertTrue(preview.estimate.fitsCap)
         await h.studio.send(preview)
         await h.studio.pump()
@@ -41,7 +40,7 @@ final class CloudStudioTests: XCTestCase {
         XCTAssertEqual(input.jobKey, key)
         XCTAssertEqual(input.audio?.ext, "flac")
         XCTAssertEqual(input.audio?.sha256, CloudHarness.uploadSHA)
-        XCTAssertNil(input.lyrics, "the cloud no longer times lyrics")
+        XCTAssertEqual(input.tasks, ["instrumental"])
         XCTAssertEqual(input.guard?.attemptPut.contains("/out/\(key)/attempt.json"), true)
         XCTAssertEqual(runs.first?.policy, CloudJobPolicy(ttl: CloudTiming.ttlMs, executionTimeout: CloudTiming.executionTimeoutMs))
         // A single song is a burst of one: the worker stops itself after it instead of idling, billed.
@@ -49,13 +48,11 @@ final class CloudStudioTests: XCTestCase {
         XCTAssertEqual(h.studio.job(key)?.state, .submitted)
         XCTAssertEqual(h.studio.job(key)?.runpodJobId, "rp-1")
 
-        // RunPod finishes: the instrumental downloads in the background. A lyrics file the manifest still names (an
-        // older worker) was not asked for and is not imported.
+        // RunPod finishes: the instrumental downloads in the background.
         let result = h.finish(key)
         await h.runpod.setStatus("rp-1", RunPodJob(id: "rp-1", status: "COMPLETED", result: result))
         h.clock.advance(16_000)
         await h.studio.pump()
-        XCTAssertTrue(h.host.savedLyrics.isEmpty)
         XCTAssertEqual(h.studio.job(key)?.state, .downloading)
         XCTAssertEqual(h.transfers.downloads.map { $0.slot }, ["instrumental"])
 
@@ -64,12 +61,11 @@ final class CloudStudioTests: XCTestCase {
         let job = try XCTUnwrap(h.studio.job(key))
         XCTAssertEqual(job.state, .imported)
         XCTAssertTrue(job.importedInstrumental)
-        XCTAssertFalse(job.importedLyrics)
         XCTAssertEqual(h.host.installed.map { $0.songId }, [song.id])
         XCTAssertEqual(h.host.installed.first?.flac, false)
         XCTAssertEqual(job.costMicroUSD, (18_000 + 20_000) * 192 / 1000)
-        for object in ["in/\(key).flac", "out/\(key)/instrumental.m4a", "out/\(key)/lyrics.json",
-                       "out/\(key)/manifest.json", "out/\(key)/attempt.json"] {
+        for object in ["in/\(key).flac", "out/\(key)/instrumental.m4a", "out/\(key)/manifest.json",
+                       "out/\(key)/attempt.json"] {
             XCTAssertTrue(h.objects.deleted.contains(object), "\(object) was not deleted")
         }
         XCTAssertEqual(h.preparer.removed, [key], "the prepared upload is deleted after import")
@@ -101,7 +97,6 @@ final class CloudStudioTests: XCTestCase {
         await h.studio.pump()
         // The bucket shows the worker has the job, but another input's results are not imported.
         XCTAssertEqual(h.studio.job(key)?.state.isAtRunPod, true, "\(String(describing: h.studio.job(key)?.state))")
-        XCTAssertTrue(h.host.savedLyrics.isEmpty)
         // This upload's manifest arrives: it is taken.
         var fresh = h.finish(key)
         fresh.input = CloudInputInfo(codec: "flac", sampleRate: 44_100, channels: 2,
@@ -120,7 +115,6 @@ final class CloudStudioTests: XCTestCase {
         // The last selftest said this endpoint takes songs up to 3 minutes; the prepared song is 4.
         h.settings.workerCaps = CloudWorkerCaps(maxInputMB: 160, maxAudioS: 180, hostsConfigured: 1)
         let song = h.addSong("f:root/a.m4a")
-        h.host.facts[song.id] = CloudHarness.lineSyncedFacts
         await h.studio.send(await h.studio.preview(songs: [song], title: "Test"))
         await h.studio.pump()
         await h.studio.settle()
@@ -394,7 +388,7 @@ final class CloudStudioTests: XCTestCase {
         // A job an earlier launch saved, its upload still with the system's transfer daemon.
         let key = CloudHarness.key(7)
         var record = CloudJobRecord(jobKey: key, songId: "f:root/a.m4a", title: "A", artist: "B", batchId: "b",
-                                    tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: 1_000)
+                                    tasks: [.instrumental], quality: .standard, createdAtMs: 1_000)
         record.state = .uploading
         record.inputExt = "flac"
         record.sha256 = CloudHarness.uploadSHA
@@ -513,7 +507,6 @@ final class CloudStudioTests: XCTestCase {
         h.clock.advance(16_000)
         await h.studio.pump()
         XCTAssertEqual(h.studio.job(key)?.state, .failed)
-        XCTAssertTrue(h.host.savedLyrics.isEmpty)
     }
 
     // MARK: Person's actions
@@ -533,8 +526,6 @@ final class CloudStudioTests: XCTestCase {
         let h = CloudHarness()
         let done = h.addSong("f:root/done.m4a")
         h.host.instrumentals.insert(done.id)
-        h.host.facts[done.id] = CloudLyricsFacts(state: .wordSynced, lines: nil, hasLineTimes: true,
-                                                 referenceDurationMs: nil, language: nil)
         let long = h.addSong("f:root/long.m4a", durationMs: 16 * 60_000)
         let preview = await h.studio.preview(songs: [done, long], title: "Test")
         XCTAssertTrue(preview.isEmpty)
@@ -547,11 +538,11 @@ final class CloudStudioTests: XCTestCase {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("cloud-jobs-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: file) }
         var record = CloudJobRecord(jobKey: CloudHarness.key(1), songId: "f:a", title: "A", artist: "B", batchId: "b",
-                                    tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: 1_000)
+                                    tasks: [.instrumental], quality: .standard, createdAtMs: 1_000)
         record.state = .submitted
         record.runpodJobId = "rp-9"
         var old = CloudJobRecord(jobKey: CloudHarness.key(2), songId: "f:b", title: "B", artist: "C", batchId: "b",
-                                 tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: 1_000)
+                                 tasks: [.instrumental], quality: .standard, createdAtMs: 1_000)
         old.state = .imported
         old.importedAtMs = 1_000
         await CloudJobStore(file: file).save([record, old])
@@ -621,67 +612,46 @@ final class CloudStudioTests: XCTestCase {
         XCTAssertTrue(line.contains("about $0.006 a song") && line.contains("about $0.003 for each GPU"), line)
     }
 
-    func testAStoredJobStopsAskingTheCloudForLyrics() async throws {
-        // Stored before 2026-10-23: one job for the instrumental and the lyrics, one for the lyrics alone.
-        var both = CloudHarness.storedRecord(1, song: "f:root/a.m4a", state: .uploaded)
-        both.tasks = [.instrumental, .lyrics]
-        both.lyricsMode = .align
-        var lyricsOnly = CloudHarness.storedRecord(2, song: "f:root/b.m4a", state: .uploaded, batch: "other")
-        lyricsOnly.tasks = [.lyrics]
-        lyricsOnly.lyricsMode = .align
-        let store = CloudJobStore(file: nil)
-        await store.save([both, lyricsOnly])
-        let h = CloudHarness(store: store)
-        h.addSong("f:root/a.m4a")
-        h.addSong("f:root/b.m4a")
+    func testAListStoredWithLyricsJobsLosesNothingAndNothingHangs() async throws {
+        // jobs.json as an app from before 2026-10-23 left it: a job for the instrumental and the lyrics, one for the
+        // lyrics alone that is uploaded, and one for the lyrics alone that RunPod had.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("cloud-jobs-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let both = CloudHarness.storedRecord(1, song: "f:root/a.m4a", state: .uploaded)
+        let lyricsOnly = CloudHarness.storedRecord(2, song: "f:root/b.m4a", state: .uploaded, batch: "other")
+        var atRunPod = CloudHarness.storedRecord(3, song: "f:root/c.m4a", state: .submitted, batch: "other")
+        atRunPod.runpodJobId = "rp-old"
+        atRunPod.submittedAtMs = CloudHarness.clockStartMs - 5_000
+        let data = try JSONEncoder().encode([both, lyricsOnly, atRunPod])
+        var list = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        for (index, tasks) in [["instrumental", "lyrics"], ["lyrics"], ["lyrics"]].enumerated() {
+            list[index]["tasks"] = tasks
+            list[index]["lyricsMode"] = "align"
+            list[index]["lyricsTranscribed"] = false
+            list[index]["importedLyrics"] = false
+            list[index]["replaceUserSynced"] = false
+        }
+        try JSONSerialization.data(withJSONObject: list).write(to: file)
+
+        let h = CloudHarness(store: CloudJobStore(file: file))
+        for name in ["a", "b", "c"] { h.addSong("f:root/\(name).m4a") }
         await h.studio.pump()
+        XCTAssertEqual(h.studio.jobs.map(\.jobKey), [both.jobKey, lyricsOnly.jobKey, atRunPod.jobKey], "no job is lost")
         let runs = await h.runpod.runs
-        XCTAssertEqual(runs.compactMap(\.input.jobKey), [both.jobKey], "the lyrics-only job has nothing left to send")
+        XCTAssertEqual(runs.compactMap(\.input.jobKey), [both.jobKey], "the lyrics-only jobs have nothing left to send")
         XCTAssertEqual(runs.first?.input.tasks, ["instrumental"])
-        XCTAssertNil(runs.first?.input.lyrics)
-        XCTAssertEqual(h.studio.job(both.jobKey)?.tasks, [.instrumental])
         XCTAssertEqual(h.studio.job(both.jobKey)?.state, .submitted)
         XCTAssertEqual(h.studio.job(lyricsOnly.jobKey)?.state, .cancelled)
+        XCTAssertEqual(h.studio.job(atRunPod.jobKey)?.state, .cancelled)
+        let cancelled = await h.runpod.cancelled
+        XCTAssertEqual(cancelled, ["rp-old"])
         await h.waitUntil { h.objects.deleted.contains("in/\(lyricsOnly.jobKey).flac") }
         XCTAssertTrue(h.objects.deleted.contains("in/\(lyricsOnly.jobKey).flac"), "its upload is cleared")
     }
 
-    func testAStoredJobAlreadyAtRunPodStillBringsItsInstrumentalAndLyricsIn() async throws {
-        var record = CloudHarness.storedRecord(1, song: "f:root/a.m4a", state: .submitted)
-        record.tasks = [.instrumental, .lyrics]
-        record.lyricsMode = .align
-        record.runpodJobId = "rp-old"
-        record.submittedAtMs = CloudHarness.clockStartMs - 5_000
-        let store = CloudJobStore(file: nil)
-        await store.save([record])
-        let h = CloudHarness(store: store)
-        let song = h.addSong("f:root/a.m4a")
-        await h.runpod.setStatus("rp-old", RunPodJob(id: "rp-old", status: "COMPLETED", result: h.finish(record.jobKey)))
-        h.clock.advance(16_000)
-        await h.studio.pump()
-        XCTAssertEqual(h.host.savedLyrics.map { $0.songId }, [song.id], "lyrics it asked for still come in")
-        await h.studio.handle(.downloaded(jobKey: record.jobKey, slot: "instrumental",
-                                          stagedFile: try h.stagedInstrumental()))
-        let job = try XCTUnwrap(h.studio.job(record.jobKey))
-        XCTAssertEqual(job.state, .imported, "nothing is left waiting")
-        XCTAssertTrue(job.importedInstrumental && job.importedLyrics)
-    }
-
-    func testLyricsFactsFromStoredLyrics() {
-        let none = LiveCloudStudioHost.facts(lyrics: nil, userSynced: false)
-        XCTAssertEqual(none.state, .none)
-        let lines = Lyrics(plain: nil, synced: [SyncedLine(time: 1_000, line: "a"), SyncedLine(time: 2_000, line: "b")],
-                           areFromRemote: false)
-        let synced = LiveCloudStudioHost.facts(lyrics: lines, userSynced: false)
-        XCTAssertEqual(synced.state, .textOrLineSynced)
-        XCTAssertTrue(synced.hasLineTimes)
-        XCTAssertEqual(synced.lines?.count, 2)
-        XCTAssertEqual(LiveCloudStudioHost.facts(lyrics: lines, userSynced: true).state, .userSynced)
-    }
-
     func testSampleCheckComparesAtTheWorkersRate() {
         var record = CloudJobRecord(jobKey: CloudHarness.key(1), songId: "f:a", title: "A", artist: "B", batchId: "b",
-                                    tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: 0)
+                                    tasks: [.instrumental], quality: .standard, createdAtMs: 0)
         record.decodedFrames = 441_000
         record.sampleRate = 44_100
         let output = CloudOutputFile(key: "k", bytes: 1, sha256: "a", codec: "aac", kbps: 256, sampleRate: 44_100,
@@ -700,9 +670,6 @@ final class CloudStudioTests: XCTestCase {
 nonisolated enum CloudTestValues {
     static let uploadSHA = String(repeating: "ab", count: 32)
     static let sourceFrames: Int64 = 10_584_000
-    static let lineSyncedFacts = CloudLyricsFacts(
-        state: .textOrLineSynced, lines: [CloudLyricsInputLine(startMs: 1_000, endMs: 2_000, text: "hello world")],
-        hasLineTimes: true, referenceDurationMs: nil, language: "en")
     static func key(_ n: Int) -> String { String(format: "6f1c2a9e-3b7d-4c11-9a0e-%012ld", n) }
 }
 
@@ -710,7 +677,6 @@ nonisolated enum CloudTestValues {
 final class CloudHarness {
     static let uploadSHA = CloudTestValues.uploadSHA
     static let sourceFrames = CloudTestValues.sourceFrames
-    static let lineSyncedFacts = CloudTestValues.lineSyncedFacts
     static func key(_ n: Int) -> String { CloudTestValues.key(n) }
     /// Built-in keys (PixlAudio's own endpoint, five workers) with the same values as the own-key fields; pass with
     /// `ownKeys: false`.
@@ -814,7 +780,6 @@ final class CloudHarness {
     /// One song sent, uploaded and submitted (RunPod job `rp-1`).
     func submittedJob(song: Song? = nil) async throws -> String {
         let song = song ?? addSong("f:root/a.m4a")
-        if host.facts[song.id] == nil { host.facts[song.id] = Self.lineSyncedFacts }
         await studio.send(await studio.preview(songs: [song], title: "Test"))
         await studio.pump()
         await studio.settle()
@@ -828,7 +793,6 @@ final class CloudHarness {
     /// `songs` sent together from `origin`, prepared, uploaded and sent to RunPod as one burst (`rp-1`, `rp-2`… in order
     /// when nothing was sent before). Returns their job keys.
     func submittedBatch(_ songs: [Song], origin: CloudJobOrigin = .manual) async throws -> [String] {
-        for song in songs where host.facts[song.id] == nil { host.facts[song.id] = Self.lineSyncedFacts }
         await studio.send(await studio.preview(songs: songs, title: "Test", origin: origin))
         await studio.pump()
         await studio.settle()
@@ -843,7 +807,6 @@ final class CloudHarness {
     /// A Sing tap on `song`: its job is prepared and its upload handed to the background session (`uploading`); the test
     /// decides when the upload finishes (`studio.handle(.uploaded(jobKey:))`). Returns the job's key.
     func singJobPrepared(_ song: Song) async throws -> String {
-        if host.facts[song.id] == nil { host.facts[song.id] = Self.lineSyncedFacts }
         let outcome = await studio.startSing(song: song)
         XCTAssertEqual(outcome, .started(1))
         await studio.pump()
@@ -861,7 +824,7 @@ final class CloudHarness {
     static func storedRecord(_ n: Int, song: String, state: CloudJobState, origin: CloudJobOrigin? = nil,
                              batch: String = "stored") -> CloudJobRecord {
         var record = CloudJobRecord(jobKey: key(n), songId: song, title: "Song \(n)", artist: "Artist", batchId: batch,
-                                    tasks: [.instrumental], lyricsMode: nil, quality: .standard,
+                                    tasks: [.instrumental], quality: .standard,
                                     createdAtMs: clockStartMs - 3_600_000)
         record.state = state
         record.origin = origin
@@ -876,24 +839,14 @@ final class CloudHarness {
         return record
     }
 
-    /// The worker's ok manifest for `key` (and its lyrics.json put in the bucket).
+    /// The worker's ok manifest for `key`.
     func finish(_ key: String) -> CloudJobResult {
-        let cloudLyrics = CloudLyricsDocument(mode: "aligned", language: "en", lines: [
-            CloudLyricsLine(i: 0, startMs: 1_000, endMs: 2_000, text: "hello world", timing: "word",
-                            words: [CloudLyricsWord(startMs: 1_000, endMs: 1_400, text: "hello", conf: nil, c0: 0, c1: 5),
-                                    CloudLyricsWord(startMs: 1_500, endMs: 2_000, text: "world", conf: nil, c0: 6, c1: 11)]),
-        ])
-        let lyricsData = (try? CloudJSON.encode(cloudLyrics)) ?? Data()
-        objects.set("out/\(key)/lyrics.json", lyricsData)
         return CloudJobResult(
             jobKey: key, status: .ok,
             worker: CloudWorkerInfo(version: "1.0.0", gitSha: "abc", gpu: "NVIDIA L4", vramGB: 24, cuda: "12.8"),
             outputs: ["instrumental": CloudOutputFile(key: "out/\(key)/instrumental.m4a", bytes: Int64(instrumental.count),
                                                       sha256: CloudPlatform.sha256Hex(instrumental), codec: "aac", kbps: 256,
                                                       sampleRate: 44_100, samples: Self.sourceFrames)],
-            lyrics: CloudLyricsSummary(key: "out/\(key)/lyrics.json", bytes: Int64(lyricsData.count),
-                                       sha256: CloudPlatform.sha256Hex(lyricsData), mode: "aligned", language: "en",
-                                       lines: 1, wordTimedLines: 1, words: 2, offsetMs: 0),
             timings: CloudTimings(coldStartMs: 18_000, totalMs: 20_000))
     }
 
@@ -970,12 +923,9 @@ nonisolated final class CloudTestClock: @unchecked Sendable {
 final class FakeCloudHost: CloudStudioHost {
     var songs: [String: Song] = [:]
     var current: Song?
-    var facts: [String: CloudLyricsFacts] = [:]
     var instrumentals: Set<String> = []
     var identity: [String: String] = [:]
     var installed: [(songId: String, flac: Bool)] = []
-    var savedLyrics: [(songId: String, doc: LyricsDoc)] = []
-    var saveOutcome: CloudLyricsSaveOutcome = .saved
     /// Runs while a song's audio "comes down" (a streamed song's download), before the preparer gets it.
     var whileAudioComesDown: (() -> Void)?
     /// Runs while a song's instrumental is looked up for a batch's selection (the first thing it does).
@@ -989,7 +939,6 @@ final class FakeCloudHost: CloudStudioHost {
         return URL(fileURLWithPath: "/music/\(song.id)")
     }
     func streamIdentity(for song: Song) async -> String? { identity[song.id] }
-    func lyricsFacts(for song: Song) async -> CloudLyricsFacts { facts[song.id] ?? .none }
     func hasInstrumental(songId: String) async -> Bool {
         whileSongsAreChecked?()
         return instrumentals.contains(songId)
@@ -1014,13 +963,7 @@ final class FakeCloudHost: CloudStudioHost {
 
     func removeClips(songId: String?) { removedClips.append(songId ?? "*") }
 
-    func saveLyrics(_ doc: LyricsDoc, for song: Song, replaceUserSynced: Bool) async -> CloudLyricsSaveOutcome {
-        if saveOutcome == .saved { savedLyrics.append((song.id, doc)) }
-        return saveOutcome
-    }
-
     func instrumentalImported(songId: String) {}
-    func lyricsImported(song: Song) {}
 }
 
 nonisolated final class FakeCloudTransfers: CloudTransferring, @unchecked Sendable {
@@ -1145,7 +1088,6 @@ nonisolated final class FakeCloudInspector: CloudFileInspecting, @unchecked Send
 
     func digest(_ url: URL) throws -> (sha256: String, bytes: Int64) { try CloudPlatform.fileDigest(url) }
     func frames(_ url: URL) async throws -> Int64 { decodedFrames }
-    func sha256Hex(_ data: Data) -> String { CloudPlatform.sha256Hex(data) }
 }
 
 /// RunPod as a queue a test can steer: `/run` puts a job `IN_QUEUE`, `/status` answers what was set, `/cancel` removes a

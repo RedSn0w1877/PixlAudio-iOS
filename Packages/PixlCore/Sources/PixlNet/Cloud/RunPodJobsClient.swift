@@ -57,8 +57,6 @@ public struct CloudProgress: Sendable, Hashable {
         case "probe", "decode": "Reading the audio"
         case "separate": "Separating vocals"
         case "stems4", "stems": "Splitting stems"
-        case "lyrics", "align": "Timing the lyrics"
-        case "transcribe": "Writing the lyrics"
         case "encode": "Encoding"
         case "upload": "Uploading results"
         case "guard": "Starting"

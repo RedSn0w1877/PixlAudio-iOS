@@ -955,10 +955,8 @@ Android has no tests for a RunPod/R2 pipeline; everything here is new.
   byte for byte into `Fixtures/cloud/`, drift checks `ci/check-cloud-fixtures.sh` and the worker's `ci/check_fixtures.py`;
   the phone's own fixtures are in `Fixtures/cloud-phone/`) decodes and re-encodes to the
   same JSON; the `/run` body the app builds has exactly the shape of the worker's `run.request.json`; unknown codes
-  read as `INTERNAL`; language hints follow the worker's pattern; the examples' `input.policy.last_in_batch`
+  read as `INTERNAL`; an older worker's manifest with its lyrics fields still decodes; the examples' `input.policy.last_in_batch`
   round-trips, and a body built as a burst's last has `run.request.json`'s shape (an earlier one has no `policy`).
-- `PixlNetTests/CloudLyricsTests` — lyrics become `LyricsDoc`s; hand-written edge cases (emoji, broken
-  offsets, backwards times); request lines sorted and capped per line.
 - `PixlNetTests/CloudQueuePolicyTests`, `CloudJobRecordTests`, `CloudBudgetTests` — the state machine (incl. the FLAC
   redo's requeue), selection and caps, the batch gate, cost estimates, the committed monthly spend (jobs still at
   RunPod count at their estimate), the confirm sheet's batch figures, import checks, retention; `CloudSubmitBurst`
@@ -967,10 +965,11 @@ Android has no tests for a RunPod/R2 pipeline; everything here is new.
   AWS's vectors, RunPod error mapping and the Retry-After gate, the settings fields, Test connection, the selftest;
   `last_in_batch` only on a burst's last body, on the wire as `input.policy.last_in_batch`.
 - `AppTests/CloudStudioTests` — the orchestrator with fakes: Send → prepare → upload → `/run` → `/status` →
-  lyrics import → background download → size/SHA-256/sample checks → `Stems/` → bucket cleanup; results found in
+  background download → size/SHA-256/sample checks → `Stems/` → bucket cleanup; results found in
   R2 after `/status` expired; consent off; the monthly cap at send and at submission; the batch gate; INPUT_MISSING
   (re-upload), POISONED (stop, empty the bucket, Retry), a job lost twice (resent once, then expired); a damaged
-  download; the FLAC redo; a changed YouTube match; cancel; the job file across launches; cloud keys never in a backup;
+  download; the FLAC redo; a changed YouTube match; cancel; the job file across launches, also one from before 2026-10-23 whose jobs still ask for
+  lyrics (`CloudStartupRecoveryTests` reads the same); cloud keys never in a backup;
   a retried worker error clears the old manifest before it goes out again; transfer events after a background
   relaunch find their stored jobs; streamed songs are prepared with `forceDecode`; `last_in_batch` on a single song,
   on only the third of a three-song burst, on each song the batch gate sends alone, and on the second when the cap
