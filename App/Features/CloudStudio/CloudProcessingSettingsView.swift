@@ -37,7 +37,7 @@ struct CloudProcessingSettingsView: View {
                         .foregroundStyle(theme.onSurfaceVariant)
                     if developerMode {
                         Text(verbatim: builtIn
-                             ? "Separates vocals with BS-RoFormer on PixlAudio's RunPod GPUs, up to three songs at once. Songs go to PixlAudio's Cloudflare R2 bucket and are deleted after import."
+                             ? "Separates vocals with BS-RoFormer on PixlAudio's RunPod GPUs, up to five songs at once. Songs go to PixlAudio's Cloudflare R2 bucket and are deleted after import."
                              : "Separates vocals with BS-RoFormer on your own RunPod GPU. Songs go to your Cloudflare R2 bucket and are deleted after import.")
                             .pixlFont(.bodySmall)
                             .foregroundStyle(theme.onSurfaceVariant)

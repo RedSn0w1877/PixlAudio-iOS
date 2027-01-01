@@ -22,7 +22,7 @@ import runpod_api as R  # noqa: E402
 import runpod_deploy as D  # noqa: E402
 
 TEMPLATE = json.loads((ROOT / "deploy" / "endpoint.json").read_text(encoding="utf-8"))
-MAX = TEMPLATE["workers"]["max"]  # 3 since 2026-10-23: three songs at once
+MAX = TEMPLATE["workers"]["max"]  # 5 since 2027-01-01: five songs at once
 ACCOUNT = "0123456789abcdef0123456789abcdef"
 SHA = "abc1234def56" + "0" * 28
 TAG = "sha-abc1234def56"
@@ -121,7 +121,7 @@ def test_desired_state_pins_the_allowlist_to_the_account():
     assert body["env"]["PIXL_ALLOWED_HOST_SUFFIXES"] == f"{ACCOUNT}.r2.cloudflarestorage.com"
     assert body["env"]["PIXL_MAX_INPUT_MB"] == "160"
     assert body["gpu"]["pools"] == ["AMPERE_16", "AMPERE_24", "ADA_24"]
-    assert body["flashboot"] == "FLASHBOOT" and body["workers"] == {"min": 0, "max": 3, "idleTimeout": 10}
+    assert body["flashboot"] == "FLASHBOOT" and body["workers"] == {"min": 0, "max": 5, "idleTimeout": 10}
     assert "RUNPOD_INIT_TIMEOUT" not in body["env"]  # design 2.4: the override is dropped
     for bad in ("", "not-hex", ACCOUNT.upper()[:31]):
         with pytest.raises(D.DeployError):

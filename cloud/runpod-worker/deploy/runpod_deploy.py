@@ -15,7 +15,7 @@ Steps (stdlib only, idempotent):
 5. selftest through /runsync: the answering worker's gitSha must be this build's (old workers may still answer
    while they drain, so it retries); the storage host allowlist must not be empty;
 6. --bench: one `op: bench` (per-stage seconds, peak VRAM), then the W1 concurrency check: workers.max + 1
-   bench jobs at once (deploy/endpoint.json's max, 3 since 2026-10-23) while polling the workers every 5 s for
+   bench jobs at once (deploy/endpoint.json's max, 5 since 2027-01-01) while polling the workers every 5 s for
    the peak number running (above workers.max means "extra workers" exist and every cost bound that assumes the
    max is off). Each selftest and bench stops its worker afterwards (handler.py), so the concurrency jobs each
    start a worker of their own;

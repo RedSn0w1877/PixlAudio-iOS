@@ -155,7 +155,7 @@ final class CloudDefaultsTests: XCTestCase {
         XCTAssertTrue(settings.isReady)
         XCTAssertEqual(settings.keySource, .builtIn)
         XCTAssertFalse(settings.keysMissing)
-        XCTAssertEqual(settings.parallelWorkers, 3, "PixlAudio's endpoint runs three workers")
+        XCTAssertEqual(settings.parallelWorkers, 5, "PixlAudio's endpoint runs five workers")
     }
 
     func testOwnKeysWinOverBuiltInOnes() async throws {

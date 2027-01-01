@@ -101,7 +101,7 @@ typealias SingCloudAvailability = CloudStudio.SingCloudAvailability
 ///   same burst, its result kept in the caches folder (`clips`) for the Sing controller to play until the whole
 ///   instrumental lands. It never has a row, a notification or a retry of its own.
 /// - Foreground: uploads start at once (preparations three at a time); `/run` goes out once as many of the batch's
-///   uploads are done as there are GPU workers (3 on PixlAudio's endpoint, `CloudKeyChoice.parallelWorkers`), or all of
+///   uploads are done as there are GPU workers (5 on PixlAudio's endpoint, `CloudKeyChoice.parallelWorkers`), or all of
 ///   them, or 2 minutes after the first, and each later upload follows in the next pass; `/status` is asked at most
 ///   every 15 s and only while jobs are at RunPod (no timer while idle).
 /// - Background: transfers continue in the system's daemon; BGAppRefresh and URL-session wakes run `pump()` once
@@ -215,8 +215,8 @@ final class CloudStudio {
     }
 
     static let instrumentalSlot = "instrumental"
-    /// Songs prepared (downloaded, decoded) at once, so the uploads keep up with three GPU workers. One while the heavy
-    /// lane is busy. The uploads themselves run side by side in the background session.
+    /// Songs prepared (downloaded, decoded) at once: what the phone can do beside playing music, whatever the number of
+    /// GPU workers. One while the heavy lane is busy. The uploads themselves run side by side in the background session.
     static let maxConcurrentPreparations = 3
     /// Priority jobs (Sing, one song sent by hand) prepare in a place of their own, on top of the ordinary three.
     static let reservedPrioritySlots = 1

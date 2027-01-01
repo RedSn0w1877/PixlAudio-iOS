@@ -205,13 +205,13 @@ final class CloudStudioTests: XCTestCase {
     }
 
     func testABatchWaitsUntilItCanKeepEveryWorkerBusy() async throws {
-        // PixlAudio's own endpoint: three workers, so the gate waits for three uploads (or all, or two minutes).
+        // PixlAudio's own endpoint: five workers, so the gate waits for five uploads (or all, or two minutes).
         let h = CloudHarness(builtIn: CloudHarness.builtInKeys, ownKeys: false)
         let a = h.addSong("f:root/a.m4a"), b = h.addSong("f:root/b.m4a")
         await h.studio.send(await h.studio.preview(songs: [a, b], title: "Two"))
         await h.studio.pump()
         await h.studio.settle()
-        XCTAssertEqual(h.settings.parallelWorkers, 3)
+        XCTAssertEqual(h.settings.parallelWorkers, 5)
         let keys = h.studio.jobs.map(\.jobKey)
         XCTAssertEqual(keys.count, 2)
         await h.studio.handle(.uploaded(jobKey: keys[0]))
@@ -227,36 +227,36 @@ final class CloudStudioTests: XCTestCase {
         XCTAssertEqual(runs.map(\.input.isLastInBatch), [false])
     }
 
-    func testThreeWorkersStartOnceThreeUploadsAreInAndTheRestFollowOneByOne() async throws {
+    func testFiveWorkersStartOnceFiveUploadsAreInAndTheRestFollowOneByOne() async throws {
         let h = CloudHarness(builtIn: CloudHarness.builtInKeys, ownKeys: false)
-        let songs = ["a", "b", "c", "d"].map { h.addSong("f:root/\($0).m4a") }
-        await h.studio.send(await h.studio.preview(songs: songs, title: "Four"))
+        let songs = ["a", "b", "c", "d", "e", "f"].map { h.addSong("f:root/\($0).m4a") }
+        await h.studio.send(await h.studio.preview(songs: songs, title: "Six"))
         await h.studio.pump()
         await h.studio.settle()
         let keys = h.studio.jobs.map(\.jobKey)
-        XCTAssertEqual(h.studio.jobs.map(\.state), [.uploading, .uploading, .uploading, .uploading],
-                       "three prepared at once, then the fourth")
-        for key in keys.prefix(3) { await h.studio.handle(.uploaded(jobKey: key)) }
+        XCTAssertEqual(h.studio.jobs.map(\.state), Array(repeating: .uploading, count: 6),
+                       "three prepared at once, then the other three")
+        for key in keys.prefix(5) { await h.studio.handle(.uploaded(jobKey: key)) }
         await h.studio.pump()
         var runs = await h.runpod.runs
-        XCTAssertEqual(runs.compactMap(\.input.jobKey), Array(keys.prefix(3)), "the GPUs start while the phone uploads")
-        XCTAssertEqual(runs.map(\.input.isLastInBatch), [false, false, false], "the fourth is still coming")
-        // The gate is open: the fourth goes as soon as it is up, and it is the last.
-        await h.studio.handle(.uploaded(jobKey: keys[3]))
+        XCTAssertEqual(runs.compactMap(\.input.jobKey), Array(keys.prefix(5)), "the GPUs start while the phone uploads")
+        XCTAssertEqual(runs.map(\.input.isLastInBatch), Array(repeating: false, count: 5), "the sixth is still coming")
+        // The gate is open: the sixth goes as soon as it is up, and it is the last.
+        await h.studio.handle(.uploaded(jobKey: keys[5]))
         await h.studio.pump()
         runs = await h.runpod.runs
         XCTAssertEqual(runs.compactMap(\.input.jobKey), keys)
-        XCTAssertEqual(runs.map(\.input.isLastInBatch), [false, false, false, true])
+        XCTAssertEqual(runs.map(\.input.isLastInBatch), [false, false, false, false, false, true])
     }
 
-    func testThreeWorkersMarkTheLastThreeJobsOfABurst() async throws {
+    func testFiveWorkersMarkTheLastFiveJobsOfABurst() async throws {
         let h = CloudHarness(builtIn: CloudHarness.builtInKeys, ownKeys: false)
-        let songs = ["a", "b", "c", "d"].map { h.addSong("f:root/\($0).m4a") }
+        let songs = ["a", "b", "c", "d", "e", "f"].map { h.addSong("f:root/\($0).m4a") }
         let keys = try await h.submittedBatch(songs)
         let runs = await h.runpod.runs
         XCTAssertEqual(runs.compactMap(\.input.jobKey), keys)
-        // The final three may each run on a worker of its own: each stops its worker.
-        XCTAssertEqual(runs.map(\.input.isLastInBatch), [false, true, true, true])
+        // The final five may each run on a worker of its own: each stops its worker.
+        XCTAssertEqual(runs.map(\.input.isLastInBatch), [false, true, true, true, true, true])
     }
 
     // MARK: Idle workers (last_in_batch)
@@ -712,7 +712,7 @@ final class CloudHarness {
     static let sourceFrames = CloudTestValues.sourceFrames
     static let lineSyncedFacts = CloudTestValues.lineSyncedFacts
     static func key(_ n: Int) -> String { CloudTestValues.key(n) }
-    /// Built-in keys (PixlAudio's own endpoint, three workers) with the same values as the own-key fields; pass with
+    /// Built-in keys (PixlAudio's own endpoint, five workers) with the same values as the own-key fields; pass with
     /// `ownKeys: false`.
     static let builtInKeys = CloudFixedBuiltInKeys(config: CloudConfigInput(
         endpointId: "abc123xyz", runpodKey: "rpa_TEST", endpoint: "0123456789abcdef0123456789abcdef",

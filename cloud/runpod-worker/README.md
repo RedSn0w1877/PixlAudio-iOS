@@ -4,7 +4,7 @@ The server half of PixlAudio's "Cloud processing": for each song it separates th
 (anvuew ft1) and returns the **instrumental**. 4 stems (htdemucs_ft) are available but off in the app for now. It no
 longer times or writes lyrics: neither app has asked since 2026-10-23 (their online lyrics sources cover lyrics), and
 worker 1.2.0 dropped the code and both models, which were 6.5 of the 7.1 GB of weights in the image.
-It runs on Hoa's own RunPod account, up to **3 workers at once** (`deploy/endpoint.json`, since 2026-10-23: three
+It runs on Hoa's own RunPod account, up to **5 workers at once** (`deploy/endpoint.json`, since 2027-01-01: five
 songs process side by side), scales to zero and bills per second, so a batch costs the same per song, only sooner. The full design, with every decision and its reasons, is
 [`docs/handoff/2026-10-07-plans/cloud-studio-design.md`](../../docs/handoff/2026-10-07-plans/cloud-studio-design.md).
 
@@ -22,7 +22,7 @@ fetches them: see "Spatial audio (the shared library)" below. The contract for t
    manifest is returned at once; a job RunPod re-delivered twice is refused), downloads and checks the input,
    separates, encodes AAC 256k (or FLAC), uploads each output and then `manifest.json`
    **last**. It deletes the input only after a usable result. After the last songs of a batch (the phone marks the
-   final one per worker, up to 3, `policy.last_in_batch`) each worker asks RunPod to stop it, so nothing stays up
+   final one per worker, up to 5, `policy.last_in_batch`) each worker asks RunPod to stop it, so nothing stays up
    idle and billed.
 3. The phone reads `/status` while it's open (results stay there 30 minutes) or finds `manifest.json` in R2 any
    time in the next 30 days, downloads, verifies sizes, sha256 and sample counts, and imports.
@@ -95,13 +95,13 @@ a request's policy and plans for the endpoint's limit. Every other job keeps its
 | Doing nothing | $0 * | $0 * |
 
 (The 2026-10-22 bench on an RTX A4500 measured more: about 38 s for a warm 4-minute song with aligned lyrics,
-about 33 s for the instrumental alone, and a 15 s cold start, which the apps' estimates use. With up to 3 workers
-a batch pays up to three cold starts instead of one, a few tenths of a cent.)
+about 33 s for the instrumental alone, and a 15 s cold start, which the apps' estimates use. With up to 5 workers
+a batch pays up to five cold starts instead of one, about a cent.)
 
 \* Only while no worker stays up idle. RunPod bills an idle worker like a busy one (about $0.58–0.69 an hour on
 these pools), and on 2026-10-08 one sat idle and ready for 7+ minutes after the first deploy's selftest although
 `idleTimeout` is 10 s. So the worker now stops itself after the jobs nothing follows, and `cloud-worker-reaper`
-releases any that stay anyway within 30 minutes (~$0.35 a worker at worst, up to 3); see "Idle workers" in the
+releases any that stay anyway within 30 minutes (~$0.35 a worker at worst, up to 5); see "Idle workers" in the
 runbook.
 
 A spatial render has not been timed on a GPU worker yet: it adds the htdemucs_ft and htdemucs_6s passes on the GPU
@@ -144,7 +144,7 @@ Still to do, in this order:
    deploys the newest green `cloud-worker-build` on main, even when app commits landed on main since), tick
    **bench**. It creates the endpoint `pixl-cloud-studio`, waits for it, runs the selftest (~1¢) and the bench
    (a few ¢). Read the job summary: GPU, cold start, seconds per stage, peak VRAM and the peak number of running
-   workers (never above workers.max, 3 since 2026-10-23; the check queues one job more than that). If no GPU is free for 25 minutes the run fails and cancels its queued jobs, so nothing
+   workers (never above workers.max, 5 since 2027-01-01; the check queues one job more than that). If no GPU is free for 25 minutes the run fails and cancels its queued jobs, so nothing
    bills later; run it again. Every later main build deploys itself. (The endpoint was created on 2026-10-08.
    Each selftest and bench job now stops its worker afterwards, so the bench's concurrency jobs each start a
    worker of their own: a cent or two more than before. The deploy then checks that no worker stays idle.)
@@ -184,7 +184,7 @@ Actions tab if that happens (the app also notices a paused endpoint).
 **Idle workers** (they bill like busy ones). Three layers, from the first to the last resort:
 1. *The worker stops itself* after the jobs nothing follows: every `selftest` and `bench`, and the process jobs the
    phone marks `policy.last_in_batch: true` (the last song of each submit burst for each worker that may run it, up
-   to 3, and none while more of the phone's songs are still on their way; a single song is a burst of one).
+   to 5, and none while more of the phone's songs are still on their way; a single song is a burst of one).
    It returns runpod's per-job `refresh_worker`, so RunPod stops it once the result is in; the next job starts a
    fresh worker (a cold start, FlashBoot makes it short). Songs in the middle of a batch keep the worker warm. Its
    log says `worker_refresh` with the reason.
@@ -201,11 +201,11 @@ Actions tab if that happens (the app also notices a paused endpoint).
 
 By hand, if a worker ever stays up (RunPod console → Serverless → `pixl-cloud-studio` → Workers shows one *idle*
 for minutes with nothing queued): Edit → Max workers 0 → Save, wait until the worker is gone, then Max workers
-back to 3. Or run `cloud-worker-reaper` by hand.
+back to 5. Or run `cloud-worker-reaper` by hand.
 
 **Emails from `cloud-worker-reaper`** (it fails only when something needs a look): *max workers 0 didn't release
 the idle worker* (stop it in the console under Workers, and tell RunPod support: it bills), or *couldn't set max
-workers back* / *couldn't set max workers to 0* (a RunPod API error: put Max workers back to 3 in the console, or
+workers back* / *couldn't set max workers to 0* (a RunPod API error: put Max workers back to 5 in the console, or
 run `cloud-worker-keepalive`, which restores it). A `/health` that can't be read is only a warning there: the
 keepalive's daily run reports an unreachable RunPod or a revoked key.
 
