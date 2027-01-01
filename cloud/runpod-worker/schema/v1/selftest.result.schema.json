@@ -32,7 +32,6 @@
       "description": "python, torch, runpod, ffmpeg and the model libraries.",
       "additionalProperties": {"type": ["string", "null"]}
     },
-    "wordTimingLanguages": {"type": "array", "items": {"type": "string"}, "description": "Languages that get word timing; everything else gets line timing."},
     "coldStartMs": {"type": "integer", "minimum": 0},
     "caps": {
       "type": "object",
@@ -41,8 +40,6 @@
         "maxInputMB": {"type": "integer", "minimum": 1},
         "maxAudioS": {"type": "integer", "minimum": 1},
         "bestMaxAudioS": {"type": "integer", "minimum": 0},
-        "maxLyricsLines": {"type": "integer", "minimum": 0},
-        "maxLyricsChars": {"type": "integer", "minimum": 0},
         "maxBodyKB": {"type": "integer", "minimum": 1},
         "hostsConfigured": {"type": "integer", "minimum": 0, "description": "How many storage hosts the allowlist holds; 0 means every presigned job fails BAD_URL."}
       }

@@ -1,5 +1,5 @@
-"""The build's guard rails: weights.lock vs the Dockerfile, the small-file fetcher's verification, the pip-check
-allowlist, the fixture drift check and the lock generator's base-package filter."""
+"""The build's guard rails: weights.lock vs the Dockerfile, the small-file fetcher's verification, the
+pip check, the fixture drift check and the lock generator's base-package filter."""
 
 import hashlib
 import io
@@ -30,8 +30,8 @@ def test_the_real_dockerfile_and_lock_agree():
 def test_every_large_row_is_a_real_pinned_url():
     rows = fetch_small.parse_lock(WEIGHTS)
     large = [r for r in rows if r.kind == "large"]
-    assert {r.slot for r in large} == {"sep", "demucs", "aligner", "asr"}
-    assert sum(r.bytes for r in large) > 6_900_000_000  # ~7.1 GB of weights
+    assert {r.slot for r in rows} == {"sep", "demucs"}  # the separators and nothing else (no lyrics models since 1.2.0)
+    assert 590_000_000 < sum(r.bytes for r in large) < 600_000_000
     for row in rows:
         assert "/resolve/main/" not in row.url
     demucs = [r for r in large if r.slot == "demucs"]
@@ -82,19 +82,19 @@ class FakeResponse(io.BytesIO):
 
 
 def test_fetch_small_verifies_size_and_sha(tmp_path):
-    body = b"tokenizer bytes"
-    good = fetch_small.Row(1, "small", "aligner", hashlib.sha256(body).hexdigest(), len(body), "Apache-2.0",
-                           "/models/aligner/vocab.json", "https://example.com/vocab.json")
+    body = b"config bytes"
+    good = fetch_small.Row(1, "small", "sep", hashlib.sha256(body).hexdigest(), len(body), "MIT",
+                           "/models/sep/config.yaml", "https://example.com/config.yaml")
     opener = lambda req, timeout: FakeResponse(body)  # noqa: E731
     assert fetch_small.fetch([good], str(tmp_path), opener=opener, sleep=lambda s: None) == 1
-    assert (tmp_path / "aligner" / "vocab.json").read_bytes() == body
-    bad_sha = good.__class__(**{**good.__dict__, "sha256": "0" * 64, "dest": "/models/aligner/b.json"})
+    assert (tmp_path / "sep" / "config.yaml").read_bytes() == body
+    bad_sha = good.__class__(**{**good.__dict__, "sha256": "0" * 64, "dest": "/models/sep/b.json"})
     with pytest.raises(fetch_small.LockError, match="sha256"):
         fetch_small.fetch([bad_sha], str(tmp_path), opener=opener, sleep=lambda s: None)
-    too_big = good.__class__(**{**good.__dict__, "bytes": 3, "dest": "/models/aligner/c.json"})
+    too_big = good.__class__(**{**good.__dict__, "bytes": 3, "dest": "/models/sep/c.json"})
     with pytest.raises(fetch_small.LockError, match="larger"):
         fetch_small.fetch([too_big], str(tmp_path), opener=opener, sleep=lambda s: None)
-    assert not (tmp_path / "aligner" / "b.json").exists() and not (tmp_path / "aligner" / "c.json.part").exists()
+    assert not (tmp_path / "sep" / "b.json").exists() and not (tmp_path / "sep" / "c.json.part").exists()
 
 
 def test_fetch_small_retries_network_errors_then_gives_up(tmp_path):
@@ -110,18 +110,15 @@ def test_fetch_small_retries_network_errors_then_gives_up(tmp_path):
     assert len(calls) == 4
 
 
-def test_pip_check_allows_only_qwen_asrs_demo_deps():
+def test_pip_check_fails_on_every_new_problem_and_no_old_one():
     lines = [
-        "qwen-asr 0.0.6 requires gradio, which is not installed.",
-        "qwen-asr 0.0.6 requires flask, which is not installed.",
-        "qwen-asr 0.0.6 requires qwen-omni-utils, which is not installed.",
-        "qwen-asr 0.0.6 requires librosa, which is not installed.",
+        "msst 0.1.0 requires librosa, which is not installed.",
         "msst 0.1.0 has requirement torch<2.12,>=2.0.1, but you have torch 2.12.0.",
         "ipython 9.11.0 requires something, which is not installed.",
     ]
     baseline = {"ipython 9.11.0 requires something, which is not installed."}
     assert pip_check.new_problems(lines, baseline) == [
-        "qwen-asr 0.0.6 requires librosa, which is not installed.",
+        "msst 0.1.0 requires librosa, which is not installed.",
         "msst 0.1.0 has requirement torch<2.12,>=2.0.1, but you have torch 2.12.0.",
     ]
 
@@ -232,13 +229,37 @@ def test_lock_drops_what_the_base_image_provides():
     assert [d.split("==")[0] for d in dropped] == ["torch", "nvidia-cublas", "triton"]
 
 
+def test_the_lock_keeps_its_versions_unless_told_to_upgrade(tmp_path, monkeypatch):
+    # uv prefers the versions in its output file: lock.py puts the committed lock there, or nothing with --upgrade.
+    committed = "soxr==1.1.0 \\\n    --hash=sha256:aa\n"
+    for name in ("requirements.lock", "requirements-test.lock"):
+        (tmp_path / name).write_text(committed, encoding="utf-8")
+    found = []
+
+    def uv(args, check, cwd):
+        out = Path(args[args.index("-o") + 1])
+        found.append(out.read_text(encoding="utf-8") if out.exists() else None)
+        out.write_text("soxr==1.2.0 \\\n    --hash=sha256:bb\n" if found[-1] is None else found[-1], encoding="utf-8")
+
+    monkeypatch.setattr(lock, "ROOT", tmp_path)
+    monkeypatch.setattr(lock.subprocess, "run", uv)
+    assert lock.main(["--uv", "uv"]) == 0
+    assert found == [committed, committed] and committed in (tmp_path / "requirements.lock").read_text(encoding="utf-8")
+    found.clear()
+    assert lock.main(["--uv", "uv", "--upgrade"]) == 0
+    assert found == [None, None] and "soxr==1.2.0" in (tmp_path / "requirements.lock").read_text(encoding="utf-8")
+
+
 def test_the_committed_lock_is_complete_and_hashed():
     text = (ROOT / "requirements.lock").read_text(encoding="utf-8")
     pins = [line.split(" ")[0] for line in text.splitlines() if line and line[0].isalnum()]
     names = {p.split("==")[0] for p in pins}
-    assert {"runpod", "msst", "demucs", "qwen-asr", "transformers", "accelerate", "nagisa", "soynlp"} <= names
-    assert not names & {"torch", "torchaudio", "torchvision", "triton", "gradio", "flask"}
-    assert "runpod==1.12.0" in pins and "transformers==4.57.6" in pins and "qwen-asr==0.0.6" in pins
+    # what separation and the renders need: msst and its imports (librosa, soundfile, ...), demucs, soxr for resampling
+    assert {"runpod", "msst", "demucs", "numpy", "soxr", "librosa", "soundfile", "einops", "beartype",
+            "rotary-embedding-torch", "packaging", "julius", "safetensors", "huggingface-hub"} <= names
+    assert not names & {"torch", "torchaudio", "torchvision", "triton"}
+    assert not names & {"qwen-asr", "transformers", "accelerate", "nagisa", "soynlp", "tokenizers"}  # lyrics only
+    assert "runpod==1.12.0" in pins and "msst==0.1.0" in pins and "demucs==4.1.0" in pins
     blocks = text.split("\n")
     for k, line in enumerate(blocks):
         if line and line[0].isalnum():

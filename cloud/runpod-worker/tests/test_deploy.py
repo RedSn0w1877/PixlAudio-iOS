@@ -235,7 +235,7 @@ def test_bench_report_shows_the_spatial_stages_and_the_memory_not_the_counts(cap
                 "lazyLoadMs": {"stems4": 9000}, "vramPeakMB": 6100, "ramPeakByStageMB": {"stems6": 5200, "render": 7400},
                 "ramPeakMB": 7400, "ramLimitMB": 31000, "worker": {"gpu": "NVIDIA RTX A4500"},
                 "notes": ["render: studio, stems6, -19.8 LUFS (-15.8 in), true peak -6.4 dB",
-                          "align: no word-timing backend loaded <script>"]}}
+                          "stems4: weights not baked into this image <script>"]}}
 
     D.bench(Api(), "ep123456", sleep=lambda s: None)
     out = capsys.readouterr().out
@@ -244,7 +244,7 @@ def test_bench_report_shows_the_spatial_stages_and_the_memory_not_the_counts(cap
     assert "Frames" not in out and "stems6Stems" not in out  # counts are not seconds
     assert "process memory peak stems6 5200 MB, render 7400 MB (overall 7400 MB; the container may use 31000 MB)" in out
     assert "bench: render: studio, stems6, -19.8 LUFS (-15.8 in), true peak -6.4 dB" in out
-    assert "<script>" not in out and "align: no word-timing" not in out
+    assert "<script>" not in out and "stems4: weights not baked" not in out
 
 
 def test_the_endpoint_gives_library_jobs_thirty_minutes_and_the_worker_knows():

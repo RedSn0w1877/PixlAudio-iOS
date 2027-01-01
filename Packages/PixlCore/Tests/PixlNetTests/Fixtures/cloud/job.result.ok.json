@@ -4,11 +4,9 @@
   "jobKey": "6f1c2a9e-3b7d-4c11-9a0e-2d5f8b7c4e10",
   "status": "ok",
   "error": null,
-  "warnings": [
-    "lyrics: 1 line fell back to line timing"
-  ],
+  "warnings": [],
   "worker": {
-    "version": "1.0.0",
+    "version": "1.2.0",
     "gitSha": "abc1234def56",
     "gpu": "NVIDIA L4",
     "vramGB": 22.5,
@@ -17,8 +15,7 @@
   "models": {
     "separator": "anvuew-bs-roformer-ft1",
     "stems4": null,
-    "aligner": "qwen3-forced-aligner-0.6b",
-    "asr": null
+    "stems6": null
   },
   "input": {
     "codec": "aac",
@@ -39,24 +36,15 @@
       "samples": 10628100
     }
   },
-  "lyrics": {
-    "key": "out/6f1c2a9e-3b7d-4c11-9a0e-2d5f8b7c4e10/lyrics.json",
-    "bytes": 2210,
-    "sha256": "9dc181083af047b305d6eac27e1d144c4367a46cec1a62ddf6de54d788061167",
-    "mode": "aligned",
-    "language": "ko",
-    "lines": 4,
-    "wordTimedLines": 3,
-    "words": 12,
-    "offsetMs": 0
-  },
+  "library": null,
   "timings": {
     "coldStartMs": 18400,
     "downloadMs": 900,
     "decodeMs": 700,
-    "separateMs": 12100,
+    "separateMs": 14700,
     "stemsMs": 0,
-    "lyricsMs": 2600,
+    "stems6Ms": 0,
+    "renderMs": 0,
     "encodeMs": 1900,
     "uploadMs": 1200,
     "totalMs": 19400

@@ -6,7 +6,7 @@
   "error": null,
   "warnings": [],
   "worker": {
-    "version": "1.1.0",
+    "version": "1.2.0",
     "gitSha": "abcdef012345",
     "gpu": "NVIDIA RTX A4500",
     "vramGB": 20.0,
@@ -15,8 +15,6 @@
   "models": {
     "separator": "anvuew-bs-roformer-ft1",
     "stems4": null,
-    "aligner": null,
-    "asr": null,
     "stems6": "open-cascade-6"
   },
   "input": {
@@ -38,7 +36,6 @@
       "samples": 9696000
     }
   },
-  "lyrics": null,
   "library": {
     "videoId": "J7p4bzqLvCw",
     "libV": 1,
@@ -53,7 +50,6 @@
     "decodeMs": 900,
     "separateMs": 0,
     "stemsMs": 0,
-    "lyricsMs": 0,
     "stems6Ms": 41800,
     "renderMs": 23600,
     "encodeMs": 2900,

@@ -17,7 +17,6 @@ from . import SUPPORTED_VERSIONS, WORKER_VERSION
 from . import audio as A
 from . import library
 from .config import Caps
-from .lyrics.languages import AlignRequest, backend_for, word_timing_languages
 from .log import log
 
 OPS = ["process", "selftest", "bench"]
@@ -33,8 +32,7 @@ def _version(dist: str) -> str | None:
 
 def versions() -> dict[str, str | None]:
     out: dict[str, str | None] = {"python": platform.python_version()}
-    for name, dist in (("torch", "torch"), ("runpod", "runpod"), ("msst", "msst"), ("qwen_asr", "qwen-asr"),
-                       ("transformers", "transformers"), ("demucs", "demucs")):
+    for name, dist in (("torch", "torch"), ("runpod", "runpod"), ("msst", "msst"), ("demucs", "demucs")):
         out[name] = _version(dist)
     out["ffmpeg"] = A.ffmpeg_version()
     return out
@@ -44,7 +42,6 @@ def caps_summary(caps: Caps) -> dict[str, Any]:
     """The server-side limits the app should respect before it uploads anything (it can't raise them)."""
     return {
         "maxInputMB": caps.max_input_mb, "maxAudioS": caps.max_audio_s, "bestMaxAudioS": caps.best_max_audio_s,
-        "maxLyricsLines": caps.max_lyrics_lines, "maxLyricsChars": caps.max_lyrics_chars,
         "maxBodyKB": caps.max_body_kb, "hostsConfigured": len(caps.allowed_host_suffixes),
     }
 
@@ -54,7 +51,6 @@ def selftest(worker: dict, models_state: dict, cold_start_ms: int, caps: Caps | 
         "schema": "pixl.cloudstudio.selftest", "v": 1, "status": "ok",
         "supported": list(SUPPORTED_VERSIONS), "ops": OPS,
         "worker": dict(worker), "models": dict(models_state), "versions": versions(),
-        "wordTimingLanguages": word_timing_languages(),
         "coldStartMs": int(cold_start_ms), "error": None,
     }
     if caps is not None:
@@ -128,8 +124,8 @@ def peak_rss_mb(reset: bool = False) -> int | None:
     return _status_mb("VmHWM")
 
 
-def bench(spec, *, caps: Caps, worker: dict, separator, stems4, transcriber_factory, cold_start_ms: int,
-          stems6=None, progress=lambda message: None) -> dict[str, Any]:
+def bench(spec, *, caps: Caps, worker: dict, separator, stems4, cold_start_ms: int, stems6=None,
+          progress=lambda message: None) -> dict[str, Any]:
     """Every stage on `spec.seconds` of synthetic audio. Returns per-stage milliseconds, lazy-load times, the
     peak VRAM (overall and per stage) and, for the six-stem separation and the spatial render, the peak memory of
     the process. The crash flag (test builds only) kills the process to measure RunPod's re-delivery (W1)."""
@@ -220,36 +216,6 @@ def bench(spec, *, caps: Caps, worker: dict, separator, stems4, transcriber_fact
                          f"({rendered.source_lufs:.1f} in), true peak {rendered.true_peak_db:.1f} dB")
             del rendered
         del six
-        voice16k = A.to_mono_16k(vocals if vocals is not None else mix, sr)
-        if "align" in spec.stages:
-            backend = backend_for("en")
-            if backend is None:
-                notes.append("align: no word-timing backend loaded")
-            else:
-                requests = []
-                for k in range(min(40, spec.seconds // 4)):
-                    start = 4.0 * k
-                    clip = voice16k[int(start * 16000): int((start + 5.5) * 16000)]
-                    requests.append(AlignRequest(key=k, text="la la la sing along with me", language="en",
-                                                 audio=clip, offset_s=start))
-                if hasattr(backend, "deadline"):
-                    backend.deadline = None  # the bench has no deadline; never inherit a finished job's
-                if getattr(backend, "loaded", True) is False:
-                    # Loaded on demand since 2026-10-23 (handler._LazyAligner): its load is timed apart.
-                    t0 = time.monotonic()
-                    backend.load()
-                    loads["aligner"] = int(round((time.monotonic() - t0) * 1000))
-                timed("align", lambda: backend.align(requests))
-                stages["alignWindows"] = len(requests)
-        if "transcribe" in spec.stages and transcriber_factory is not None:
-            t0 = time.monotonic()
-            transcriber = transcriber_factory()
-            loads["asr"] = int(round((time.monotonic() - t0) * 1000))
-            clips = [voice16k[int(4.0 * k * 16000): int((4.0 * k + 3.0) * 16000)] for k in range(min(10, spec.seconds // 4))]
-            if hasattr(transcriber, "deadline"):
-                transcriber.deadline = None
-            timed("transcribe", lambda: transcriber.transcribe(clips, "en"))
-            stages["transcribeClips"] = len(clips)
         if "encode" in spec.stages:
             out = os.path.join(work, "inst.m4a")
             timed("encode", lambda: A.encode(instrumental, sr, out, codec="aac", kbps=256))

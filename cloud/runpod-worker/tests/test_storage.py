@@ -120,12 +120,12 @@ def test_put_file_and_json(tmp_path):
     path = tmp_path / "instrumental.m4a"
     path.write_bytes(b"m4a")
     assert storage.put_file("instrumental", str(path), "audio/mp4").endswith("/instrumental.m4a")
-    assert storage.put_json("lyrics", b"{}").endswith("/lyrics.json")
+    assert storage.put_file("instrumental", str(path), "audio/mp4").endswith("/instrumental.m4a")
     assert storage.put_json("manifest", b"{}").endswith("/manifest.json")
     (m1, u1, k1), (m2, u2, k2), (m3, u3, k3) = transport.calls
     assert m1 == "PUT" and k1["body_path"] == str(path) and k1["headers"]["Content-Type"] == "audio/mp4"
-    assert k2["headers"]["Content-Type"] == "application/json" and "/lyrics.json?" in u2
-    assert "/manifest.json?" in u3
+    assert "/instrumental.m4a?" in u1 and u2 == u1
+    assert k3["headers"]["Content-Type"] == "application/json" and "/manifest.json?" in u3
 
 
 def test_put_retries_5xx_but_not_403(tmp_path):

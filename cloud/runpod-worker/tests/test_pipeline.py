@@ -1,6 +1,7 @@
 """op: process end to end with in-memory storage and fake models: the order of the uploads (manifest last), the
 input deleted only after a usable result, the guard (duplicate, poisoned), partial results, error manifests,
-the rejection manifest for jobs that fail validation, and every manifest/lyrics document against its schema.
+the rejection manifest for jobs that fail validation, an old app's job that still asks for lyrics, and every manifest
+against its schema.
 The tests that decode and encode real audio need ffmpeg (the Docker test target installs it)."""
 
 import copy
@@ -13,22 +14,18 @@ import jsonschema
 import numpy as np
 import pytest
 
-from conftest import EXAMPLE_HOST, load_example, load_schema
+from conftest import EXAMPLE_HOST, as_an_old_app_sent_it, load_example, load_schema
 from pixl_worker import errors, pipeline
 from pixl_worker import audio as A
 from pixl_worker.config import load_caps
 from pixl_worker.deadline import Deadline
 from pixl_worker.errors import WorkerError
-from pixl_worker.lyrics import languages
-from pixl_worker.lyrics.languages import Token
-from pixl_worker.lyrics.postprocess import is_kept_char
 from pixl_worker.schema import validate_job
 from pixl_worker.selftest import synthetic_song
 
 HAVE_FFMPEG = shutil.which(A.FFMPEG) is not None and shutil.which(A.FFPROBE) is not None
 needs_ffmpeg = pytest.mark.skipif(not HAVE_FFMPEG, reason="ffmpeg not installed")
 RESULT = jsonschema.Draft202012Validator(load_schema("job.result"))
-LYRICS = jsonschema.Draft202012Validator(load_schema("lyrics"))
 WORKER = {"version": "1.0.0", "gitSha": "abc1234def56", "gpu": "Fake GPU", "vramGB": 16.0, "cuda": "12.8"}
 SECONDS = 12
 
@@ -122,32 +119,6 @@ class HalfVocals:
         return (mix * 0.5).astype(np.float32)
 
 
-class WordAligner:
-    """A word-timing backend that spreads the kept words of each line evenly over its window."""
-    model_id = "fake-aligner"
-
-    def supports(self, language):
-        return language in ("ko", "en")
-
-    def align(self, requests):
-        out = []
-        for r in requests:
-            words = ["".join(ch for ch in w if is_kept_char(ch)) for w in r.text.split()]
-            words = [w for w in words if w]
-            span = len(r.audio) / 16000.0
-            step = span / max(1, len(words) + 1)
-            out.append([Token(text=w, start_s=step * (k + 0.5), end_s=step * (k + 1.2)) for k, w in enumerate(words)])
-        return out
-
-
-@pytest.fixture(autouse=True)
-def aligner_backend():
-    languages.clear_backends()
-    languages.register_backend(WordAligner())
-    yield
-    languages.clear_backends()
-
-
 @pytest.fixture(scope="module")
 def song_m4a(tmp_path_factory):
     if not HAVE_FFMPEG:
@@ -162,13 +133,6 @@ def job_doc(data: bytes, **changes):
     doc["audio"]["bytes"] = len(data)
     doc["audio"]["sha256"] = hashlib.sha256(data).hexdigest()
     doc["audio"]["durationMs"] = SECONDS * 1000
-    # The synthetic voice sings 0-3 s, 4-7 s, 8-11 s: one line per phrase.
-    doc["lyrics"]["lines"] = [
-        {"startMs": 0, "endMs": 3000, "text": "별빛 아래 우리 둘이"},
-        {"startMs": 4000, "endMs": 7000, "text": "다시 노래해, 오늘 밤"},
-        {"startMs": 8000, "endMs": 11000, "text": "(Oh-oh) Stay with me"},
-        {"startMs": 11000, "text": ""},
-    ]
     for key, value in changes.items():
         doc[key] = value
     return doc
@@ -198,7 +162,7 @@ def test_ok_job_uploads_everything_then_the_manifest_last(song_m4a, tmp_path):
     assert result["status"] == "ok", result
     RESULT.validate(result)
     puts = [op[1] for op in storage.ops if op[0] == "put"]
-    assert puts == ["attempt", "instrumental", "lyrics", "manifest"]
+    assert puts == ["attempt", "instrumental", "manifest"] and result["warnings"] == []
     assert storage.ops[-1] == ("delete_input",) and storage.input_deleted
     assert json.loads(storage.objects["manifest"]) == result
     inst = result["outputs"]["instrumental"]
@@ -208,19 +172,11 @@ def test_ok_job_uploads_everything_then_the_manifest_last(song_m4a, tmp_path):
     assert result["input"]["sha256"] == hashlib.sha256(song_m4a).hexdigest()
     assert abs(result["input"]["decodedSamples"] - SECONDS * 44100) <= 2048
     assert result["timings"]["coldStartMs"] == 1234 and result["timings"]["totalMs"] > 0
-    assert result["models"] == {"separator": "fake-separator", "stems4": None, "aligner": "fake-aligner", "asr": None,
-                                "stems6": None}
+    assert result["models"] == {"separator": "fake-separator", "stems4": None, "stems6": None}
+    assert set(result) == set(load_example("job.result.ok.json"))  # the golden example is what the worker writes
+    assert set(result["timings"]) == set(load_example("job.result.ok.json")["timings"]) == set(pipeline.TIMING_KEYS)
     assert result["library"] is None  # no library task: the 1.1.0 fields are there, and empty
     assert {result["timings"][k] for k in ("stems6Ms", "renderMs")} == {0}
-    lyrics = json.loads(storage.objects["lyrics"])
-    LYRICS.validate(lyrics)
-    assert lyrics["mode"] == "aligned" and lyrics["language"] == "ko"
-    assert [line["timing"] for line in lyrics["lines"]] == ["word", "word", "word", "line"]
-    for line in lyrics["lines"]:
-        for word in line["words"]:  # c0/c1 rebuild each word from the original text (punctuation kept out)
-            assert line["text"][word["c0"]:word["c1"]].replace("-", "") == word["text"]
-    assert result["lyrics"]["wordTimedLines"] == 3 and result["lyrics"]["sha256"] == hashlib.sha256(
-        storage.objects["lyrics"]).hexdigest()
     assert progress[0] == "download:0" and progress[-1] == "done:100"
     assert any(p.startswith("separate:") for p in progress)
     assert not os.path.exists(tmp_path / "work" / job_doc(song_m4a)["jobKey"])  # work dir cleaned up
@@ -237,58 +193,23 @@ def test_flac_output_has_the_same_sample_count(song_m4a, tmp_path):
     inst = result["outputs"]["instrumental"]
     assert inst["codec"] == "flac" and inst["kbps"] is None and inst["key"].endswith("instrumental.flac")
     assert storage.objects["instrumental"][:4] == b"fLaC"
-    assert result["lyrics"] is None and inst["samples"] == result["input"]["decodedSamples"]
+    assert inst["samples"] == result["input"]["decodedSamples"]
 
 
 @needs_ffmpeg
-def test_lyrics_failure_is_partial_and_keeps_the_instrumental(song_m4a, tmp_path, monkeypatch):
-    def boom(*args, **kwargs):
-        raise WorkerError(errors.GPU_OOM, "the GPU ran out of memory while aligning lyrics", refresh_worker=True)
-
-    monkeypatch.setattr(pipeline, "run_lyrics", boom)
-    result, storage, _ = run(job_doc(song_m4a), song_m4a, tmp_path)
-    assert result["status"] == "partial" and result.pop("refresh_worker") is True
+def test_an_old_apps_job_gets_its_instrumental_and_a_note_about_the_lyrics(song_m4a, tmp_path):
+    plain, plain_storage, _ = run(job_doc(song_m4a), song_m4a, tmp_path)
+    result, storage, progress = run(as_an_old_app_sent_it(job_doc(song_m4a)), song_m4a, tmp_path)
+    assert result["status"] == "ok" and "error" in result and result["error"] is None, result
     RESULT.validate(result)
-    assert "instrumental" in result["outputs"] and result["lyrics"] is None
-    assert any("lyrics: failed (GPU_OOM)" in w for w in result["warnings"])
-    assert "lyrics" not in storage.objects and storage.input_deleted
-
-
-@needs_ffmpeg
-@pytest.mark.parametrize("failure, code", [
-    (WorkerError(errors.DEADLINE, "the job ran out of time during lyrics"), "DEADLINE"),
-    (RuntimeError("aligner blew up"), "INTERNAL"),
-])
-def test_lyrics_only_job_whose_lyrics_fail_is_an_error_and_keeps_the_input(song_m4a, tmp_path, monkeypatch,
-                                                                             failure, code):
-    # A song that already has its instrumental sends tasks ["lyrics"]: when the lyrics fail there is nothing to
-    # deliver, so the job fails with the code (not "partial", which would delete the input and report no result).
-    def boom(*args, **kwargs):
-        raise failure
-
-    monkeypatch.setattr(pipeline, "run_lyrics", boom)
-    doc = job_doc(song_m4a, tasks=["lyrics"])
-    del doc["output"]["put"]["instrumental"]
-    result, storage, _ = run(doc, song_m4a, tmp_path)
-    assert result["error"].startswith(f"{code}:"), result
-    manifest = json.loads(storage.objects["manifest"])
-    RESULT.validate(manifest)
-    assert manifest["status"] == "error" and manifest["error"]["code"] == code and manifest["outputs"] == {}
-    assert not storage.input_deleted and "lyrics" not in storage.objects
-
-
-@needs_ffmpeg
-def test_vocals_and_lyrics_job_names_what_was_kept(song_m4a, tmp_path, monkeypatch):
-    def boom(*args, **kwargs):
-        raise WorkerError(errors.DEADLINE, "the job ran out of time during lyrics")
-
-    monkeypatch.setattr(pipeline, "run_lyrics", boom)
-    doc = job_doc(song_m4a, tasks=["vocals", "lyrics"])
-    doc["output"]["put"]["vocals"] = doc["output"]["put"]["instrumental"].replace("instrumental.m4a", "vocals.m4a")
-    del doc["output"]["put"]["instrumental"]
-    result, storage, _ = run(doc, song_m4a, tmp_path)
-    assert result["status"] == "partial" and list(result["outputs"]) == ["vocals"]
-    assert "lyrics: failed (DEADLINE); the other outputs are complete" in result["warnings"]
+    assert result["warnings"] == ["lyrics: ignored, the cloud no longer times or writes them"]
+    # the instrumental is the same file, byte for byte, and nothing about lyrics is written anywhere
+    assert storage.objects["instrumental"] == plain_storage.objects["instrumental"]
+    assert result["outputs"] == plain["outputs"] and "lyrics" not in result
+    assert [op[1] for op in storage.ops if op[0] == "put"] == ["attempt", "instrumental", "manifest"]
+    assert storage.input_deleted and json.loads(storage.objects["manifest"]) == result
+    assert not any(p.startswith("lyrics") for p in progress)
+    assert "별빛" not in json.dumps(result, ensure_ascii=False)
 
 
 @needs_ffmpeg
@@ -354,13 +275,20 @@ def test_a_manifest_for_another_input_is_not_a_duplicate(tmp_path):
     assert ("put", "attempt") in storage.ops
 
 
+def partial_result(data: bytes) -> dict:
+    """What an earlier run of job_doc(data) left behind when a part of it failed."""
+    doc = load_example("job.result.spatial.partial.json")
+    doc["jobKey"] = load_example("job.input.process.json")["jobKey"]
+    doc["input"]["sha256"] = hashlib.sha256(data).hexdigest()
+    return doc
+
+
 def test_a_resend_after_a_partial_result_hands_it_back_instead_of_overwriting_it(tmp_path):
-    # The first run finished partial (instrumental delivered, lyrics failed) and deleted the input; the phone
+    # The first run finished partial (instrumental delivered, one render failed) and deleted the input; the phone
     # never got the /run response and sent the job again. That run must return the result, not replace the
     # manifest with INPUT_MISSING (which would strand the instrumental and make the phone upload again).
     data = b"not even audio"
-    existing = load_example("job.result.partial.json")
-    existing["input"]["sha256"] = hashlib.sha256(data).hexdigest()
+    existing = partial_result(data)
     result, storage, _ = run(job_doc(data), data, tmp_path, storage_kwargs={"manifest": existing, "missing": True})
     assert result["status"] == "partial" and result["warnings"][-1] == "duplicate"
     assert result["outputs"] == existing["outputs"]
@@ -371,9 +299,7 @@ def test_a_resend_after_a_partial_result_hands_it_back_instead_of_overwriting_it
 def test_a_partial_result_is_not_a_duplicate_while_the_input_is_still_there(tmp_path):
     # A deliberate retry (the phone uploaded the song again for the same job) is processed, not short-circuited.
     data = b"not even audio"
-    existing = load_example("job.result.partial.json")
-    existing["input"]["sha256"] = hashlib.sha256(data).hexdigest()
-    result, storage, _ = run(job_doc(data), data, tmp_path, storage_kwargs={"manifest": existing})
+    result, storage, _ = run(job_doc(data), data, tmp_path, storage_kwargs={"manifest": partial_result(data)})
     assert "error" in result  # it downloaded the fake bytes and failed on them
     assert [op[0] for op in storage.ops][:2] == ["put", "fetch"]  # attempt marker, then the download
 
@@ -417,7 +343,7 @@ def test_garbage_input_writes_an_error_manifest_and_keeps_the_input(tmp_path):
     assert result["error"].split(":")[0] in ("UNSUPPORTED_FORMAT", "DECODE_FAILED", "INTERNAL")
     manifest = json.loads(storage.objects["manifest"])
     RESULT.validate(manifest)
-    assert manifest["status"] == "error" and manifest["outputs"] == {} and manifest["lyrics"] is None
+    assert manifest["status"] == "error" and manifest["outputs"] == {}
     assert not storage.input_deleted
     assert "http" not in json.dumps(manifest)  # nothing URL-like leaks into a stored manifest
 
@@ -481,7 +407,7 @@ def test_newer_app_version_gets_UNSUPPORTED_VERSION_in_its_manifest():
 @pytest.mark.parametrize("mutate", [
     lambda d: d.update(jobKey="../../etc"),
     lambda d: d["output"]["put"].update(manifest="https://evil.example.com/x/manifest.json?X-Amz-Signature=" + "0" * 64),
-    lambda d: d["output"]["put"].update(manifest=d["output"]["put"]["lyrics"]),  # not this job's manifest key
+    lambda d: d["output"]["put"].update(manifest=d["output"]["put"]["instrumental"]),  # not this job's manifest key
     lambda d: d["output"].pop("put"),
     lambda d: d.update(op="selftest"),
     lambda d: d.update(storage="ftp"),

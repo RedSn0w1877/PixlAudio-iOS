@@ -20,7 +20,7 @@ HAVE_FFMPEG = shutil.which(A.FFMPEG) is not None and shutil.which(A.FFPROBE) is 
 needs_ffmpeg = pytest.mark.skipif(not HAVE_FFMPEG, reason="ffmpeg not installed")
 MANIFEST = jsonschema.Draft202012Validator(load_schema("library.render"))
 VIDEO = "J7p4bzqLvCw"
-WORKER = {"version": "1.1.0", "gitSha": "abcdef012345", "gpu": "Fake GPU", "vramGB": 16.0, "cuda": "12.8"}
+WORKER = {"version": "1.2.0", "gitSha": "abcdef012345", "gpu": "Fake GPU", "vramGB": 16.0, "cuda": "12.8"}
 
 
 # ---- keys and slots ----------------------------------------------------------------------------------------
@@ -63,7 +63,7 @@ def test_the_worker_builds_exactly_the_spatial_example():
     assert doc == load_example("library.render.spatial.json")
     assert doc["loudness"]["headroomDb"] == HEADROOM_DB == 4.0  # from the renderer, not typed in again
     assert doc["audio"]["durationMs"] == 202000 and doc["audio"]["bits"] == 16 and doc["audio"]["codec"] == "flac"
-    assert doc["worker"] == {"version": "1.1.0", "gitSha": "abcdef012345"}  # no GPU details in a shared file
+    assert doc["worker"] == {"version": "1.2.0", "gitSha": "abcdef012345"}  # no GPU details in a shared file
     assert set(doc["render"]) == {"engine", "stems", "stemMode"} and "cutoffHz" not in doc["source"]
 
 

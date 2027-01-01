@@ -8,6 +8,10 @@ lyrics, $10 prepaid / max 1 worker / $2-a-week alarm). Only `cloud/runpod-worker
 `docs/test-parity.md` changed. No app code, no Swift. **Nothing was deployed, no RunPod or Cloudflare call was
 made with a key, and no money was spent.**
 
+**Later:** worker 1.2.0 (2027-01-01) took all the lyrics work below out again (both Qwen3 models, qwen-asr,
+`src/pixl_worker/lyrics/`, `lyrics.json`). The apps stopped asking for it on 2026-10-23. The current description is
+[`cloud/runpod-worker/README.md`](../../cloud/runpod-worker/README.md).
+
 ## What changed
 
 1. **The worker** (`cloud/runpod-worker/src/pixl_worker/`): one RunPod handler for `op: process | selftest | bench`.

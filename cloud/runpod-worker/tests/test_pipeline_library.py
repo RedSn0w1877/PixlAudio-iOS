@@ -16,7 +16,7 @@ import jsonschema
 import numpy as np
 import pytest
 
-from conftest import EXAMPLE_HOST, load_example, load_schema
+from conftest import EXAMPLE_HOST, as_an_old_app_sent_it, load_example, load_schema
 from pixl_worker import audio as A
 from pixl_worker import errors, pipeline
 from pixl_worker import library as L
@@ -32,7 +32,7 @@ from test_pipeline import HAVE_FFMPEG, HalfVocals, MemStorage
 pytestmark = pytest.mark.skipif(not HAVE_FFMPEG, reason="ffmpeg not installed")
 RESULT = jsonschema.Draft202012Validator(load_schema("job.result"))
 MANIFEST = jsonschema.Draft202012Validator(load_schema("library.render"))
-WORKER = {"version": "1.1.0", "gitSha": "abcdef012345", "gpu": "Fake GPU", "vramGB": 16.0, "cuda": "12.8"}
+WORKER = {"version": "1.2.0", "gitSha": "abcdef012345", "gpu": "Fake GPU", "vramGB": 16.0, "cuda": "12.8"}
 VIDEO = "J7p4bzqLvCw"
 LIB = f"lib/v1/{VIDEO}"
 HOST = f"https://{EXAMPLE_HOST}/pixl-cloud-studio"
@@ -209,14 +209,13 @@ def test_spatial_end_to_end(song, tmp_path):
     assert manifest["source"] == {"itag": 251, "codec": "opus", "sampleRate": 44100, "decodedSamples": frames,
                                   "sha256": hashlib.sha256(song).hexdigest()}
     assert manifest["render"] == {"engine": "pixl-spatial-1", "stems": "open-cascade-6", "stemMode": "stems6"}
-    assert manifest["worker"] == {"version": "1.1.0", "gitSha": "abcdef012345"}
+    assert manifest["worker"] == {"version": WORKER["version"], "gitSha": "abcdef012345"}
     assert manifest["createdAt"] == "2026-11-10T19:02:11Z"
     assert L.manifest_matches(manifest, video_id=VIDEO, slot="sp-studio")  # the next job will find it there
     assert sorted(storage.library) == [f"{LIB}/sp-studio.flac", f"{LIB}/sp-studio.json"]  # nothing else is written
 
     assert result["library"] == {"videoId": VIDEO, "libV": 1, "renders": {"studio": "ok"}, "stemMode": "stems6"}
-    assert result["models"] == {"separator": "fake-separator", "stems4": None, "aligner": None, "asr": None,
-                                "stems6": "open-cascade-6"}
+    assert result["models"] == {"separator": "fake-separator", "stems4": None, "stems6": "open-cascade-6"}
     timings = result["timings"]
     assert timings["coldStartMs"] == 77 and timings["separateMs"] == 0 and timings["renderMs"] > 0
     assert timings["totalMs"] >= timings["renderMs"] and timings["encodeMs"] > 0 and timings["stems6Ms"] >= 0
@@ -549,30 +548,30 @@ def test_a_failure_of_the_jobs_own_separation_is_still_the_jobs_error(song, tmp_
     assert stems6.calls == [] and fake_render.calls == [] and not storage.input_deleted
 
 
-def lyrics_doc(song):
-    doc = combined_doc(song, tasks=["lyrics", "spatial"])
-    doc["lyrics"] = {"mode": "align", "language": "en", "synced": True,
-                     "lines": [{"startMs": 0, "endMs": 3000, "text": "sing along with me"}]}
-    doc["output"]["put"]["lyrics"] = doc["output"]["put"]["manifest"].replace("manifest.json", "lyrics.json")
-    del doc["output"]["put"]["instrumental"]
-    return doc
-
-
-def test_lyrics_failing_next_to_library_tasks_do_not_stop_them(song, tmp_path, fake_render, monkeypatch):
-    def boom(*args, **kwargs):
-        raise WorkerError(errors.DEADLINE, "the job ran out of time during lyrics")
-
-    monkeypatch.setattr(pipeline, "run_lyrics", boom)
-    result, storage, _ = run(lyrics_doc(song), song, tmp_path)
-    assert result["status"] == "partial", result
+@pytest.mark.parametrize("with_instrumental", [True, False], ids=["next to an instrumental", "next to renders only"])
+def test_an_old_apps_library_job_ignores_its_lyrics(song, tmp_path, fake_render, with_instrumental):
+    doc = combined_doc(song)
+    if not with_instrumental:
+        doc["tasks"] = ["spatial"]
+        del doc["output"]["put"]["instrumental"]
+    separator = CountingVocals()
+    result, storage, _ = run(as_an_old_app_sent_it(doc), song, tmp_path, models=models_for(separator=separator))
+    assert result["status"] == "ok", result
     RESULT.validate(result)
-    assert result["lyrics"] is None and result["library"]["renders"] == {"night": "ok", "hall": "ok"}
-    assert result["warnings"] == ["lyrics: failed (DEADLINE)"] and storage.input_deleted
-    # ... and when the library delivers nothing either, the job fails with the first failure: the lyrics'
+    assert result["warnings"] == [pipeline.LYRICS_IGNORED] and storage.input_deleted
+    assert result["library"]["renders"] == {"night": "ok", "hall": "ok"}
+    assert ("instrumental" in result["outputs"]) is with_instrumental
+    assert separator.calls == int(with_instrumental)  # lyrics were the only other reason to separate the vocals here
+
+
+def test_when_the_library_delivers_nothing_its_first_failure_is_the_jobs_error(song, tmp_path, fake_render):
     fake_render.fail = WorkerError(errors.INTERNAL, "render failed")
-    result, storage, _ = run(lyrics_doc(song), song, tmp_path)
-    assert result["error"].startswith("DEADLINE: the job ran out of time during lyrics")
-    assert not storage.input_deleted and json.loads(storage.objects["manifest"])["error"]["code"] == "DEADLINE"
+    doc = combined_doc(song, tasks=["spatial"])
+    result, storage, _ = run(as_an_old_app_sent_it(doc), song, tmp_path)
+    assert result["error"].startswith("INTERNAL: render failed") and not storage.input_deleted
+    manifest = json.loads(storage.objects["manifest"])
+    RESULT.validate(manifest)
+    assert manifest["error"]["code"] == "INTERNAL" and manifest["warnings"][0] == pipeline.LYRICS_IGNORED
 
 
 # ---- what the manifests record -----------------------------------------------------------------------------

@@ -8,7 +8,7 @@
     "library: sp-hall failed (UPLOAD_FAILED)"
   ],
   "worker": {
-    "version": "1.1.0",
+    "version": "1.2.0",
     "gitSha": "abcdef012345",
     "gpu": "NVIDIA RTX A4500",
     "vramGB": 20.0,
@@ -17,8 +17,6 @@
   "models": {
     "separator": "anvuew-bs-roformer-ft1",
     "stems4": null,
-    "aligner": null,
-    "asr": null,
     "stems6": "open-cascade-6"
   },
   "input": {
@@ -49,7 +47,6 @@
       "samples": 8559810
     }
   },
-  "lyrics": null,
   "library": {
     "videoId": "ZD6rXLXZOEI",
     "libV": 1,
@@ -65,7 +62,6 @@
     "decodeMs": 800,
     "separateMs": 30100,
     "stemsMs": 0,
-    "lyricsMs": 0,
     "stems6Ms": 14900,
     "renderMs": 39800,
     "encodeMs": 6100,

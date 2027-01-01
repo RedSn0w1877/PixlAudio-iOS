@@ -920,23 +920,20 @@ and is skipped without it).
 - `test_audio.py` — ffprobe parsing (cover art ignored, video/hls/concat refused, caps) and real ffmpeg round trips.
 - `test_pipeline.py` — `op: process` end to end with in-memory storage and fake models: uploads in order with the
   manifest last, the input deleted only after a usable result, duplicate and poisoned deliveries, partial results,
-  `DEADLINE`, error manifests, the rejection manifest for jobs that fail validation; a lyrics-only job whose
-  lyrics fail is an error that keeps its input (not `partial`); a 192 kHz input with AAC output fails before the
+  `DEADLINE`, error manifests, the rejection manifest for jobs that fail validation; an old app's job that still asks
+  for lyrics gets the same instrumental, byte for byte, and a warning; a 192 kHz input with AAC output fails before the
   separation, and with FLAC output keeps its rate; every document against its schema; sample counts equal to the
   decoded input (AAC and FLAC); a resend of a job whose input a finished `ok`/`partial` run already deleted hands
   that result back instead of overwriting it with `INPUT_MISSING`, while a missing input with no such result is
   still `INPUT_MISSING`.
-- `test_lyrics_run.py`, `test_lyrics_windows.py`, `test_lyrics_postprocess.py` — VAD, the global offset check,
-  synced and plain windows, token → UTF-16 offsets, line-timing fallback, the Whisper hook (a second backend takes
-  the languages the first lacks), transcription; a job's deadline always comes off the shared aligner and
-  transcriber afterwards (failures included).
 - `test_handler.py` — dispatch, error strings, cold start reported once, the selftest answer (with caps) against its
-  schema, no URL in any returned error; a bench on a worker whose aligner still holds an expired deadline runs;
+  schema (every listed model there, nothing about lyrics), no URL in any returned error; a job that only wants lyrics
+  ends with `BAD_SCHEMA` and an error manifest;
   `refresh_worker` after every selftest/bench (refused ones too) and after a job marked `policy.last_in_batch`
   (failed and refused ones too), never before the last or for a non-boolean flag, and the output RunPod keeps is
   the unchanged manifest (with the SDK's pop rules, and through the real runpod `run_job` when it is installed).
 - `test_ci_tools.py` — the Dockerfile and weights.lock agree (and each kind of disagreement fails), the small-file
-  fetcher's size/sha checks and retries, the pip-check allowlist, fixture drift, the lock's base-package filter.
+  fetcher's size/sha checks and retries, the pip check, fixture drift, the lock's base-package filter and that it keeps its versions without `--upgrade`.
 - `test_deploy.py` — REST v2 client retries and safe errors, desired state and the smallest valid PATCH (complete
   env, pools with exclusions), the deploy flow (auto vs by hand, private package, rollout, selftest gitSha retry),
   the concurrency check, jobs still queued when the deploy stops waiting are cancelled, the keepalive (restore
@@ -947,8 +944,8 @@ and is skipped without it).
   alone, the restore after every failure and after a cancel (KeyboardInterrupt), quiet before setup, the id masked
   first) and the deploy's release after its selftest/bench; the reaper workflow's schedule, environment,
   permissions, pinned actions, `exec` and timeout, and the deploy step's `exec`.
-- `src/pixl_worker/smoke.py` (Docker `smoke` stage on CI, not pytest) — loads the real BS-RoFormer, aligner and
-  htdemucs_ft weights on CPU and runs each once; the htdemucs_ft run goes through the progress hook (one total
+- `src/pixl_worker/smoke.py` (Docker `smoke` stage on CI, not pytest) — loads the real BS-RoFormer,
+  htdemucs_ft and htdemucs_6s weights on CPU and runs each once; the htdemucs_ft run goes through the progress hook (one total
   for the bag of models, never going backwards).
 
 ## Cloud Studio (2026-10-07, branch `s20-cloud-studio`, Swift-only)
@@ -960,8 +957,7 @@ Android has no tests for a RunPod/R2 pipeline; everything here is new.
   same JSON; the `/run` body the app builds has exactly the shape of the worker's `run.request.json`; unknown codes
   read as `INTERNAL`; language hints follow the worker's pattern; the examples' `input.policy.last_in_batch`
   round-trips, and a body built as a burst's last has `run.request.json`'s shape (an earlier one has no `policy`).
-- `PixlNetTests/CloudLyricsTests` — the worker's aligned and transcribed examples become `LyricsDoc`s whose syllables
-  join to the original text (Korean, a stripped comma, a leading bracket); hand-written edge cases (emoji, broken
+- `PixlNetTests/CloudLyricsTests` — lyrics become `LyricsDoc`s; hand-written edge cases (emoji, broken
   offsets, backwards times); request lines sorted and capped per line.
 - `PixlNetTests/CloudQueuePolicyTests`, `CloudJobRecordTests`, `CloudBudgetTests` — the state machine (incl. the FLAC
   redo's requeue), selection and caps, the batch gate, cost estimates, the committed monthly spend (jobs still at

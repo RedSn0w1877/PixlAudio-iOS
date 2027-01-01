@@ -2,14 +2,15 @@
 Models and storage are injected, so the CPU tests run this exact code with fakes; handler.py supplies the real ones.
 
 Order: guard → caps → download → probe → decode →
-  the job's own outputs (out/<jobKey>/): separate → [stems4] → [lyrics] → encode → upload outputs → lyrics.json →
+  the job's own outputs (out/<jobKey>/): separate → [stems4] → encode → upload outputs →
   the shared library (lib/v<LIB_V>/<videoId>/, task spatial): library checks (a render that is already there is
   skipped) → stems6 → render each missing profile → encode → upload its audio → upload its manifest →
 manifest.json (always last) → delete the input (only after ok/partial) → clean up.
 A job runs the part its tasks ask for, or both; the vocal separation is then done once and shared.
 Any failure still writes an error manifest (so the phone learns why after /status has expired) and fails the
-RunPod job with "<CODE>: <message>". A failure of lyrics next to stems, or of one render, leaves the rest intact
-(status partial); when nothing at all was delivered it is the job's error, and the input stays for a retry.
+RunPod job with "<CODE>: <message>". A failure of one render leaves the rest intact (status partial); when nothing at
+all was delivered it is the job's error, and the input stays for a retry. Lyrics an older app still asks for are
+ignored with a warning (LYRICS_IGNORED).
 """
 
 from __future__ import annotations
@@ -31,16 +32,15 @@ from .deadline import Deadline
 from .errors import (DEADLINE, GPU_OOM, INPUT_MISSING, INPUT_TOO_LARGE, INTERNAL, POISONED, TOO_LONG,
                      UNSUPPORTED_FORMAT, WorkerError)
 from .log import log, redact, redact_exception
-from .lyrics.postprocess import summarize
-from .lyrics.run import run_lyrics
 from .schema import JOB_KEY_RE, Job, OutputSpec, check_presigned_url
 from .spatial import STEM_NAMES
 from .storage import CONTENT_TYPES, TransientError, download_budget_s
 
 RESULT_SCHEMA = "pixl.cloudstudio.result"
 ATTEMPT_SCHEMA = "pixl.cloudstudio.attempt"
-TIMING_KEYS = ("coldStartMs", "downloadMs", "decodeMs", "separateMs", "stemsMs", "lyricsMs", "stems6Ms", "renderMs",
-               "encodeMs", "uploadMs", "totalMs")
+TIMING_KEYS = ("coldStartMs", "downloadMs", "decodeMs", "separateMs", "stemsMs", "stems6Ms", "renderMs", "encodeMs",
+               "uploadMs", "totalMs")
+LYRICS_IGNORED = "lyrics: ignored, the cloud no longer times or writes them"
 LIBRARY_ENCODE_TIMEOUT_S = 180.0  # a 15-minute render is 170 MB of 16-bit samples for ffmpeg's FLAC encoder
 
 
@@ -48,7 +48,6 @@ LIBRARY_ENCODE_TIMEOUT_S = 180.0  # a 15-minute render is 170 MB of 16-bit sampl
 class Models:
     separator: Any  # .model_id, .vocals(mix, sr, quality=, progress=)
     stems4: Any = None  # .model_id, .stems(x, sr, progress=) — lazy
-    transcriber_factory: Callable[[], Any] | None = None  # lazy Qwen3-ASR
     stems6: Any = None  # separate.Stems6 or a replacement: .model_id, .available(), .stems(...) — lazy inside
 
 
@@ -68,11 +67,9 @@ class _Run:
     job: Job
     timings: dict = field(default_factory=lambda: {k: 0 for k in TIMING_KEYS})
     warnings: list = field(default_factory=list)
-    models: dict = field(default_factory=lambda: {"separator": None, "stems4": None, "aligner": None, "asr": None,
-                                                  "stems6": None})
+    models: dict = field(default_factory=lambda: {"separator": None, "stems4": None, "stems6": None})
     input: dict | None = None
     outputs: dict = field(default_factory=dict)
-    lyrics: dict | None = None
     library: dict | None = None  # the spatial task's outcome (job.result.schema.json › library)
     status: str = "ok"
     refresh_worker: bool = False
@@ -88,7 +85,6 @@ def manifest(run: _Run, ctx: Context, error: WorkerError | None = None) -> dict:
         "models": dict(run.models),
         "input": run.input,
         "outputs": {} if error else dict(run.outputs),
-        "lyrics": None if error else run.lyrics,
         "library": None if error else run.library,
         "timings": dict(run.timings),
     }
@@ -223,6 +219,8 @@ def process(job: Job, runpod_job_id: str, models: Models, ctx: Context, deadline
     """Run one process job. Returns the dict for RunPod: the manifest on ok/partial (and duplicate), or
     {"error": "<CODE>: <message>", "refresh_worker": bool} on error."""
     run = _Run(job=job)
+    if job.ignores_lyrics:
+        run.warnings.append(LYRICS_IGNORED)
     run.timings["coldStartMs"] = ctx.cold_start_ms
     t_start = ctx.clock()
     storage = ctx.storage_factory(job, ctx.caps)
@@ -295,20 +293,18 @@ def _check_stems(stems: Any, shape: tuple) -> None:
 
 
 def _delivered(run: _Run) -> bool:
-    """Did the job produce anything a phone can use: a stem, lyrics, or a render that is in the library now
-    (made by this job or found there; both are listed in the outputs)?"""
-    return bool(run.outputs) or run.lyrics is not None
+    """Did the job produce anything a phone can use: a stem, or a render that is in the library now (made by this
+    job or found there; both are listed in the outputs)?"""
+    return bool(run.outputs)
 
 
 def _own_outputs(job: Job, run: _Run, models: Models, ctx: Context, deadline: Deadline, storage, work_dir: str,
-                 buffers: _Buffers, sr: int, quality: str) -> WorkerError | None:
+                 buffers: _Buffers, sr: int, quality: str) -> None:
     """Stages 4-7 for the tasks whose results go into the job's own out/<jobKey>/ folder: separate → [stems4] →
-    [lyrics] → encode and upload each stem, then lyrics.json. Returns the lyrics' failure when the job goes on
-    without them (None otherwise); every other failure raises. On return buffers.vocals holds the vocals for the
-    library stage, when there is one, so the vocal separation never runs twice."""
+    encode and upload each stem. Any failure raises. On return buffers.vocals holds the vocals for the library stage,
+    when there is one, so the vocal separation never runs twice."""
     clock = ctx.clock
     mix = buffers.mix
-    failure: WorkerError | None = None
 
     # 4 separate
     deadline.check("separate")
@@ -338,50 +334,12 @@ def _own_outputs(job: Job, run: _Run, models: Models, ctx: Context, deadline: De
         run.models["stems4"] = models.stems4.model_id
     del instrumental
 
-    # 6 lyrics. With stems requested, a failure here leaves them intact (status partial). When lyrics are the only
-    # output (a song that already has its instrumental), a failure is the job's failure: an error manifest with the
-    # code, and the input stays for a retry (partial would delete it and report a result with nothing in it). With
-    # library tasks still to come the job goes on, and fails with this code only if they deliver nothing either.
-    lyrics_doc = None
-    if job.wants("lyrics"):
-        ctx.progress("lyrics:0")
-        kept = "the instrumental is complete" if "instrumental" in stems else "the other outputs are complete"
-        note = f"; {kept}" if stems else ""
-        with _Stage(run, "lyricsMs", clock):
-            try:
-                deadline.check("lyrics")
-                vocals16k = A.to_mono_16k(vocals, sr)
-                outcome = run_lyrics(job.lyrics, vocals16k, transcriber_factory=models.transcriber_factory,
-                                     deadline=deadline)
-                lyrics_doc = outcome.doc
-                run.warnings.extend(outcome.warnings)
-                run.models["aligner"] = outcome.aligner
-                run.models["asr"] = outcome.asr
-            except WorkerError as exc:
-                log.warning("lyrics_failed", code=exc.code, message=exc.message)
-                if not stems and job.library is None:
-                    raise
-                failure = exc
-                run.status = "partial"
-                run.refresh_worker = run.refresh_worker or exc.refresh_worker
-                run.warnings.append(f"lyrics: failed ({exc.code}){note}")
-            except Exception as exc:
-                log.error("lyrics_exception", error=type(exc).__name__, trace=redact_exception(exc))
-                cuda = "CUDA" in str(exc) or "cuda" in str(exc)
-                failure = WorkerError(INTERNAL, f"lyrics failed unexpectedly ({type(exc).__name__})",
-                                      refresh_worker=cuda)
-                if not stems and job.library is None:
-                    raise failure from None
-                run.status = "partial"
-                run.refresh_worker = run.refresh_worker or cuda
-                run.warnings.append(f"lyrics: failed (INTERNAL){note}")
     if job.library is not None:
         buffers.vocals = vocals
     del vocals
 
-    # 7 encode + upload (each output, then lyrics.json; the manifest comes last, after any library work). The
-    # deadline no longer aborts here: the 30 s margin is for exactly this, and a finished separation is worth
-    # delivering.
+    # 7 encode + upload (each output; the manifest comes last, after any library work). The deadline no longer
+    # aborts here: the 30 s margin is for exactly this, and a finished separation is worth delivering.
     ctx.progress("upload:0")
     out_ext = job.output.stem_ext
     for slot, data in stems.items():
@@ -399,13 +357,6 @@ def _own_outputs(job: Job, run: _Run, models: Models, ctx: Context, deadline: De
         except OSError:
             pass
     stems.clear()
-    if lyrics_doc is not None:
-        body = _encode_json(lyrics_doc)
-        with _Stage(run, "uploadMs", clock):
-            key = storage.put_json("lyrics", body)
-        run.lyrics = {"key": key, "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest(),
-                      **summarize(lyrics_doc)}
-    return failure
 
 
 class _LibraryStage:
@@ -625,19 +576,18 @@ def _process(job: Job, run: _Run, models: Models, ctx: Context, deadline: Deadli
         quality = "standard"
         run.warnings.append(f"separation: best quality is limited to {caps.best_max_audio_s // 60} minutes; used standard")
 
-    # The parts of a job that may fail without failing it (lyrics next to stems, each render) report here;
-    # the first one becomes the job's error when in the end nothing at all was delivered.
-    first_failure: WorkerError | None = None
+    # A render may fail without failing the job; the first failure becomes the job's error when in the end nothing at
+    # all was delivered.
+    failure: WorkerError | None = None
     buffers = _Buffers(mix=mix)
     del mix
     if job.wants_own_outputs():
-        first_failure = _own_outputs(job, run, models, ctx, deadline, storage, work_dir, buffers, sr, quality)
+        _own_outputs(job, run, models, ctx, deadline, storage, work_dir, buffers, sr, quality)
     if job.library is not None:
-        library_failure = _LibraryStage(job, run, models, ctx, deadline, storage, work_dir).run_all(buffers, sr, quality)
-        first_failure = first_failure or library_failure
+        failure = _LibraryStage(job, run, models, ctx, deadline, storage, work_dir).run_all(buffers, sr, quality)
     buffers.mix = buffers.vocals = None
-    if first_failure is not None and not _delivered(run):
-        raise first_failure
+    if failure is not None and not _delivered(run):
+        raise failure
     run.timings["totalMs"] = int(round((clock() - t_start) * 1000))
     doc = manifest(run, ctx)
     storage.put_json("manifest", _encode_json(doc))

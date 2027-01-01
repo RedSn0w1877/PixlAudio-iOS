@@ -1,5 +1,5 @@
 """The job's global deadline (design 2.4): executionTimeout − 30 s, checked between stages and inside the chunk
-loops (separation progress hook, aligner/ASR batches). Running out ends the job with DEADLINE and the manifest is
+loops (separation progress hook). Running out ends the job with DEADLINE and the manifest is
 still written, so the phone learns why."""
 
 from __future__ import annotations

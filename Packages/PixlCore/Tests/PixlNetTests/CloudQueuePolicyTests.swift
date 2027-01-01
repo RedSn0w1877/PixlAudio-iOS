@@ -466,13 +466,11 @@ import PixlModel
         r.takeResult(result, fallbackPricePerSecondMicroUSD: 192, nowMs: 50)
         #expect(r.costMicroUSD == 7_258)
         #expect(r.gpu == "NVIDIA L4")
-        #expect(r.lyricsKey == "out/\(CloudQueuePolicyTests.key)/lyrics.json")
-        #expect(!r.lyricsTranscribed)
+        #expect(r.lyricsKey == nil)
         #expect(r.completedAtMs == 50)
         #expect(!r.isFullyImported)
         r.importedInstrumental = true
-        r.importedLyrics = true
-        #expect(r.isFullyImported)
+        #expect(r.isFullyImported) // the worker ignores the lyrics an old job asked for: nothing more to wait for
         // The guard's duplicate answer doesn't add cost.
         var duplicate = result
         duplicate.warnings = ["duplicate"]

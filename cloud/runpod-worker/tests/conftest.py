@@ -22,6 +22,17 @@ def load_schema(name: str):
     return json.loads((SCHEMA_DIR / f"{name}.schema.json").read_text(encoding="utf-8"))
 
 
+def as_an_old_app_sent_it(doc: dict, *, lines=None) -> dict:
+    """The same job with what an app from before 2026-10-23 added to it: the task lyrics, its block of lines and its
+    upload URL. The worker times and writes lyrics no more (1.2.0)."""
+    doc["tasks"] = [*doc["tasks"], "lyrics"]
+    doc["lyrics"] = {"mode": "auto", "language": "ko", "synced": True, "lines": lines or [
+        {"startMs": 12340, "endMs": 15800, "text": "별빛 아래 우리 둘이"}, {"startMs": 15800, "text": ""}]}
+    put = doc["output"]["put"]
+    put["lyrics"] = put["manifest"].replace("manifest.json", "lyrics.json")
+    return doc
+
+
 @pytest.fixture
 def caps():
     from pixl_worker.config import load_caps
