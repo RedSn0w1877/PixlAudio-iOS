@@ -26,45 +26,20 @@ from .library import LIB_V, PROFILE_IDS, VIDEO_ID_RE, audio_key, manifest_key, r
 JOB_SCHEMA = "pixl.cloudstudio.job"
 OPS = ("process", "selftest", "bench")
 LIBRARY_TASKS = ("spatial",)  # the tasks whose results go into the shared library
-TASKS = ("instrumental", "vocals", "stems4", "lyrics") + LIBRARY_TASKS
+TASKS = ("instrumental", "vocals", "stems4") + LIBRARY_TASKS
+# Worker 1.2.0 no longer times or writes lyrics (neither app has asked since 2026-10-23). A job from an older app may
+# still have the task or a `lyrics` block: its other tasks are done and the result says so in `warnings`.
+RETIRED_TASKS = ("lyrics",)
 EXTS = ("m4a", "mp3", "flac", "wav", "ogg", "opus", "webm")
 STEM_SLOTS = ("instrumental", "vocals", "drums", "bass", "other")
-PUT_SLOTS = STEM_SLOTS + ("lyrics", "manifest")
-BENCH_STAGES = ("decode", "separate", "stems4", "stems6", "render", "align", "transcribe", "encode")
+PUT_SLOTS = STEM_SLOTS + ("manifest",)
+BENCH_STAGES = ("decode", "separate", "stems4", "stems6", "render", "encode")
 MAX_ITAG = 2 ** 31 - 1  # library.source.itag is only recorded, but it lands in a manifest every phone decodes
 
 JOB_KEY_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 VOLUME_KEY_RE = re.compile(r"^in/[0-9a-f-]{36}\.(m4a|mp3|flac|wav|ogg|opus|webm)$")
-LANG_RE = re.compile(r"^[a-z]{2,3}([-_][A-Za-z0-9]{2,8})*$")
 MAX_URL_LEN = 4096
-
-
-@dataclass(frozen=True)
-class LyricsLine:
-    index: int
-    start_ms: int | None
-    end_ms: int | None
-    text: str
-
-
-@dataclass(frozen=True)
-class LyricsRequest:
-    mode: str  # align | transcribe | auto
-    language: str | None  # primary subtag, lower case
-    synced: bool
-    lines: tuple[LyricsLine, ...]
-
-    @property
-    def has_text(self) -> bool:
-        return any(line.text.strip() for line in self.lines)
-
-    @property
-    def effective_mode(self) -> str:
-        """align or transcribe: auto aligns when there is text and transcribes otherwise."""
-        if self.mode == "auto":
-            return "align" if self.has_text else "transcribe"
-        return self.mode
 
 
 @dataclass(frozen=True)
@@ -138,13 +113,14 @@ class Job:
     audio: AudioRef | None = None
     tasks: tuple[str, ...] = ()
     quality: str = "standard"
-    lyrics: LyricsRequest | None = None
     output: OutputSpec | None = None
     guard: Guard | None = None
     library: LibrarySpec | None = None  # set when tasks has spatial
     bench: BenchSpec | None = None
     # input.policy.last_in_batch: the phone's last job of a submit burst; the worker stops itself after it.
     last_in_batch: bool = False
+    # The input asked for lyrics (RETIRED_TASKS): not done, and the result says so.
+    ignores_lyrics: bool = False
 
     def wants(self, task: str) -> bool:
         return task in self.tasks
@@ -167,8 +143,6 @@ class Job:
     def object_key(self, slot: str) -> str:
         """Canonical storage key for an output slot (design 2.3 layout)."""
         assert self.job_key is not None and self.output is not None
-        if slot == "lyrics":
-            return f"out/{self.job_key}/lyrics.json"
         if slot == "manifest":
             return f"out/{self.job_key}/manifest.json"
         if slot == "attempt":
@@ -268,14 +242,6 @@ def check_presigned_url(url: Any, where: str, caps: Caps, expected_path_suffix: 
     return url
 
 
-def normalise_language(value: Any) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str) or not LANG_RE.match(value):
-        raise _fail("lyrics.language must be an ISO 639 code such as ko, en or zh-Hant")
-    return re.split(r"[-_]", value)[0].lower()
-
-
 def validate_job(raw: Any, caps: Caps) -> Job:
     """Validate a job input (the `input` object of /run). Raises WorkerError with the schema's error codes."""
     if not isinstance(raw, dict):
@@ -317,13 +283,16 @@ def validate_job(raw: Any, caps: Caps) -> Job:
     tasks_raw = raw.get("tasks")
     if not isinstance(tasks_raw, list) or not tasks_raw:
         raise _fail("tasks must be a non-empty list")
-    tasks: list[str] = []
+    asked: list[str] = []
     for task in tasks_raw:
-        if task not in TASKS:
+        if task not in TASKS + RETIRED_TASKS:
             raise _fail(f"tasks may only contain {', '.join(TASKS)}")
-        if task in tasks:
+        if task in asked:
             raise _fail("tasks must not repeat")
-        tasks.append(task)
+        asked.append(task)
+    tasks = [task for task in asked if task not in RETIRED_TASKS]
+    if not tasks:
+        raise _fail("the cloud no longer times or writes lyrics, and this job asks for nothing else")
 
     separation = _obj(raw.get("separation"), "separation", required=False) or {}
     quality = _enum(separation.get("quality"), "separation.quality", ("standard", "best"), default="standard")
@@ -346,8 +315,6 @@ def validate_job(raw: Any, caps: Caps) -> Job:
             needed.add("vocals")
         if "stems4" in tasks:
             needed.update(("drums", "bass", "other"))
-        if "lyrics" in tasks:
-            needed.add("lyrics")
         needed.add("manifest")
         for slot in sorted(needed):
             if slot not in put_raw:
@@ -375,12 +342,6 @@ def validate_job(raw: Any, caps: Caps) -> Job:
             )
     output = OutputSpec(codec=codec, kbps=kbps, put=put)
 
-    lyrics = None
-    if "lyrics" in tasks:
-        lyrics = _lyrics(raw.get("lyrics"), caps)
-    elif raw.get("lyrics") is not None:
-        _obj(raw.get("lyrics"), "lyrics")  # present but unused: still has to be an object
-
     library = None
     if any(task in tasks for task in LIBRARY_TASKS):
         if storage != "presigned":
@@ -397,8 +358,8 @@ def validate_job(raw: Any, caps: Caps) -> Job:
 
     return Job(
         op="process", job_key=job_key, client_app=client_app, client_build=client_build, storage=storage,
-        audio=audio, tasks=tuple(tasks), quality=quality, lyrics=lyrics, output=output, guard=guard,
-        library=library, last_in_batch=last_in_batch,
+        audio=audio, tasks=tuple(tasks), quality=quality, output=output, guard=guard, library=library,
+        last_in_batch=last_in_batch, ignores_lyrics=len(tasks) < len(asked) or raw.get("lyrics") is not None,
     )
 
 
@@ -473,44 +434,6 @@ def _library_target(entry: dict, where: str, video_id: str, profile: str, caps: 
         audio_put=check_presigned_url(entry["audioPut"], f"{where}.audioPut", caps, audio_key(video_id, slot)),
         manifest_put=check_presigned_url(entry["manifestPut"], f"{where}.manifestPut", caps, manifest),
         manifest_get=manifest_get)
-
-
-def _lyrics(value: Any, caps: Caps) -> LyricsRequest:
-    raw = _obj(value, "lyrics")
-    mode = _enum(raw.get("mode"), "lyrics.mode", ("align", "transcribe", "auto"), default="auto")
-    language = normalise_language(raw.get("language"))
-    synced = _bool(raw.get("synced"), "lyrics.synced", True)
-    lines_raw = raw.get("lines", [])
-    if lines_raw is None:
-        lines_raw = []
-    if not isinstance(lines_raw, list):
-        raise _fail("lyrics.lines must be a list")
-    if len(lines_raw) > caps.max_lyrics_lines:
-        raise _fail(f"lyrics.lines has more than {caps.max_lyrics_lines} lines")
-    lines: list[LyricsLine] = []
-    total_chars = 0
-    last_start = -1
-    for i, line_raw in enumerate(lines_raw):
-        line = _obj(line_raw, f"lyrics.lines[{i}]")
-        text = _str(line.get("text"), f"lyrics.lines[{i}].text", max_len=2000)
-        total_chars += len(text)
-        start = _int(line.get("startMs"), f"lyrics.lines[{i}].startMs", lo=0, required=False)
-        end = _int(line.get("endMs"), f"lyrics.lines[{i}].endMs", lo=0, required=False)
-        if synced and mode != "transcribe":
-            if start is None:
-                raise _fail(f"lyrics.lines[{i}].startMs is required when lyrics.synced is true")
-            if start < last_start:
-                raise _fail("lyrics.lines must be sorted by startMs")
-            last_start = start
-            if end is not None and end < start:
-                raise _fail(f"lyrics.lines[{i}].endMs is before its startMs")
-        lines.append(LyricsLine(index=i, start_ms=start, end_ms=end, text=text))
-    if total_chars > caps.max_lyrics_chars:
-        raise _fail(f"lyrics text is longer than {caps.max_lyrics_chars} characters")
-    request = LyricsRequest(mode=mode, language=language, synced=synced, lines=tuple(lines))
-    if mode == "align" and not request.has_text:
-        raise _fail("lyrics.mode align needs at least one line of text")
-    return request
 
 
 def _bench(value: Any) -> BenchSpec:

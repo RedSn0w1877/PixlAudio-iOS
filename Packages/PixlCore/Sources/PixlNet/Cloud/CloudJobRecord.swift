@@ -13,6 +13,26 @@ public enum CloudJobOrigin: String, Codable, Sendable {
     case manual, sing, auto, library
 }
 
+/// A job's tasks as they are stored. A name this version doesn't have is left out instead of failing the read: the job
+/// list is one file, and one job that can't be read would lose them all. (`lyrics` is such a name: jobs from before
+/// 2026-10-23 may still carry it, and the cloud no longer times or writes lyrics.)
+@propertyWrapper
+public struct KnownCloudTasks: Codable, Sendable, Hashable {
+    public var wrappedValue: [CloudTask]
+
+    public init(wrappedValue: [CloudTask]) { self.wrappedValue = wrappedValue }
+
+    public init(from decoder: any Decoder) throws {
+        let names = try decoder.singleValueContainer().decode([String].self)
+        wrappedValue = names.compactMap(CloudTask.init(rawValue:))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wrappedValue)
+    }
+}
+
 public struct CloudJobRecord: Codable, Sendable, Hashable, Identifiable {
     // Identity
     public var jobKey: String
@@ -33,12 +53,9 @@ public struct CloudJobRecord: Codable, Sendable, Hashable, Identifiable {
     public var lowQualitySource: Bool
 
     // Request
-    public var tasks: [CloudTask]
-    public var lyricsMode: CloudLyricsMode?
-    public var language: String?
+    @KnownCloudTasks public var tasks: [CloudTask]
     public var quality: CloudSeparationQuality
     public var outputCodec: CloudOutputCodec
-    public var replaceUserSynced: Bool
 
     // State
     public var state: CloudJobState
@@ -76,12 +93,7 @@ public struct CloudJobRecord: Codable, Sendable, Hashable, Identifiable {
     // Results
     public var resultStatus: String?
     public var outputs: [String: CloudOutputFile]?
-    public var lyricsKey: String?
-    /// The manifest's `lyrics` entry (size and SHA-256 of `lyrics.json`, its mode and counts).
-    public var lyricsFile: CloudLyricsSummary?
-    public var lyricsTranscribed: Bool
     public var importedInstrumental: Bool
-    public var importedLyrics: Bool
 
     // Timestamps (Unix ms)
     public var createdAtMs: Int64
@@ -151,9 +163,8 @@ public struct CloudJobRecord: Codable, Sendable, Hashable, Identifiable {
     }
 
     public init(jobKey: String, songId: String, title: String, artist: String, batchId: String, tasks: [CloudTask],
-                lyricsMode: CloudLyricsMode?, quality: CloudSeparationQuality, createdAtMs: Int64,
-                isStreamed: Bool = false, videoId: String? = nil, language: String? = nil,
-                outputCodec: CloudOutputCodec = .aac, replaceUserSynced: Bool = false) {
+                quality: CloudSeparationQuality, createdAtMs: Int64, isStreamed: Bool = false, videoId: String? = nil,
+                outputCodec: CloudOutputCodec = .aac) {
         self.jobKey = jobKey
         self.songId = songId
         self.videoId = videoId
@@ -163,19 +174,14 @@ public struct CloudJobRecord: Codable, Sendable, Hashable, Identifiable {
         self.isStreamed = isStreamed
         lowQualitySource = false
         self.tasks = tasks
-        self.lyricsMode = lyricsMode
-        self.language = language
         self.quality = quality
         self.outputCodec = outputCodec
-        self.replaceUserSynced = replaceUserSynced
         state = .queued
         attempts = 0
         resubmits = 0
         flacRedone = false
         warnings = []
-        lyricsTranscribed = false
         importedInstrumental = false
-        importedLyrics = false
         self.createdAtMs = createdAtMs
     }
 
@@ -301,9 +307,6 @@ public struct CloudJobRecord: Codable, Sendable, Hashable, Identifiable {
     public mutating func takeResult(_ result: CloudJobResult, fallbackPricePerSecondMicroUSD: Int64, nowMs: Int64) {
         resultStatus = result.status
         outputs = result.outputs
-        lyricsKey = result.lyrics?.key
-        lyricsFile = result.lyrics
-        lyricsTranscribed = result.lyrics?.mode == "transcribed"
         warnings = (result.warnings ?? []).filter { $0 != "duplicate" }
         library?.take(result.library)
         timings = result.timings
@@ -323,23 +326,10 @@ public struct CloudJobRecord: Codable, Sendable, Hashable, Identifiable {
         progressPercent = nil
     }
 
-    /// Takes the lyrics task off a job stored before the cloud stopped timing lyrics (2026-10-23), so it goes out for
-    /// its instrumental only. False (and nothing changed) when lyrics were all it asked for: the caller cancels it.
-    @discardableResult
-    public mutating func dropLyricsTask(nowMs: Int64) -> Bool {
-        guard tasks.contains(.lyrics) else { return true }
-        let rest = tasks.filter { $0 != .lyrics }
-        guard !rest.isEmpty else { return false }
-        tasks = rest
-        lyricsMode = nil
-        updatedAtMs = nowMs
-        return true
-    }
-
     /// The job as a selection plan (cost estimates): its tasks at its prepared, else asked-for (a clip), else library,
     /// length.
     public var plan: CloudSongPlan {
-        CloudSongPlan(songId: songId, tasks: tasks, lyricsMode: lyricsMode, isStreamed: isStreamed,
+        CloudSongPlan(songId: songId, tasks: tasks, isStreamed: isStreamed,
                       durationMs: durationMs ?? clipDurationMs ?? songDurationMs ?? CloudCost.referenceSongMs,
                       renders: library?.profiles.count ?? 0)
     }
@@ -355,7 +345,6 @@ public struct CloudJobRecord: Codable, Sendable, Hashable, Identifiable {
     /// phone, rejected by its checks, or was not made).
     public var isFullyImported: Bool {
         (!tasks.contains(.instrumental) || importedInstrumental || outputs?["instrumental"] == nil)
-            && (!tasks.contains(.lyrics) || importedLyrics || lyricsKey == nil)
             && (library?.isSettled ?? true)
     }
 }

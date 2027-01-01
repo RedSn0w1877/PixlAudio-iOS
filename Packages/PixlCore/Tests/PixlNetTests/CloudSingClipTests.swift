@@ -11,7 +11,7 @@ import Testing
     private func record(_ key: String, song: String = "s1", batch: String = "b1", state: CloudJobState = .queued,
                         clip: CloudClipRange? = nil, origin: CloudJobOrigin? = .sing) -> CloudJobRecord {
         var r = CloudJobRecord(jobKey: key, songId: song, title: "Song", artist: "A", batchId: batch,
-                               tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: now)
+                               tasks: [.instrumental], quality: .standard, createdAtMs: now)
         r.state = state
         r.origin = origin
         r.clipStartMs = clip?.startMs
@@ -106,9 +106,9 @@ import Testing
         let full = record("full", state: .uploading)
         let clip = record("clip", state: .preparing, clip: CloudClipRange(startMs: 0, endMs: 60_000))
         #expect(!CloudSingClip.mayAddClip(to: full, jobs: [full, clip]), "one clip on its way is enough")
-        var lyricsOnly = record("full", state: .queued)
-        lyricsOnly.tasks = [.lyrics]
-        #expect(!CloudSingClip.mayAddClip(to: lyricsOnly, jobs: [lyricsOnly]))
+        var nothing = record("full", state: .queued)
+        nothing.tasks = [] // what is left of a job for lyrics alone, stored before 2026-10-23
+        #expect(!CloudSingClip.mayAddClip(to: nothing, jobs: [nothing]))
         #expect(!CloudSingClip.mayAddClip(to: clip, jobs: [clip]), "a clip is not a whole job")
     }
 

@@ -22,7 +22,7 @@ import runpod_api as R  # noqa: E402
 import runpod_deploy as D  # noqa: E402
 
 TEMPLATE = json.loads((ROOT / "deploy" / "endpoint.json").read_text(encoding="utf-8"))
-MAX = TEMPLATE["workers"]["max"]  # 3 since 2026-10-23: three songs at once
+MAX = TEMPLATE["workers"]["max"]  # 5 since 2027-01-01: five songs at once
 ACCOUNT = "0123456789abcdef0123456789abcdef"
 SHA = "abc1234def56" + "0" * 28
 TAG = "sha-abc1234def56"
@@ -121,7 +121,7 @@ def test_desired_state_pins_the_allowlist_to_the_account():
     assert body["env"]["PIXL_ALLOWED_HOST_SUFFIXES"] == f"{ACCOUNT}.r2.cloudflarestorage.com"
     assert body["env"]["PIXL_MAX_INPUT_MB"] == "160"
     assert body["gpu"]["pools"] == ["AMPERE_16", "AMPERE_24", "ADA_24"]
-    assert body["flashboot"] == "FLASHBOOT" and body["workers"] == {"min": 0, "max": 3, "idleTimeout": 10}
+    assert body["flashboot"] == "FLASHBOOT" and body["workers"] == {"min": 0, "max": 5, "idleTimeout": 10}
     assert "RUNPOD_INIT_TIMEOUT" not in body["env"]  # design 2.4: the override is dropped
     for bad in ("", "not-hex", ACCOUNT.upper()[:31]):
         with pytest.raises(D.DeployError):
@@ -235,7 +235,7 @@ def test_bench_report_shows_the_spatial_stages_and_the_memory_not_the_counts(cap
                 "lazyLoadMs": {"stems4": 9000}, "vramPeakMB": 6100, "ramPeakByStageMB": {"stems6": 5200, "render": 7400},
                 "ramPeakMB": 7400, "ramLimitMB": 31000, "worker": {"gpu": "NVIDIA RTX A4500"},
                 "notes": ["render: studio, stems6, -19.8 LUFS (-15.8 in), true peak -6.4 dB",
-                          "align: no word-timing backend loaded <script>"]}}
+                          "stems4: weights not baked into this image <script>"]}}
 
     D.bench(Api(), "ep123456", sleep=lambda s: None)
     out = capsys.readouterr().out
@@ -244,7 +244,7 @@ def test_bench_report_shows_the_spatial_stages_and_the_memory_not_the_counts(cap
     assert "Frames" not in out and "stems6Stems" not in out  # counts are not seconds
     assert "process memory peak stems6 5200 MB, render 7400 MB (overall 7400 MB; the container may use 31000 MB)" in out
     assert "bench: render: studio, stems6, -19.8 LUFS (-15.8 in), true peak -6.4 dB" in out
-    assert "<script>" not in out and "align: no word-timing" not in out
+    assert "<script>" not in out and "stems4: weights not baked" not in out
 
 
 def test_the_endpoint_gives_library_jobs_thirty_minutes_and_the_worker_knows():

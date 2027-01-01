@@ -41,16 +41,6 @@ final class CloudSingAndAutoTests: XCTestCase {
         XCTAssertEqual(manual, .nothingToDo("Nothing to process — \(CloudSkipReason.alreadyDone.label)"))
     }
 
-    func testSingNeverAsksTheCloudForLyrics() async throws {
-        let h = CloudHarness()
-        let song = h.addSong("f:root/a.m4a")
-        h.host.facts[song.id] = CloudHarness.lineSyncedFacts
-        let started = await h.studio.startSing(song: song)
-        XCTAssertEqual(started, .started(1))
-        XCTAssertEqual(h.studio.job(forSong: song.id)?.tasks, [.instrumental])
-        XCTAssertNil(h.studio.job(forSong: song.id)?.lyricsMode)
-    }
-
     func testTheOriginIsKeptOnDisk() async throws {
         let store = CloudJobStore(file: nil)
         let h = CloudHarness(store: store)
@@ -148,11 +138,10 @@ final class CloudSingAndAutoTests: XCTestCase {
         XCTAssertEqual(availability, .alreadyPending(jobKey: autoJob.jobKey))
     }
 
-    func testASongWhoseStoredJobMakesOnlyLyricsIsNotJoinedForTheInstrumental() async throws {
-        // A lyrics-only job from before 2026-10-23 that RunPod already has: it finishes as it is.
+    func testASongWhoseStoredJobMakesNoInstrumentalIsNotJoinedForIt() async throws {
+        // What is left of a lyrics-only job from before 2026-10-23, until the next pass stops it.
         var record = CloudHarness.storedRecord(1, song: "f:root/a.m4a", state: .submitted)
-        record.tasks = [.lyrics]
-        record.lyricsMode = .align
+        record.tasks = []
         record.runpodJobId = "rp-old"
         record.submittedAtMs = CloudHarness.clockStartMs - 5_000
         let store = CloudJobStore(file: nil)

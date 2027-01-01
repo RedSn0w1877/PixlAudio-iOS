@@ -1,4 +1,4 @@
-"""Fetch the small model files in weights.lock (kind `small`: configs, tokenizers, the bag yaml) by their pinned
+"""Fetch the small model files in weights.lock (kind `small`: configs) by their pinned
 URLs and verify each file's size and sha256. Runs in the Dockerfile's `small` stage. Stdlib only.
 
     python fetch_small.py --lock weights.lock --out /models

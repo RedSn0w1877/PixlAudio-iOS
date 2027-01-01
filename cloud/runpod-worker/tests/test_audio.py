@@ -72,8 +72,6 @@ def test_resample_and_fit_length():
     assert abs(y.shape[0] - 44100) <= 1 and y.shape[1] == 2
     assert A.fit_length(y, 44100).shape == (44100, 2)
     assert A.fit_length(y[:100], 150)[120:].sum() == 0
-    mono = A.to_mono_16k(x, 48000)
-    assert mono.ndim == 1 and abs(mono.shape[0] - 16000) <= 1
 
 
 def _make(path, args):

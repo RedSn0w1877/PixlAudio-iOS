@@ -7,7 +7,7 @@ import json
 import jsonschema
 import pytest
 
-from conftest import EXAMPLES, load_example, load_schema
+from conftest import EXAMPLES, as_an_old_app_sent_it, load_example, load_schema
 from pixl_worker import errors
 from pixl_worker.config import load_caps
 from pixl_worker.schema import validate_job
@@ -18,7 +18,6 @@ SCHEMA_FOR = {
     "job.result": "job.result",
     "selftest.result": "selftest.result",
     "attempt": "attempt",
-    "lyrics": "lyrics",
     "library.render": "library.render",
 }
 # RunPod's own request policy next to `input`: three days in the queue at most, and the endpoint's time limit
@@ -72,11 +71,9 @@ def test_examples_are_lf_utf8_and_pretty():
 def test_process_example_normalises(caps):
     job = validate_job(load_example("job.input.process.json"), caps)
     assert job.job_key == "6f1c2a9e-3b7d-4c11-9a0e-2d5f8b7c4e10"
-    assert job.tasks == ("instrumental", "lyrics")
-    assert job.lyrics.language == "ko" and job.lyrics.synced and job.lyrics.effective_mode == "align"
-    assert job.lyrics.lines[3].end_ms is None
+    assert job.tasks == ("instrumental",) and job.ignores_lyrics is False
     assert job.output.codec == "aac" and job.output.kbps == 256
-    assert set(job.output.put) == {"instrumental", "lyrics", "manifest"}
+    assert set(job.output.put) == {"instrumental", "manifest"}
     assert job.guard is not None
     assert job.object_key("instrumental") == f"out/{job.job_key}/instrumental.m4a"
     assert job.stem_slots() == ("instrumental",)
@@ -84,7 +81,7 @@ def test_process_example_normalises(caps):
 
 def test_last_in_batch_is_optional_and_false_by_default(caps):
     assert validate_job(load_example("job.input.process.json"), caps).last_in_batch is True
-    for name in ("job.input.transcribe.json", "job.input.volume.json"):
+    for name in ("job.input.flac.json", "job.input.volume.json"):
         assert "policy" not in load_example(name)
         assert validate_job(load_example(name), caps).last_in_batch is False
     doc = _process()
@@ -96,9 +93,8 @@ def test_last_in_batch_is_optional_and_false_by_default(caps):
     assert validate_job({"v": 1, "op": "selftest", "policy": {"last_in_batch": True}}, caps).last_in_batch is False
 
 
-def test_transcribe_example_is_auto_transcribe(caps):
-    job = validate_job(load_example("job.input.transcribe.json"), caps)
-    assert job.lyrics.effective_mode == "transcribe"
+def test_flac_example_normalises(caps):
+    job = validate_job(load_example("job.input.flac.json"), caps)
     assert job.output.codec == "flac" and job.object_key("instrumental").endswith("instrumental.flac")
     assert job.guard is None and job.quality == "best"
 
@@ -141,20 +137,17 @@ def _mutations():
         ("jobKey upper", setp(["jobKey"], jk.upper()), errors.BAD_SCHEMA, True),
         ("no tasks", setp(["tasks"], []), errors.BAD_SCHEMA, True),
         ("bad task", setp(["tasks"], ["karaoke"]), errors.BAD_SCHEMA, True),
-        ("dup task", setp(["tasks"], ["lyrics", "lyrics"]), errors.BAD_SCHEMA, True),
-        ("lyrics missing", delp(["lyrics"]), errors.BAD_SCHEMA, True),
+        ("dup task", setp(["tasks"], ["instrumental", "instrumental"]), errors.BAD_SCHEMA, True),
+        ("dup retired task", setp(["tasks"], ["instrumental", "lyrics", "lyrics"]), errors.BAD_SCHEMA, True),
+        ("only the retired task", setp(["tasks"], ["lyrics"]), errors.BAD_SCHEMA, True),
         ("bytes string", setp(["audio", "bytes"], "7712345"), errors.BAD_SCHEMA, True),
         ("sha upper", setp(["audio", "sha256"], "A" * 64), errors.BAD_SCHEMA, True),
         ("ext", setp(["audio", "ext"], "exe"), errors.BAD_SCHEMA, True),
         ("kbps", setp(["output", "kbps"], 320), errors.BAD_SCHEMA, True),
         ("codec", setp(["output", "codec"], "mp3"), errors.BAD_SCHEMA, True),
         ("no manifest put", delp(["output", "put", "manifest"]), errors.BAD_SCHEMA, True),
-        ("no lyrics put", delp(["output", "put", "lyrics"]), errors.BAD_SCHEMA, False),
+        ("no instrumental put", delp(["output", "put", "instrumental"]), errors.BAD_SCHEMA, False),
         ("quality", setp(["separation", "quality"], "ultra"), errors.BAD_SCHEMA, True),
-        ("mode", setp(["lyrics", "mode"], "guess"), errors.BAD_SCHEMA, True),
-        ("lang", setp(["lyrics", "language"], "Korean"), errors.BAD_SCHEMA, True),
-        ("synced line without start", delp(["lyrics", "lines", 0, "startMs"]), errors.BAD_SCHEMA, False),
-        ("unsorted lines", setp(["lyrics", "lines", 1, "startMs"], 1), errors.BAD_SCHEMA, False),
         ("http url", setp(["audio", "get"], f"http://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/b/in/{jk}.m4a?{good_sig}"),
          errors.BAD_URL, True),
         ("foreign host", setp(["audio", "get"], f"https://evil.example.com/in/{jk}.m4a?{good_sig}"), errors.BAD_URL, False),
@@ -213,21 +206,9 @@ def test_body_cap(caps):
     assert info.value.code == errors.BAD_SCHEMA
 
 
-def test_lyrics_caps():
-    from conftest import EXAMPLE_HOST
-
-    small = load_caps({"PIXL_ALLOWED_HOST_SUFFIXES": EXAMPLE_HOST, "PIXL_MAX_LYRICS_LINES": "2"})
-    with pytest.raises(errors.WorkerError):
-        validate_job(_process(), small)
-    chars = load_caps({"PIXL_ALLOWED_HOST_SUFFIXES": EXAMPLE_HOST, "PIXL_MAX_LYRICS_CHARS": "10"})
-    with pytest.raises(errors.WorkerError):
-        validate_job(_process(), chars)
-
-
 def test_stems4_needs_three_slots(caps):
     doc = _process()
     doc["tasks"] = ["instrumental", "stems4"]
-    del doc["lyrics"]
     with pytest.raises(errors.WorkerError) as info:
         validate_job(doc, caps)
     assert "drums" in info.value.message or "bass" in info.value.message or "other" in info.value.message
@@ -238,14 +219,6 @@ def test_volume_key_must_match_job(caps):
     doc["audio"]["key"] = "in/00000000-0000-0000-0000-000000000000.m4a"
     with pytest.raises(errors.WorkerError):
         validate_job(doc, caps)
-
-
-def test_language_tags_normalise(caps):
-    doc = _process()
-    doc["lyrics"]["language"] = "zh-Hant"
-    assert validate_job(doc, caps).lyrics.language == "zh"
-    doc["lyrics"]["language"] = "yue"
-    assert validate_job(doc, caps).lyrics.language == "yue"
 
 
 def test_bench_defaults(caps):
@@ -287,7 +260,9 @@ def test_the_schemas_list_the_renderers_profiles_and_the_workers_tasks_and_stage
 
     job_input, result, render = load_schema("job.input"), load_schema("job.result"), load_schema("library.render")
     assert tuple(job_input["$defs"]["profile"]["enum"]) == PROFILE_IDS
-    assert tuple(job_input["properties"]["tasks"]["items"]["enum"]) == schema.TASKS
+    tasks = job_input["properties"]["tasks"]
+    assert set(tasks["items"]["enum"]) == set(schema.TASKS) | set(schema.RETIRED_TASKS)
+    assert tuple(tasks["contains"]["enum"]) == schema.TASKS  # at least one the worker still does
     assert tuple(job_input["$defs"]["bench"]["properties"]["stages"]["items"]["enum"]) == schema.BENCH_STAGES
     library_block = result["properties"]["library"]["oneOf"][1]["properties"]
     assert tuple(library_block["renders"]["propertyNames"]["enum"]) == PROFILE_IDS
@@ -487,7 +462,7 @@ def test_an_older_worker_would_refuse_the_new_tasks_by_name():
     from pixl_worker import schema
 
     assert schema.LIBRARY_TASKS == ("spatial",)
-    assert schema.TASKS[:4] == ("instrumental", "vocals", "stems4", "lyrics")
+    assert schema.TASKS == ("instrumental", "vocals", "stems4", "spatial")
 
 
 def test_render_manifest_schema_rejects_what_a_phone_must_not_trust():
@@ -556,7 +531,64 @@ def test_result_examples_for_library_jobs():
         target[field[-1]] = value
         with pytest.raises(jsonschema.ValidationError):
             validator.validate(doc)
-    # A 1.0.0 manifest (no library, no new timings or models) is still valid: old results stay readable.
+    # An older worker's manifest is still valid (the guard hands one back, and the bucket keeps them for 30 days): one
+    # of 1.0.0 has no library and no stems6, and both 1.0.0 and 1.1.0 wrote the lyrics fields.
     old = load_example("job.result.ok.json")
-    assert "library" not in old and "renderMs" not in old["timings"] and "stems6" not in old["models"]
+    del old["library"], old["timings"]["stems6Ms"], old["timings"]["renderMs"], old["models"]["stems6"]
+    old["worker"]["version"] = "1.0.0"
+    old["models"].update(aligner="qwen3-forced-aligner-0.6b", asr=None)
+    old["timings"]["lyricsMs"] = 2600
+    old["lyrics"] = {"key": f"out/{old['jobKey']}/lyrics.json", "mode": "aligned", "language": "ko", "lines": 4,
+                     "wordTimedLines": 3, "words": 12}
     validator.validate(old)
+
+
+# ---- jobs from apps that still ask for lyrics (retired with worker 1.2.0) -----------------------------------
+
+def test_an_old_apps_job_keeps_its_other_tasks_and_loses_the_lyrics(caps):
+    doc = as_an_old_app_sent_it(_process())
+    INPUT_SCHEMA.validate(doc)
+    job = validate_job(doc, caps)
+    assert job.tasks == ("instrumental",) and job.ignores_lyrics is True
+    assert set(job.output.put) == {"instrumental", "manifest"}  # the lyrics slot is not even looked at
+    assert job.stem_slots() == ("instrumental",) and job.last_in_batch is True and job.guard is not None
+    # next to a library task: a library job like any other (the vocals are not separated for lyrics any more)
+    doc = as_an_old_app_sent_it(_spatial())
+    INPUT_SCHEMA.validate(doc)
+    job = validate_job(doc, caps)
+    assert job.tasks == ("spatial",) and job.ignores_lyrics is True and not job.wants_own_outputs()
+
+
+@pytest.mark.parametrize("block", [
+    None, {}, "text", 7, [], {"mode": "guess", "language": "Korean"},
+    {"synced": True, "lines": [{"text": "no start"}]}, {"lines": [{"startMs": 1, "text": "la " * 9000}]},
+    {"lines": [{"startMs": k, "text": "la"} for k in range(900)]},
+], ids=["missing", "empty", "a string", "a number", "a list", "bad mode", "no times", "too long", "too many lines"])
+def test_whatever_the_lyrics_block_holds_it_never_fails_the_job(block, caps):
+    doc = as_an_old_app_sent_it(_process())
+    del doc["output"]["put"]["lyrics"]
+    doc["lyrics"] = block
+    if block is None:
+        del doc["lyrics"]
+    INPUT_SCHEMA.validate(doc)
+    job = validate_job(doc, caps)
+    assert job.tasks == ("instrumental",) and job.ignores_lyrics is True
+
+
+def test_a_lyrics_block_without_the_task_is_noticed_too(caps):
+    doc = _process()
+    assert validate_job(doc, caps).ignores_lyrics is False
+    doc["lyrics"] = None
+    assert validate_job(doc, caps).ignores_lyrics is False
+    doc["lyrics"] = {"mode": "transcribe"}
+    assert validate_job(doc, caps).ignores_lyrics is True
+
+
+def test_a_job_for_lyrics_only_is_refused_for_good(caps):
+    doc = as_an_old_app_sent_it(_process())
+    doc["tasks"] = ["lyrics"]
+    with pytest.raises(errors.WorkerError) as info:
+        validate_job(doc, caps)
+    assert info.value.code == errors.BAD_SCHEMA and "no longer times or writes lyrics" in info.value.message
+    with pytest.raises(jsonschema.ValidationError):
+        INPUT_SCHEMA.validate(doc)

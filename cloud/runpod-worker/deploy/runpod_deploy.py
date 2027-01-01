@@ -15,7 +15,7 @@ Steps (stdlib only, idempotent):
 5. selftest through /runsync: the answering worker's gitSha must be this build's (old workers may still answer
    while they drain, so it retries); the storage host allowlist must not be empty;
 6. --bench: one `op: bench` (per-stage seconds, peak VRAM), then the W1 concurrency check: workers.max + 1
-   bench jobs at once (deploy/endpoint.json's max, 3 since 2026-10-23) while polling the workers every 5 s for
+   bench jobs at once (deploy/endpoint.json's max, 5 since 2027-01-01) while polling the workers every 5 s for
    the peak number running (above workers.max means "extra workers" exist and every cost bound that assumes the
    max is off). Each selftest and bench stops its worker afterwards (handler.py), so the concurrency jobs each
    start a worker of their own;
@@ -49,7 +49,7 @@ ACCOUNT_RE = re.compile(r"^[0-9a-f]{32}$")
 POOL_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,40}$")
 HERE = Path(__file__).resolve().parent
 # The worker's bench stages (src/pixl_worker/schema.py BENCH_STAGES; a test keeps the two lists the same).
-BENCH_STAGES = ("decode", "separate", "stems4", "stems6", "render", "align", "transcribe", "encode")
+BENCH_STAGES = ("decode", "separate", "stems4", "stems6", "render", "encode")
 
 
 class DeployError(Exception):
@@ -191,7 +191,7 @@ def bench(api: RunPod, endpoint_id: str, *, sleep: Callable[[float], None] = tim
         raise DeployError(f"bench {reply.get('status')} ({_error_code(reply)})")
     out = reply.get("output") or {}
     stages = out.get("stagesMs") or {}
-    # Only the stages: the other keys in stagesMs (decodedFrames, alignWindows, ...) are counts, not times.
+    # Only the stages: the other keys in stagesMs (decodedFrames, renderFrames, ...) are counts, not times.
     say("bench (240 s synthetic song): " + ", ".join(
         f"{k} {round(v / 1000, 1)} s" for k, v in stages.items()
         if k in BENCH_STAGES and isinstance(v, (int, float))))

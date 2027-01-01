@@ -1,6 +1,6 @@
 // Cloud Studio job schema v1 (design: docs/handoff/2026-10-07-plans/cloud-studio-design.md §2.3). These are the
-// phone's copies of `cloud/runpod-worker/schema/v1/*.schema.json`: the `/run` body the phone sends, the result
-// manifest the worker returns (and writes to R2 as `manifest.json`), and `lyrics.json`.
+// phone's copies of `cloud/runpod-worker/schema/v1/*.schema.json`: the `/run` body the phone sends and the result
+// manifest the worker returns (and writes to R2 as `manifest.json`).
 //
 // Versioning (§2.3): `v` is an integer major version; new optional fields don't bump it and both sides ignore unknown
 // fields. Everything the worker may leave out on an error path is optional here, so a short error manifest still
@@ -16,7 +16,6 @@ public enum CloudSchema {
     public static let supportedVersions: [Int] = [1]
     public static let job = "pixl.cloudstudio.job"
     public static let result = "pixl.cloudstudio.result"
-    public static let lyrics = "pixl.cloudstudio.lyrics"
     public static let selftest = "pixl.cloudstudio.selftest"
     public static let attempt = "pixl.cloudstudio.attempt"
     /// `client.app`.
@@ -35,7 +34,6 @@ public enum CloudTask: String, Sendable, CaseIterable, Codable {
     case instrumental
     case vocals
     case stems4
-    case lyrics
     /// Spatial audio renders for the shared library (cloud audio spec 4): needs `input.library`, whose renders carry
     /// their own upload URLs (`lib/v1/<videoId>/sp-<profile>.flac` and `.json`).
     case spatial
@@ -47,7 +45,6 @@ public enum CloudTask: String, Sendable, CaseIterable, Codable {
         case .instrumental: ["instrumental"]
         case .vocals: ["vocals"]
         case .stems4: ["drums", "bass", "other"]
-        case .lyrics: ["lyrics"]
         case .spatial: []
         }
     }
@@ -63,16 +60,6 @@ public enum CloudStorageMode: String, Sendable, CaseIterable {
 public enum CloudSeparationQuality: String, Sendable, CaseIterable, Codable {
     case standard
     case best
-}
-
-/// `input.lyrics.mode`.
-public enum CloudLyricsMode: String, Sendable, CaseIterable, Codable {
-    /// Needs `lines`.
-    case align
-    /// Ignores `lines`.
-    case transcribe
-    /// Aligns when there are lines, transcribes otherwise.
-    case auto
 }
 
 /// `input.output.codec`.
@@ -119,7 +106,6 @@ public struct CloudJobInput: Codable, Sendable, Hashable {
     public var audio: CloudAudioInput?
     public var tasks: [String]?
     public var separation: CloudSeparation?
-    public var lyrics: CloudLyricsRequest?
     public var output: CloudOutputRequest?
     /// Optional (an old app may omit it); without it the worker just processes the job.
     public var `guard`: CloudJobGuard?
@@ -133,9 +119,8 @@ public struct CloudJobInput: Codable, Sendable, Hashable {
     public init(schema: String = CloudSchema.job, v: Int = CloudSchema.version, op: String = CloudOp.process.rawValue,
                 jobKey: String? = nil, client: CloudClientInfo? = nil, storage: String? = nil,
                 audio: CloudAudioInput? = nil, tasks: [String]? = nil, separation: CloudSeparation? = nil,
-                lyrics: CloudLyricsRequest? = nil, output: CloudOutputRequest? = nil, guard: CloudJobGuard? = nil,
-                bench: CloudBenchOptions? = nil, policy: CloudJobInputPolicy? = nil,
-                library: CloudLibraryJobRequest? = nil) {
+                output: CloudOutputRequest? = nil, guard: CloudJobGuard? = nil, bench: CloudBenchOptions? = nil,
+                policy: CloudJobInputPolicy? = nil, library: CloudLibraryJobRequest? = nil) {
         self.schema = schema
         self.v = v
         self.op = op
@@ -145,7 +130,6 @@ public struct CloudJobInput: Codable, Sendable, Hashable {
         self.audio = audio
         self.tasks = tasks
         self.separation = separation
-        self.lyrics = lyrics
         self.output = output
         self.guard = `guard`
         self.bench = bench
@@ -216,38 +200,8 @@ public struct CloudSeparation: Codable, Sendable, Hashable {
     public init(quality: CloudSeparationQuality) { self.quality = quality.rawValue }
 }
 
-/// `input.lyrics`.
-public struct CloudLyricsRequest: Codable, Sendable, Hashable {
-    public var mode: String
-    /// Optional ISO 639-1 hint (`NLLanguageRecognizer`).
-    public var language: String?
-    /// `false` = plain lyrics without line times (the worker takes windows from VAD).
-    public var synced: Bool
-    public var lines: [CloudLyricsInputLine]?
-
-    public init(mode: CloudLyricsMode, language: String?, synced: Bool, lines: [CloudLyricsInputLine]?) {
-        self.mode = mode.rawValue
-        self.language = language
-        self.synced = synced
-        self.lines = lines
-    }
-}
-
-/// One known lyric line sent for alignment.
-public struct CloudLyricsInputLine: Codable, Sendable, Hashable {
-    public var startMs: Int64?
-    public var endMs: Int64?
-    public var text: String
-
-    public init(startMs: Int64?, endMs: Int64?, text: String) {
-        self.startMs = startMs
-        self.endMs = endMs
-        self.text = text
-    }
-}
-
 /// `input.output`: codec and one presigned PUT per output slot (`instrumental`, `vocals`, `drums`, `bass`, `other`,
-/// `lyrics`, `manifest`). The volume fallback has no URLs, so `put` is absent there. A job whose only task is
+/// `manifest`). The volume fallback has no URLs, so `put` is absent there. A job whose only task is
 /// `spatial` has no audio output of its own (its renders go to the library keys): `put` holds only `manifest` and
 /// there is no `codec` (cloud audio spec 4, "`output.codec` does not apply to library files").
 public struct CloudOutputRequest: Codable, Sendable, Hashable {
@@ -309,7 +263,7 @@ public struct CloudOpRequest: Codable, Sendable, Hashable {
 /// `status`.
 public enum CloudResultStatus: String, Sendable, CaseIterable {
     case ok
-    /// The instrumental arrived but lyrics failed (reason in `warnings`).
+    /// Some of it arrived, a Spatial audio render failed (reason in `warnings`).
     case partial
     case error
 }
@@ -391,7 +345,6 @@ public struct CloudJobResult: Codable, Sendable, Hashable {
     public var models: CloudModelsInfo?
     public var input: CloudInputInfo?
     public var outputs: [String: CloudOutputFile]?
-    public var lyrics: CloudLyricsSummary?
     public var timings: CloudTimings?
     /// Spatial audio's renders (cloud audio spec 4): per profile `ok`, `exists` or `failed`. Absent on other jobs.
     public var library: CloudLibraryResult?
@@ -399,7 +352,7 @@ public struct CloudJobResult: Codable, Sendable, Hashable {
     public init(schema: String = CloudSchema.result, v: Int = CloudSchema.version, jobKey: String, status: CloudResultStatus,
                 error: CloudResultError? = nil, warnings: [String]? = nil, worker: CloudWorkerInfo? = nil,
                 models: CloudModelsInfo? = nil, input: CloudInputInfo? = nil, outputs: [String: CloudOutputFile]? = nil,
-                lyrics: CloudLyricsSummary? = nil, timings: CloudTimings? = nil, library: CloudLibraryResult? = nil) {
+                timings: CloudTimings? = nil, library: CloudLibraryResult? = nil) {
         self.schema = schema
         self.v = v
         self.jobKey = jobKey
@@ -410,7 +363,6 @@ public struct CloudJobResult: Codable, Sendable, Hashable {
         self.models = models
         self.input = input
         self.outputs = outputs
-        self.lyrics = lyrics
         self.timings = timings
         self.library = library
     }
@@ -457,16 +409,12 @@ public struct CloudWorkerInfo: Codable, Sendable, Hashable {
 public struct CloudModelsInfo: Codable, Sendable, Hashable {
     public var separator: String?
     public var stems4: String?
-    public var aligner: String?
-    public var asr: String?
     /// What produced the six stems of a Spatial audio render (`open-cascade-6`).
     public var stems6: String?
 
-    public init(separator: String?, stems4: String?, aligner: String?, asr: String?, stems6: String? = nil) {
+    public init(separator: String?, stems4: String?, stems6: String? = nil) {
         self.separator = separator
         self.stems4 = stems4
-        self.aligner = aligner
-        self.asr = asr
         self.stems6 = stems6
     }
 }
@@ -517,35 +465,6 @@ public struct CloudOutputFile: Codable, Sendable, Hashable {
     }
 }
 
-/// `lyrics` of the manifest: where `lyrics.json` is and what it holds.
-public struct CloudLyricsSummary: Codable, Sendable, Hashable {
-    public var key: String
-    /// Size and SHA-256 of `lyrics.json` (the import checks them like any other output).
-    public var bytes: Int64?
-    public var sha256: String?
-    /// `aligned` or `transcribed` (machine-written text).
-    public var mode: String?
-    public var language: String?
-    public var lines: Int?
-    public var wordTimedLines: Int?
-    public var words: Int?
-    /// The global shift the worker's offset check applied to the sent line times (§2.4 stage 6); 0 when none.
-    public var offsetMs: Int64?
-
-    public init(key: String, bytes: Int64? = nil, sha256: String? = nil, mode: String?, language: String?, lines: Int?,
-                wordTimedLines: Int?, words: Int?, offsetMs: Int64? = nil) {
-        self.key = key
-        self.bytes = bytes
-        self.sha256 = sha256
-        self.mode = mode
-        self.language = language
-        self.lines = lines
-        self.wordTimedLines = wordTimedLines
-        self.words = words
-        self.offsetMs = offsetMs
-    }
-}
-
 /// `timings` (milliseconds). `coldStartMs` is non-zero only on the first job of a worker process.
 public struct CloudTimings: Codable, Sendable, Hashable {
     public var coldStartMs: Int64?
@@ -553,7 +472,6 @@ public struct CloudTimings: Codable, Sendable, Hashable {
     public var decodeMs: Int64?
     public var separateMs: Int64?
     public var stemsMs: Int64?
-    public var lyricsMs: Int64?
     public var encodeMs: Int64?
     public var uploadMs: Int64?
     public var totalMs: Int64?
@@ -562,86 +480,18 @@ public struct CloudTimings: Codable, Sendable, Hashable {
     public var renderMs: Int64?
 
     public init(coldStartMs: Int64? = nil, downloadMs: Int64? = nil, decodeMs: Int64? = nil, separateMs: Int64? = nil,
-                stemsMs: Int64? = nil, lyricsMs: Int64? = nil, encodeMs: Int64? = nil, uploadMs: Int64? = nil,
-                totalMs: Int64? = nil, stems6Ms: Int64? = nil, renderMs: Int64? = nil) {
+                stemsMs: Int64? = nil, encodeMs: Int64? = nil, uploadMs: Int64? = nil, totalMs: Int64? = nil,
+                stems6Ms: Int64? = nil, renderMs: Int64? = nil) {
         self.coldStartMs = coldStartMs
         self.downloadMs = downloadMs
         self.decodeMs = decodeMs
         self.separateMs = separateMs
         self.stemsMs = stemsMs
-        self.lyricsMs = lyricsMs
         self.encodeMs = encodeMs
         self.uploadMs = uploadMs
         self.totalMs = totalMs
         self.stems6Ms = stems6Ms
         self.renderMs = renderMs
-    }
-}
-
-// MARK: - lyrics.json
-
-/// `pixl.cloudstudio.lyrics` v1.
-public struct CloudLyricsDocument: Codable, Sendable, Hashable {
-    public var schema: String
-    public var v: Int
-    /// `aligned` or `transcribed`.
-    public var mode: String
-    public var language: String?
-    /// The global shift applied to the sent line times (0 when none).
-    public var offsetMs: Int64?
-    public var lines: [CloudLyricsLine]
-
-    public init(schema: String = CloudSchema.lyrics, v: Int = CloudSchema.version, mode: String, language: String?,
-                offsetMs: Int64? = nil, lines: [CloudLyricsLine]) {
-        self.schema = schema
-        self.v = v
-        self.mode = mode
-        self.language = language
-        self.offsetMs = offsetMs
-        self.lines = lines
-    }
-
-    /// Machine-written text (shown as "AI-written lyrics").
-    public var isTranscribed: Bool { mode == "transcribed" }
-}
-
-/// One line: the original text unchanged, with word timing (`timing: "word"`) or only line timing (`"line"`).
-public struct CloudLyricsLine: Codable, Sendable, Hashable {
-    public var i: Int?
-    public var startMs: Int64
-    public var endMs: Int64
-    public var text: String
-    public var timing: String?
-    public var words: [CloudLyricsWord]?
-
-    public init(i: Int?, startMs: Int64, endMs: Int64, text: String, timing: String?, words: [CloudLyricsWord]?) {
-        self.i = i
-        self.startMs = startMs
-        self.endMs = endMs
-        self.text = text
-        self.timing = timing
-        self.words = words
-    }
-
-    public var isWordTimed: Bool { timing != "line" && !(words ?? []).isEmpty }
-}
-
-/// One aligned word: its time and its UTF-16 range `[c0, c1)` in the original line text.
-public struct CloudLyricsWord: Codable, Sendable, Hashable {
-    public var startMs: Int64
-    public var endMs: Int64
-    public var text: String
-    public var conf: Double?
-    public var c0: Int
-    public var c1: Int
-
-    public init(startMs: Int64, endMs: Int64, text: String, conf: Double?, c0: Int, c1: Int) {
-        self.startMs = startMs
-        self.endMs = endMs
-        self.text = text
-        self.conf = conf
-        self.c0 = c0
-        self.c1 = c1
     }
 }
 
@@ -690,8 +540,6 @@ public struct CloudSelftestResult: Codable, Sendable, Hashable {
     public var models: [String: CloudModelAvailability]?
     /// Library versions (`null` when one isn't installed).
     public var versions: [String: String?]?
-    /// Languages that get word timing; the rest get line timing.
-    public var wordTimingLanguages: [String]?
     public var coldStartMs: Int64?
     /// The worker's server-side limits. Older workers omit them.
     public var caps: CloudWorkerCaps?
@@ -699,8 +547,8 @@ public struct CloudSelftestResult: Codable, Sendable, Hashable {
 
     public init(schema: String = CloudSchema.selftest, v: Int = CloudSchema.version, status: String, supported: [Int],
                 ops: [String]? = nil, worker: CloudWorkerInfo? = nil, models: [String: CloudModelAvailability]? = nil,
-                versions: [String: String?]? = nil, wordTimingLanguages: [String]? = nil, coldStartMs: Int64? = nil,
-                caps: CloudWorkerCaps? = nil, error: CloudResultError? = nil) {
+                versions: [String: String?]? = nil, coldStartMs: Int64? = nil, caps: CloudWorkerCaps? = nil,
+                error: CloudResultError? = nil) {
         self.schema = schema
         self.v = v
         self.status = status
@@ -709,7 +557,6 @@ public struct CloudSelftestResult: Codable, Sendable, Hashable {
         self.worker = worker
         self.models = models
         self.versions = versions
-        self.wordTimingLanguages = wordTimingLanguages
         self.coldStartMs = coldStartMs
         self.caps = caps
         self.error = error
@@ -727,19 +574,15 @@ public struct CloudWorkerCaps: Codable, Sendable, Hashable {
     public var maxAudioS: Int?
     /// Longest song "Best" quality is used for; longer songs are separated at Standard.
     public var bestMaxAudioS: Int?
-    public var maxLyricsLines: Int?
-    public var maxLyricsChars: Int?
     public var maxBodyKB: Int?
     /// Storage hosts in the worker's allowlist; 0 means every presigned job fails `BAD_URL`.
     public var hostsConfigured: Int?
 
-    public init(maxInputMB: Int? = nil, maxAudioS: Int? = nil, bestMaxAudioS: Int? = nil, maxLyricsLines: Int? = nil,
-                maxLyricsChars: Int? = nil, maxBodyKB: Int? = nil, hostsConfigured: Int? = nil) {
+    public init(maxInputMB: Int? = nil, maxAudioS: Int? = nil, bestMaxAudioS: Int? = nil, maxBodyKB: Int? = nil,
+                hostsConfigured: Int? = nil) {
         self.maxInputMB = maxInputMB
         self.maxAudioS = maxAudioS
         self.bestMaxAudioS = bestMaxAudioS
-        self.maxLyricsLines = maxLyricsLines
-        self.maxLyricsChars = maxLyricsChars
         self.maxBodyKB = maxBodyKB
         self.hostsConfigured = hostsConfigured
     }

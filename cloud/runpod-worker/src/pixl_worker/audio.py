@@ -170,7 +170,7 @@ def flac_from_s16(raw_path: str, sample_rate: int, channels: int, out_path: str,
 
 
 def resample(x: np.ndarray, sr_from: int, sr_to: int) -> np.ndarray:
-    """Resample along axis 0. Uses soxr (shipped with librosa) when present, else linear interpolation (tests)."""
+    """Resample along axis 0. Uses soxr (requirements.in) when present, else linear interpolation (tests)."""
     if sr_from == sr_to:
         return x
     try:
@@ -194,11 +194,6 @@ def fit_length(x: np.ndarray, frames: int) -> np.ndarray:
         return x[:frames]
     pad = np.zeros((frames - x.shape[0],) + x.shape[1:], dtype=x.dtype)
     return np.concatenate([x, pad], axis=0)
-
-
-def to_mono_16k(x: np.ndarray, sample_rate: int) -> np.ndarray:
-    mono = x.mean(axis=1) if x.ndim == 2 else x
-    return resample(mono.astype(np.float32), sample_rate, 16000)
 
 
 def ffmpeg_version() -> str | None:

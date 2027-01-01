@@ -7,7 +7,7 @@ extension CloudStudio {
     /// dependencies for real launches, the demo for UI tests. Nothing runs here — the job list is read on the first
     /// pass, and the transfer session is created when first needed.
     static func make(launch: LaunchConfiguration, defaults: UserDefaults, library: LibraryStore, playback: PlaybackStore,
-                     tais: TaisServices, lyricsService: LyricsService?, persistence: PersistenceActor?,
+                     tais: TaisServices, persistence: PersistenceActor?,
                      playbackServices: PlaybackServices?, youtube: YouTubeServices) -> CloudStudio {
         if launch.isUITest { return CloudDemo.make(launch: launch, defaults: defaults) }
         // Sing's preview pieces belong to the process that played them: a launch starts without any.
@@ -18,7 +18,7 @@ extension CloudStudio {
         // Spatial audio's library jobs take the stream cache's copy of a song, never a permanent download.
         let streamCache = youtube.cache, streamFetcher = youtube.fetcher
         let host = LiveCloudStudioHost(
-            library: library, playback: playback, lyricsService: lyricsService, studio: tais.studio,
+            library: library, playback: playback, studio: tais.studio,
             audioSource: { [weak playbackServices, weak youtube] song in
                 // Streamed songs are downloaded permanently first (owner decision), like Android.
                 try await TaisServices.audioSource(for: song, resolver: playbackServices?.engine.factory.resolver,

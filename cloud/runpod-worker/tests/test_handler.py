@@ -10,7 +10,7 @@ import jsonschema
 import numpy as np
 import pytest
 
-from conftest import EXAMPLE_HOST, load_example, load_schema
+from conftest import EXAMPLE_HOST, as_an_old_app_sent_it, load_example, load_schema
 from pixl_worker import handler, pipeline
 from pixl_worker.config import load_caps
 
@@ -36,7 +36,7 @@ def make_worker(tmp_path, written=None):
         return Store()
 
     return handler.Worker(caps, pipeline.Models(separator=Sep()), INFO, 4321,
-                          lambda: {"anvuew-bs-roformer-ft1": True, "qwen3-asr-1.7b": "lazy"},
+                          lambda: {"anvuew-bs-roformer-ft1": True, "htdemucs_ft": "lazy"},
                           storage_factory=factory), written
 
 
@@ -90,87 +90,30 @@ def test_unexpected_exceptions_become_INTERNAL_without_details(tmp_path, monkeyp
     assert out == {"error": "INTERNAL: unexpected RuntimeError", "refresh_worker": True}  # a selftest: stop after it
 
 
-def test_bench_never_inherits_a_finished_jobs_deadline(tmp_path):
-    from pixl_worker.deadline import Deadline
-    from pixl_worker.lyrics import languages
-
-    class Aligner:
-        model_id = "fake-aligner"
-
-        def __init__(self):
-            self.deadline = Deadline(0)  # long expired: what an earlier process job used to leave behind
-
-        def supports(self, language):
-            return language == "en"
-
-        def align(self, requests):
-            if self.deadline is not None:
-                self.deadline.check("lyrics")
-            return [[] for _ in requests]
-
-    languages.clear_backends()
-    languages.register_backend(Aligner())
-    try:
-        worker, _ = make_worker(tmp_path)
-        out = worker.handle({"id": "j", "input": {"v": 1, "op": "bench",
-                                                  "bench": {"seconds": 10, "stages": ["align"]}}})
-    finally:
-        languages.clear_backends()
-    assert out.get("status") == "ok", out
-    assert "align" in out["stagesMs"] and out["stagesMs"]["alignWindows"] == 2
+def test_the_selftest_answer_has_what_both_apps_check_and_no_missing_model(tmp_path):
+    # "Run selftest" in both apps: status ok, a shared version, every listed model there (a false one reads as "the
+    # worker is missing models"), at least one storage host. Nothing about lyrics is left in it.
+    worker, _ = make_worker(tmp_path)
+    out = worker.handle({"id": "j", "input": {"v": 1, "op": "selftest"}})
+    assert out["status"] == "ok" and 1 in out["supported"] and out["error"] is None
+    assert all(state in (True, "lazy") for state in out["models"].values())
+    assert out["worker"] == INFO and out["caps"]["maxAudioS"] == 900 and out["caps"]["hostsConfigured"] == 1
+    text = json.dumps(out).lower()
+    assert not any(word in text for word in ("lyric", "qwen", "wordtiming", "transformers"))
 
 
-class FakeAlignerModel:
-    """Stands in for QwenAligner behind handler._LazyAligner: counts loads, records the deadline of each call."""
-    loads: list = []
-
-    def __init__(self, path):
-        FakeAlignerModel.loads.append(path)
-        self.deadline = None
-        self.seen = []
-
-    def align(self, requests):
-        self.seen.append(self.deadline)
-        return [[] for _ in requests]
-
-
-def test_the_aligner_loads_only_when_a_job_asks_for_word_timing():
-    from pixl_worker.deadline import Deadline
-
-    FakeAlignerModel.loads = []
-    aligner = handler._LazyAligner("/models/aligner", factory=FakeAlignerModel)
-    assert aligner.model_id == "qwen3-forced-aligner-0.6b"
-    # Routing a line needs no model: the boot, and every instrumental-only job, never load it (2026-10-23).
-    assert aligner.supports("en") and not aligner.supports("vi")
-    assert not aligner.loaded and FakeAlignerModel.loads == []
-    deadline = Deadline(600)
-    aligner.deadline = deadline  # what lyrics.run._with_deadline does for a job
-    assert aligner.align(["a", "b"]) == [[], []]
-    assert aligner.loaded and FakeAlignerModel.loads == ["/models/aligner"]
-    aligner.deadline = None
-    assert aligner.align(["c"]) == [[]]
-    assert FakeAlignerModel.loads == ["/models/aligner"], "loaded once per process"
-    model = aligner.load()
-    assert model.seen == [deadline, None] and model.deadline is None  # handed over per call, never left behind
-
-
-def test_the_bench_loads_a_lazy_aligner_on_demand_and_times_the_load_apart(tmp_path):
-    from pixl_worker.lyrics import languages
-
-    FakeAlignerModel.loads = []
-    aligner = handler._LazyAligner("/models/aligner", factory=FakeAlignerModel)
-    languages.clear_backends()
-    languages.register_backend(aligner)
-    try:
-        worker, _ = make_worker(tmp_path)
-        selftest = worker.handle({"id": "s", "input": {"v": 1, "op": "selftest"}})
-        assert "en" in selftest["wordTimingLanguages"] and not aligner.loaded, "the selftest never loads it"
-        out = worker.handle({"id": "j", "input": {"v": 1, "op": "bench",
-                                                  "bench": {"seconds": 10, "stages": ["align"]}}})
-    finally:
-        languages.clear_backends()
-    assert out.get("status") == "ok", out
-    assert aligner.loaded and "aligner" in out["lazyLoadMs"] and out["stagesMs"]["alignWindows"] == 2
+def test_a_job_that_only_wants_lyrics_ends_with_a_permanent_code_and_a_manifest(tmp_path):
+    # BAD_SCHEMA: both apps show it as "doesn't understand this app version" and do not send the job again.
+    worker, written = make_worker(tmp_path)
+    doc = as_an_old_app_sent_it(load_example("job.input.process.json"))
+    doc["tasks"] = ["lyrics"]
+    del doc["output"]["put"]["instrumental"]
+    out = worker.handle({"id": "j", "input": doc})
+    assert out["error"] == ("BAD_SCHEMA: the cloud no longer times or writes lyrics, and this job asks for nothing else")
+    assert out["refresh_worker"] is True  # still the last job of its burst
+    (slot, manifest), = written
+    assert slot == "manifest" and manifest["status"] == "error" and manifest["error"]["code"] == "BAD_SCHEMA"
+    RESULT.validate(manifest)
 
 
 # ---- stopping the worker after the jobs nothing follows (refresh_worker) -----------------------------------
@@ -290,7 +233,7 @@ def test_a_library_job_gets_thirty_minutes_and_every_other_job_the_fifteen_it_al
     worker.handle({"id": "b", "input": load_example("job.input.spatial.json")})
     worker.handle({"id": "c", "input": load_example("job.input.spatial.combined.json")})
     (old_tasks, old_s), (lib_tasks, lib_s), (both_tasks, both_s) = seen
-    assert old_tasks == ("instrumental", "lyrics") and old_s == pytest.approx(870, abs=2)
+    assert old_tasks == ("instrumental",) and old_s == pytest.approx(870, abs=2)
     assert lib_tasks == ("spatial",) and lib_s == pytest.approx(1770, abs=2)
     assert both_tasks == ("instrumental", "spatial") and both_s == pytest.approx(1770, abs=2)
     # RunPod's own request policy, should it ever reach the worker, can only shorten it
@@ -298,13 +241,14 @@ def test_a_library_job_gets_thirty_minutes_and_every_other_job_the_fifteen_it_al
     assert seen[-1][1] == pytest.approx(570, abs=2)
 
 
-def test_the_worker_is_1_1_0():
+def test_the_worker_is_1_2_0():
     import pixl_worker
 
-    assert pixl_worker.WORKER_VERSION == "1.1.0" and handler.gpu_info()["version"] == "1.1.0"
-    assert pixl_worker.SUPPORTED_VERSIONS == (1,)  # the job schema is still v 1: the new tasks are additions
-    for name in ("job.result.spatial.json", "job.result.spatial.exists.json", "job.result.spatial.partial.json",
-                 "library.render.spatial.json"):
+    assert pixl_worker.WORKER_VERSION == "1.2.0" and handler.gpu_info()["version"] == "1.2.0"
+    assert pixl_worker.SUPPORTED_VERSIONS == (1,)  # the job schema is still v 1: an old app's job is still accepted
+    for name in ("job.result.ok.json", "job.result.error.json", "job.result.spatial.json",
+                 "job.result.spatial.exists.json", "job.result.spatial.partial.json", "library.render.spatial.json",
+                 "selftest.result.json"):
         assert load_example(name)["worker"]["version"] == pixl_worker.WORKER_VERSION, name
 
 
@@ -312,7 +256,6 @@ def test_the_six_stem_separator_is_built_in_one_place_and_can_be_swapped_there(m
     # The roadmap's "Where your own separator plugs in": load_models() builds separate.Stems6 on one line; a class
     # with the same contract built there instead needs nothing else changed. No weights here, no torch.
     from pixl_worker import separate as S
-    from pixl_worker.lyrics import languages
 
     class Sep:
         model_id = S.SEPARATOR_ID
@@ -321,10 +264,9 @@ def test_the_six_stem_separator_is_built_in_one_place_and_can_be_swapped_there(m
             pass
 
     monkeypatch.setattr(S, "RoformerSeparator", Sep)
-    monkeypatch.setattr(languages, "register_backend", lambda backend: None)
-    for name in ("DEMUCS_DIR", "ASR_DIR", "ALIGNER_DIR"):
-        monkeypatch.setattr(handler, name, str(tmp_path / "missing" / name))
+    monkeypatch.setattr(handler, "DEMUCS_DIR", str(tmp_path / "missing"))
     models, state = handler.load_models()
+    assert set(state()) == {S.SEPARATOR_ID, "htdemucs_ft", "htdemucs_6s"}  # every model there is: no lyrics models
     assert models.stems6 is None  # no htdemucs_ft here: no spatial renders, and no crash at start-up
     assert state()["htdemucs_6s"] is False and state()["htdemucs_ft"] is False
 

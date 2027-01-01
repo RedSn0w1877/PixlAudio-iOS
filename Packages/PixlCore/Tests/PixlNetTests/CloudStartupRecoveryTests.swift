@@ -5,7 +5,7 @@ import Testing
 @Suite struct CloudStartupRecoveryTests {
     private func record(_ n: Int, _ state: CloudJobState, batch: String = "b1") -> CloudJobRecord {
         var r = CloudJobRecord(jobKey: "job\(n)", songId: "s\(n)", title: "Song \(n)", artist: "Artist", batchId: batch,
-                               tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: Int64(n) * 1_000)
+                               tasks: [.instrumental], quality: .standard, createdAtMs: Int64(n) * 1_000)
         r.state = state
         return r
     }
@@ -21,46 +21,40 @@ import Testing
         #expect(jobs[1...].map(\.state) == [.queued, .uploading, .failed], "everything else survives a launch")
     }
 
-    @Test func storedJobsStopAskingTheCloudForLyrics() {
-        // Stored before 2026-10-23, when the cloud still timed lyrics.
-        func legacy(_ n: Int, _ state: CloudJobState, tasks: [CloudTask] = [.instrumental, .lyrics]) -> CloudJobRecord {
-            var r = record(n, state)
-            r.tasks = tasks
-            r.lyricsMode = .align
-            return r
-        }
-        var jobs = [legacy(1, .queued), legacy(2, .uploaded), legacy(3, .uploading, tasks: [.lyrics]),
-                    legacy(4, .submitted), legacy(5, .running, tasks: [.lyrics]), legacy(6, .imported),
-                    record(7, .queued)]
-        let result = CloudStartupRecovery.retireCloudLyrics(&jobs, nowMs: 5_000)
-        // Not sent yet: the instrumental goes alone; a lyrics-only job is handed back to be cancelled.
-        #expect(result.changed == 2)
-        #expect(result.lyricsOnly == ["job3"])
-        #expect(jobs[0].tasks == [.instrumental] && jobs[0].lyricsMode == nil && jobs[0].updatedAtMs == 5_000)
-        #expect(jobs[1].tasks == [.instrumental] && jobs[1].state == .uploaded)
-        #expect(jobs[2].tasks == [.lyrics], "left for the caller to cancel")
-        // RunPod already has these, or they are done: they finish as they are.
-        #expect(jobs[3].tasks == [.instrumental, .lyrics] && jobs[4].tasks == [.lyrics])
-        #expect(jobs[5].tasks == [.instrumental, .lyrics])
-        #expect(jobs[6].tasks == [.instrumental])
-        // A second launch finds nothing more to change.
-        let again = CloudStartupRecovery.retireCloudLyrics(&jobs, nowMs: 6_000)
-        #expect(again.changed == 0 && again.lyricsOnly == ["job3"])
+    /// The job list as an app from before 2026-10-23 wrote it (every field those records had), lyrics and all.
+    private static func oldRecord(_ n: Int, _ state: String, tasks: String) -> String {
+        """
+        {"jobKey":"job\(n)","songId":"s\(n)","title":"Song \(n)","artist":"Artist","batchId":"b1","isStreamed":false,
+         "lowQualitySource":false,"tasks":\(tasks),"lyricsMode":"align","language":"ko","quality":"standard",
+         "outputCodec":"aac","replaceUserSynced":false,"state":"\(state)","attempts":0,"resubmits":0,"flacRedone":false,
+         "warnings":[],"lyricsKey":"out/job\(n)/lyrics.json","lyricsFile":{"key":"out/job\(n)/lyrics.json","bytes":2210,
+         "mode":"aligned","language":"ko","lines":4,"wordTimedLines":3,"words":12,"offsetMs":0},
+         "timings":{"separateMs":12100,"lyricsMs":2600,"totalMs":19400},
+         "lyricsTranscribed":false,"importedInstrumental":false,"importedLyrics":false,"createdAtMs":1000}
+        """
     }
 
-    @Test func droppingTheLyricsTaskKeepsTheInstrumental() {
-        var both = record(1, .uploaded)
-        both.tasks = [.instrumental, .lyrics]
-        both.lyricsMode = .transcribe
-        let dropped = both.dropLyricsTask(nowMs: 7)
-        #expect(dropped && both.tasks == [.instrumental] && both.lyricsMode == nil)
-        var lyricsOnly = record(2, .queued)
-        lyricsOnly.tasks = [.lyrics]
-        let kept = lyricsOnly.dropLyricsTask(nowMs: 7)
-        #expect(!kept && lyricsOnly.tasks == [.lyrics], "nothing would be left to ask for")
-        var plain = record(3, .queued)
-        let unchanged = plain.dropLyricsTask(nowMs: 7)
-        #expect(unchanged && plain.updatedAtMs == nil)
+    @Test func jobsStoredWithLyricsStillReadAndKeepTheirOtherTasks() throws {
+        let file = "[" + [Self.oldRecord(1, "uploaded", tasks: #"["instrumental","lyrics"]"#),
+                          Self.oldRecord(2, "queued", tasks: #"["lyrics"]"#),
+                          Self.oldRecord(3, "submitted", tasks: #"["lyrics"]"#),
+                          Self.oldRecord(4, "imported", tasks: #"["lyrics"]"#),
+                          Self.oldRecord(5, "queued", tasks: #"["instrumental","something-new"]"#)].joined(separator: ",") + "]"
+        let jobs = try JSONDecoder().decode([CloudJobRecord].self, from: Data(file.utf8))
+        #expect(jobs.map(\.tasks) == [[.instrumental], [], [], [], [.instrumental]])
+        #expect(jobs.map(\.state) == [.uploaded, .queued, .submitted, .imported, .queued])
+        #expect(jobs[0].timings?.totalMs == 19_400)
+        // The lyrics-only ones still on their way are stopped; a finished one stays as it is.
+        #expect(CloudStartupRecovery.withoutTasks(jobs) == ["job2", "job3"])
+        #expect(jobs[3].isFullyImported)
+        // Written again and read again: the same list, without the name this version doesn't have.
+        let written = try JSONEncoder().encode(jobs)
+        #expect(!String(decoding: written, as: UTF8.self).contains("lyrics"))
+        #expect(try JSONDecoder().decode([CloudJobRecord].self, from: written) == jobs)
+    }
+
+    @Test func noOrdinaryJobIsWithoutTasks() {
+        #expect(CloudStartupRecovery.withoutTasks([record(1, .queued), record(2, .running), record(3, .failed)]).isEmpty)
     }
 
     @Test func recoveringTwiceChangesNothingMore() {

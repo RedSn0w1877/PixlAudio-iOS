@@ -12,7 +12,7 @@ import Testing
     private func record(_ n: Int, _ state: CloudJobState = .queued, batch: String? = nil, origin: CloudJobOrigin? = nil,
                         submittedAtMs: Int64? = nil) -> CloudJobRecord {
         var r = CloudJobRecord(jobKey: "job\(n)", songId: "s\(n)", title: "Song \(n)", artist: "A", batchId: batch ?? "b\(n)",
-                               tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: now - 100 * minute + Int64(n))
+                               tasks: [.instrumental], quality: .standard, createdAtMs: now - 100 * minute + Int64(n))
         r.state = state
         r.origin = origin
         r.submittedAtMs = submittedAtMs

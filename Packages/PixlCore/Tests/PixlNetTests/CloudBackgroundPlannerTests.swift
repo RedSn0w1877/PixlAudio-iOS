@@ -8,7 +8,7 @@ import Testing
 
     private func record(_ n: Int, _ state: CloudJobState, retryAt: Int64? = nil) -> CloudJobRecord {
         var r = CloudJobRecord(jobKey: "job\(n)", songId: "s\(n)", title: "Song \(n)", artist: "A", batchId: "b",
-                               tasks: [.instrumental], lyricsMode: nil, quality: .standard, createdAtMs: 0)
+                               tasks: [.instrumental], quality: .standard, createdAtMs: 0)
         r.state = state
         r.nextAttemptAtMs = retryAt
         return r

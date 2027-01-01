@@ -255,7 +255,6 @@ final class InstrumentalControllerTests: XCTestCase {
         // The worker takes songs up to 3 minutes; this one is 4: the job fails once it is prepared.
         h.settings.workerCaps = CloudWorkerCaps(maxInputMB: 160, maxAudioS: 180, hostsConfigured: 1)
         let song = h.addSong("f:root/a.m4a")
-        h.host.facts[song.id] = CloudHarness.lineSyncedFacts
         let rig = makeRig(songs: [song])
         rig.controller.cloud = h.studio
 
@@ -377,7 +376,6 @@ final class InstrumentalControllerTests: XCTestCase {
         let h = CloudHarness()
         h.settings.useCellular = true
         let song = h.addSong("f:root/a.m4a")
-        h.host.facts[song.id] = CloudHarness.lineSyncedFacts
         await h.studio.send(await h.studio.preview(songs: [song], title: "Test"))
         let existing = try XCTUnwrap(h.studio.jobs.first?.jobKey)
         XCTAssertNotEqual(h.studio.job(existing)?.effectiveOrigin, .sing)

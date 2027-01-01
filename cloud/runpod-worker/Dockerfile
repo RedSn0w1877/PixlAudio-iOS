@@ -4,9 +4,9 @@
 #
 # Stages: test  - CPU-only unit tests (no torch, no weights)
 #         deps  - the PyTorch base + ffmpeg + every Python dependency, installed from hashes
-#         small - the KB-sized configs and tokenizers (fetch_small.py, sha256-checked)
+#         small - the KB-sized configs (fetch_small.py, sha256-checked)
 #         final - the image that is pushed and deployed. It has no RUN on purpose: a RUN here would need every
-#                 layer below it unpacked, which re-downloads 7 GB of weights whenever it re-runs.
+#                 layer below it unpacked, which re-downloads 600 MB of weights whenever it re-runs.
 #         smoke - CI only, never pushed: loads the real weights on CPU and runs each model once, then the
 #                 six-stem cascade and one spatial render with its FLAC (src/pixl_worker/smoke.py).
 #
@@ -54,12 +54,11 @@ RUN python3 -m pip freeze --all > /opt/pixl/base-freeze.txt \
  && python3 /opt/pixl/build/pip_check.py --baseline /opt/pixl/build/pip-check-base.txt \
  && python3 -m pip freeze --all > /opt/pixl/pip-freeze.txt \
  && python3 -c "import torch, torchaudio, runpod, msst, msst.utils.model_utils, msst.models.bs_roformer, \
-demucs.pretrained, demucs.apply, qwen_asr, nagisa, soynlp.tokenizer, soundfile, soxr, librosa, transformers, \
-accelerate, numpy; print('imports ok: torch', torch.__version__, 'runpod', runpod.__version__)" \
+demucs.pretrained, demucs.apply, soundfile, soxr, librosa, numpy; print('imports ok: torch', torch.__version__, 'runpod', runpod.__version__)" \
  && ffmpeg -hide_banner -version | head -n 1 \
  && rm -rf /opt/pixl/build /root/.cache
 
-########## small: configs, tokenizers and the model card text, by pinned URL, sha256-verified
+########## small: configs and the model card text, by pinned URL, sha256-verified
 FROM ${SLIM} AS small
 COPY weights.lock fetch_small.py /w/
 RUN python /w/fetch_small.py --lock /w/weights.lock --out /models
@@ -88,17 +87,6 @@ ADD --link --chmod=644 --checksum=sha256:f3cf25b222c4eed7cd49dd8b2c9597d50c18bd1
 ADD --link --chmod=644 --checksum=sha256:34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd \
     https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th \
     /models/demucs/5c90dfd2-34c22ccb.th
-# aligner: Qwen3-ForcedAligner-0.6B, 1.84 GB, Apache-2.0 (loaded at start)
-ADD --link --chmod=644 --checksum=sha256:47831d0e82f96b20e9034dba01a075ee06436654719f6a68289e49f1b65ce0e7 \
-    https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/c7cbfc2048c462b0d63a45797104fc9db3ad62b7/model.safetensors \
-    /models/aligner/model.safetensors
-# asr: Qwen3-ASR-1.7B, 4.22 GB + 0.48 GB, Apache-2.0 (loaded on the first song without lyrics)
-ADD --link --chmod=644 --checksum=sha256:a4cd1f1a04d90b757dc7f7dd26254e69a013b19e80efe590a83c6a3bde8608d6 \
-    https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/model-00001-of-00002.safetensors \
-    /models/asr/model-00001-of-00002.safetensors
-ADD --link --chmod=644 --checksum=sha256:6e0b9d9e09e2e0238e7ef3cc8a484ab387e91b90f1900bedf88bc92d7929ccfc \
-    https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/model-00002-of-00002.safetensors \
-    /models/asr/model-00002-of-00002.safetensors
 COPY --link --from=small /models/ /models/
 COPY --link models/demucs/htdemucs_ft.yaml /models/demucs/htdemucs_ft.yaml
 COPY --link models/demucs/htdemucs_6s.yaml /models/demucs/htdemucs_6s.yaml
@@ -107,16 +95,15 @@ COPY --link NOTICE weights.lock /opt/pixl/
 COPY --link src/ /opt/pixl/src/
 ARG GIT_SHA=unknown
 ENV PYTHONPATH=/opt/pixl/src PYTHONUNBUFFERED=1 PIXL_WORKER_GIT_SHA=${GIT_SHA} PIXL_MODELS_DIR=/models \
-    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false RUNPOD_LOG_LEVEL=INFO
+    HF_HUB_OFFLINE=1 RUNPOD_LOG_LEVEL=INFO
 LABEL org.opencontainers.image.source=https://github.com/RedSn0w1877/PixlAudio-iOS \
       org.opencontainers.image.description="PixlAudio Cloud Studio RunPod worker" \
       org.opencontainers.image.licenses="GPL-3.0-only AND MIT AND Apache-2.0"
 WORKDIR /opt/pixl
 CMD ["python3", "-u", "-m", "pixl_worker.handler"]
 
-########## smoke: CI only. The same weights as final (same ADD lines, so the same cached layers) minus ASR, which
-# is too big to run in fp32 on a CI runner; `op: bench` on RunPod covers it. The spatial renderer needs no weights:
-# its head model is a small data file inside src/.
+########## smoke: CI only. The same weights as final (same ADD lines, so the same cached layers). The spatial
+# renderer needs no weights: its head model is a small data file inside src/.
 FROM deps AS smoke
 ADD --link --chmod=644 --checksum=sha256:60347271e8493fdff28ef558c3b2297afb869a1f4462594ed548038264bec395 \
     https://huggingface.co/anvuew/BS-RoFormer/resolve/24988f47270cb3529b62c4f3bbb8234f4586de9b/bs_roformer_ft1_anvuew_sdr_12.55.ckpt \
@@ -136,13 +123,9 @@ ADD --link --chmod=644 --checksum=sha256:f3cf25b222c4eed7cd49dd8b2c9597d50c18bd1
 ADD --link --chmod=644 --checksum=sha256:34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd \
     https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th \
     /models/demucs/5c90dfd2-34c22ccb.th
-ADD --link --chmod=644 --checksum=sha256:47831d0e82f96b20e9034dba01a075ee06436654719f6a68289e49f1b65ce0e7 \
-    https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/c7cbfc2048c462b0d63a45797104fc9db3ad62b7/model.safetensors \
-    /models/aligner/model.safetensors
 COPY --link --from=small /models/ /models/
 COPY --link models/demucs/htdemucs_ft.yaml /models/demucs/htdemucs_ft.yaml
 COPY --link models/demucs/htdemucs_6s.yaml /models/demucs/htdemucs_6s.yaml
 COPY --link src/ /opt/pixl/src/
-ENV PYTHONPATH=/opt/pixl/src PIXL_MODELS_DIR=/models HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
-    TOKENIZERS_PARALLELISM=false
+ENV PYTHONPATH=/opt/pixl/src PIXL_MODELS_DIR=/models HF_HUB_OFFLINE=1
 RUN python3 -m pixl_worker.smoke --models /models

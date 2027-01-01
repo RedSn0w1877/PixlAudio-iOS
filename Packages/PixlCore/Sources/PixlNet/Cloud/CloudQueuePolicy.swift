@@ -15,7 +15,6 @@ public enum CloudKeys {
     public static func output(jobKey: String, slot: String, ext: String) -> String { "out/\(jobKey)/\(slot).\(ext)" }
     public static func manifest(jobKey: String) -> String { "out/\(jobKey)/manifest.json" }
     public static func attempt(jobKey: String) -> String { "out/\(jobKey)/attempt.json" }
-    public static func lyrics(jobKey: String) -> String { "out/\(jobKey)/lyrics.json" }
     /// The connection test's 1-byte object.
     public static func probe(id: String) -> String { "probe/\(id)" }
 
@@ -71,11 +70,6 @@ public enum CloudLimits {
     /// Streamed songs are fetched 2 at a time with jitter, at most 50 per batch (§7.3).
     public static let maxStreamedPerBatch = 50
     public static let streamedFetchConcurrency = 2
-    /// `PIXL_MAX_LYRICS_LINES` / `_CHARS`.
-    public static let maxLyricsLines = 500
-    public static let maxLyricsChars = 20_000
-    /// The schema's `maxLength` of one line's text.
-    public static let maxLyricsLineChars = 2_000
     /// Output AAC bitrate (decision 4: AAC 256k).
     public static let outputKbps = 256
 
@@ -259,17 +253,6 @@ public enum CloudJobMachine {
 
 // MARK: - Selection
 
-/// What the library knows about a song's lyrics.
-public enum CloudLyricsState: Sendable, Hashable {
-    case none
-    /// Plain text, or line timing only (alignment adds word timing).
-    case textOrLineSynced
-    /// Word timing from a catalog or an earlier run: nothing to add.
-    case wordSynced
-    /// The person synced it themselves.
-    case userSynced
-}
-
 /// One song's facts for selection (gathered by the app off the main actor).
 public struct CloudSongFacts: Sendable, Hashable {
     public var songId: String
@@ -316,19 +299,14 @@ public enum CloudSkipReason: String, Sendable, Hashable, CaseIterable, Error {
 public struct CloudSongPlan: Sendable, Hashable {
     public var songId: String
     public var tasks: [CloudTask]
-    /// Always nil for a new job (2026-10-23: the cloud no longer times or writes lyrics; the lyrics sources and the
-    /// phone do). Kept for jobs stored before that, whose records still carry `align` or `transcribe`.
-    public var lyricsMode: CloudLyricsMode?
     public var isStreamed: Bool
     public var durationMs: Int64
     /// Spatial audio renders asked for (one per profile; 0 for every other job).
     public var renders: Int
 
-    public init(songId: String, tasks: [CloudTask], lyricsMode: CloudLyricsMode?, isStreamed: Bool, durationMs: Int64,
-                renders: Int = 0) {
+    public init(songId: String, tasks: [CloudTask], isStreamed: Bool, durationMs: Int64, renders: Int = 0) {
         self.songId = songId
         self.tasks = tasks
-        self.lyricsMode = lyricsMode
         self.isStreamed = isStreamed
         self.durationMs = durationMs
         self.renders = renders
@@ -367,14 +345,14 @@ public struct CloudSelection: Sendable, Hashable {
 }
 
 public enum CloudSelector {
-    /// One song's plan, or why it is skipped. A cloud job asks for the instrumental only (2026-10-23: no word-timed
-    /// lyrics and no AI transcription any more; BiniLyrics and the other lyrics sources cover the lyrics).
+    /// One song's plan, or why it is skipped. A cloud job asks for the instrumental only (BiniLyrics and the other
+    /// lyrics sources cover the lyrics).
     public static func plan(_ facts: CloudSongFacts) -> Result<CloudSongPlan, CloudSkipReason> {
         if facts.hasPendingJob { return .failure(.pendingJob) }
         if facts.durationMs > CloudLimits.maxDurationMs { return .failure(.tooLong) }
         guard !facts.hasInstrumental else { return .failure(.alreadyDone) }
         guard facts.hasAudioSource else { return .failure(.noAudio) }
-        return .success(CloudSongPlan(songId: facts.songId, tasks: [.instrumental], lyricsMode: nil,
+        return .success(CloudSongPlan(songId: facts.songId, tasks: [.instrumental],
                                       isStreamed: facts.isStreamed, durationMs: facts.durationMs))
     }
 
@@ -400,14 +378,6 @@ public enum CloudSelector {
             }
         }
         return CloudSelection(plans: plans, skipped: skipped)
-    }
-
-    /// `synced: true` only when the lyrics' own timeline matches the audio: their reference duration within ±2 s of
-    /// the audio's (a YouTube match with an intro or a radio edit would shift every line). No reference = trust them.
-    public static func syncedHint(hasLineTimes: Bool, lyricsReferenceDurationMs: Int64?, audioDurationMs: Int64) -> Bool {
-        guard hasLineTimes else { return false }
-        guard let reference = lyricsReferenceDurationMs, reference > 0, audioDurationMs > 0 else { return true }
-        return abs(reference - audioDurationMs) <= 2_000
     }
 
     /// `best` falls back to `standard` above 8 minutes.

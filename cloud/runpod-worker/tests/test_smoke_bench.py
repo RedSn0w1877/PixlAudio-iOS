@@ -16,13 +16,12 @@ from pixl_worker import audio as A
 from pixl_worker import handler, pipeline, selftest, smoke
 from pixl_worker import separate as S
 from pixl_worker.config import load_caps
-from pixl_worker.lyrics.languages import Token
 from pixl_worker.schema import validate_job
 
 HAVE_FFMPEG = shutil.which(A.FFMPEG) is not None and shutil.which(A.FFPROBE) is not None
 needs_ffmpeg = pytest.mark.skipif(not HAVE_FFMPEG, reason="ffmpeg not installed")
 SELFTEST = jsonschema.Draft202012Validator(load_schema("selftest.result"))
-INFO = {"version": "1.1.0", "gitSha": "abcdef012345", "gpu": None, "vramGB": None, "cuda": None}
+INFO = {"version": "1.2.0", "gitSha": "abcdef012345", "gpu": None, "vramGB": None, "cuda": None}
 
 
 class Separator:
@@ -77,23 +76,11 @@ class Six:
         return {"guitar": (0.4 * other).astype(np.float32), "piano": (0.1 * other).astype(np.float32)}
 
 
-class Aligner:
-    def __init__(self, path):
-        pass
-
-    def align(self, requests):
-        return [[Token(text=w, start_s=0.3 * k, end_s=0.3 * k + 0.2) for k, w in enumerate(
-            "Hello world sing along with me".split())] for _ in requests]
-
-
 @pytest.fixture
 def stand_ins(monkeypatch):
     torch = types.ModuleType("torch")
     torch.set_num_threads = lambda n: None
     monkeypatch.setitem(sys.modules, "torch", torch)
-    from pixl_worker.lyrics import align
-
-    monkeypatch.setattr(align, "QwenAligner", Aligner)
     monkeypatch.setattr(S, "RoformerSeparator", Separator)
     monkeypatch.setattr(S, "Stems4", Four)
     monkeypatch.setattr(S, "GuitarPiano", Six)
@@ -110,8 +97,8 @@ def lines(capsys):
 def test_the_smoke_script_passes_on_models_that_behave(stand_ins, capsys):
     assert smoke.smoke("/models", seconds=4.0) is True
     out = lines(capsys)
-    assert list(out) == ["separator", "separator_48k", "aligner", "stems4", "stems6", "render", "summary"]
-    assert all(record["ok"] for record in out.values()) and out["summary"]["checks"] == 6
+    assert list(out) == ["separator", "separator_48k", "stems4", "stems6", "render", "summary"]
+    assert all(record["ok"] for record in out.values()) and out["summary"]["checks"] == 5
     assert out["stems6"]["stems"] == ["bass", "drums", "guitar", "other", "piano", "vocals"]
     assert out["stems6"]["progressCalls"] >= 3 and out["stems6"]["leftoverDb"] < -60.0  # these stems add up
     assert out["render"]["stemMode"] == "stems6" and out["render"]["flacBytes"] > 1000
@@ -202,10 +189,10 @@ def test_the_default_bench_covers_the_spatial_path(caps):
     job = validate_job({"v": 1, "op": "bench"}, caps)
     assert job.bench.stages.index("stems4") < job.bench.stages.index("stems6") < job.bench.stages.index("render")
     assert validate_job(load_example("job.input.bench.json"), caps).bench.stages == (
-        "decode", "separate", "align", "transcribe", "encode")  # an explicit list is still taken as it is
+        "decode", "separate", "encode")  # an explicit list is taken as it is
 
 
-# ---- op selftest: what 1.1.0 adds ---------------------------------------------------------------------------
+# ---- op selftest: the library and the host (since 1.1.0) ---------------------------------------------------------------------------
 
 def test_selftest_reports_the_library_the_new_model_and_the_host(tmp_path):
     worker = make_worker(tmp_path)
@@ -216,10 +203,14 @@ def test_selftest_reports_the_library_the_new_model_and_the_host(tmp_path):
     assert out["library"] == {"libV": 1, "engine": "pixl-spatial-1",
                               "profiles": ["studio", "wide", "intimate", "hall", "surround", "night"]}
     assert set(out["host"]) == {"cpus", "ramLimitMB"} and (out["host"]["cpus"] or 1) >= 1
-    # an older worker's answer (the committed example) has neither and is still valid
-    old = load_example("selftest.result.json")
-    assert "library" not in old and "host" not in old
-    SELFTEST.validate(old)
+    example = load_example("selftest.result.json")
+    assert set(out) == set(example) and set(out["caps"]) == set(example["caps"])
+    assert set(out["versions"]) == set(example["versions"]) and out["library"] == example["library"]
+    # an older worker's answer has neither, and the lyrics fields it had do no harm
+    del example["library"], example["host"]
+    example.update(wordTimingLanguages=["en", "ko"])
+    example["caps"].update(maxLyricsLines=500, maxLyricsChars=20000)
+    SELFTEST.validate(example)
 
 
 def test_memory_probes_never_raise_and_make_sense_where_they_work(tmp_path, monkeypatch):

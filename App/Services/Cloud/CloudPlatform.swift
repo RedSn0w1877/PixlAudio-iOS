@@ -27,7 +27,7 @@ nonisolated enum CloudPlatform {
         return (digest, total)
     }
 
-    /// The lower-case hex SHA-256 of a small payload (`lyrics.json`).
+    /// The lower-case hex SHA-256 of a small payload.
     static func sha256Hex(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }

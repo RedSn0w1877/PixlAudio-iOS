@@ -191,7 +191,7 @@ import PixlFoundation
     }
 
     @Test func progressParsing() {
-        #expect(CloudProgress.parse("lyrics:100") == CloudProgress(stage: "lyrics", percent: 100))
+        #expect(CloudProgress.parse("upload:100") == CloudProgress(stage: "upload", percent: 100))
         #expect(CloudProgress.parse("encode") == CloudProgress(stage: "encode", percent: nil))
         #expect(CloudProgress.parse("separate:140")?.percent == 100)
         #expect(CloudProgress.parse("{\"a\":1}") == nil)
